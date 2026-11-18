@@ -3,11 +3,30 @@ import {
   AGENT_REASON_TEXT,
   parseFavoriteIds,
   resourceTabs,
+  searchItems,
   searchSections,
   sitesForTab,
+  sortItems,
+  staleness,
   toggleFavoriteId,
 } from './community';
-import type { ResourceCatalog } from '../../types';
+import type { PackItem, ResourceCatalog } from '../../types';
+
+function item(partial: Partial<PackItem> & { id: string }): PackItem {
+  return {
+    section: 'courses',
+    kind: 'article',
+    title: '标题',
+    summary: '摘要',
+    tags: [],
+    facts: [],
+    links: [],
+    source: { name: '来源', url: 'https://example.xjtu.edu.cn/', permission: 'original' },
+    updatedAt: '2026-11-01',
+    pinned: false,
+    ...partial,
+  };
+}
 
 describe('community section search', () => {
   it('returns the matching section for an exact name', () => {
@@ -118,5 +137,93 @@ describe('agent availability copy', () => {
 
   it('leaves ready without a message', () => {
     expect(AGENT_REASON_TEXT.ready).toBe('');
+  });
+});
+
+describe('searchItems', () => {
+  const items = [
+    item({
+      id: 'a',
+      title: '计算机网络原理',
+      summary: '学习建议',
+      course: { code: 'COMP45010502', name: '计算机网络原理' },
+    }),
+    item({ id: 'b', title: '操作系统', summary: '考核形式', tags: ['必修', '专业课'] }),
+    item({ id: 'c', title: '数据库原理', summary: '先修关系与选课', tags: ['专业课'] }),
+  ];
+
+  it('returns all items for an empty query', () => {
+    expect(searchItems(items, '').map((i) => i.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('filters by title keyword', () => {
+    expect(searchItems(items, '操作系统').map((i) => i.id)).toEqual(['b']);
+  });
+
+  it('filters by tag', () => {
+    const result = searchItems(items, '专业课').map((i) => i.id);
+    expect(result).toContain('b');
+    expect(result).toContain('c');
+    expect(result).not.toContain('a');
+  });
+
+  it('exact course code ranks first', () => {
+    const result = searchItems(items, 'COMP45010502');
+    expect(result[0].id).toBe('a');
+  });
+
+  it('course code prefix ranks above title match', () => {
+    const result = searchItems(items, 'COMP450');
+    expect(result[0].id).toBe('a');
+  });
+
+  it('returns empty for no match', () => {
+    expect(searchItems(items, '量子力学')).toEqual([]);
+  });
+
+  it('is case-insensitive', () => {
+    expect(searchItems(items, 'comp45010502').map((i) => i.id)).toContain('a');
+  });
+});
+
+describe('sortItems', () => {
+  it('puts pinned items first', () => {
+    const list = [
+      item({ id: 'a', updatedAt: '2026-11-01', pinned: false }),
+      item({ id: 'b', updatedAt: '2026-10-01', pinned: true }),
+    ];
+    expect(sortItems(list)[0].id).toBe('b');
+  });
+
+  it('sorts non-pinned by updatedAt descending', () => {
+    const list = [
+      item({ id: 'a', updatedAt: '2026-09-01', pinned: false }),
+      item({ id: 'b', updatedAt: '2026-11-01', pinned: false }),
+    ];
+    expect(sortItems(list).map((i) => i.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('staleness', () => {
+  const today = new Date('2026-11-18');
+
+  it('returns fresh for a recently updated item', () => {
+    expect(staleness(item({ id: 'a', updatedAt: '2026-11-01' }), today)).toBe('fresh');
+  });
+
+  it('returns stale for an item updated over a year ago', () => {
+    expect(staleness(item({ id: 'a', updatedAt: '2025-11-01' }), today)).toBe('stale');
+  });
+
+  it('returns expired when validUntil is in the past', () => {
+    expect(
+      staleness(item({ id: 'a', updatedAt: '2026-11-01', validUntil: '2026-10-01' }), today),
+    ).toBe('expired');
+  });
+
+  it('validUntil in future is not expired', () => {
+    expect(
+      staleness(item({ id: 'a', updatedAt: '2026-11-01', validUntil: '2027-06-30' }), today),
+    ).toBe('fresh');
   });
 });

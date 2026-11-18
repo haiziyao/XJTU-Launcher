@@ -61,6 +61,7 @@ import type {
   FontLibraryState,
   InstalledFont,
   ResourceCatalog,
+  CommunityPackResponse,
 } from '../types';
 
 export const native = isTauri();
@@ -225,6 +226,12 @@ export const bridge = {
   async resourceSites(): Promise<ResourceCatalog> {
     requireNative();
     return invoke('resource_sites');
+  },
+  // The built-in content pack, or a user copy when one exists. The backend
+  // revalidates either way and falls back to the built-in pack with a warning.
+  async communityPack(): Promise<CommunityPackResponse> {
+    requireNative();
+    return invoke('community_pack');
   },
   async providerBalance(id: string): Promise<ProviderBalance | null> {
     requireNative();

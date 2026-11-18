@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { CSSProperties } from 'vue';
-import { ArrowLeft, Search, Star } from 'lucide-vue-next';
+import { Search, Star } from 'lucide-vue-next';
 import { bridge } from '../../shared/bridge';
 import {
   AGENT_REASON_TEXT,
@@ -13,6 +13,7 @@ import {
 } from './community';
 import type { CommunitySection, CommunitySectionId } from './community';
 import ResourceSitesView from './ResourceSitesView.vue';
+import CommunitySectionView from './CommunitySectionView.vue';
 import type { AgentSearchReason, AgentSearchStatus, ResourceCatalog } from '../../types';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
@@ -252,19 +253,12 @@ onBeforeUnmount(() => {
     @back="activeSection = null"
   />
 
-  <section v-else-if="activeSection" class="desktop-page community-page">
-    <UiButton variant="ghost" class="back-button" @click="activeSection = null">
-      <ArrowLeft :size="15" />返回社区广场
-    </UiButton>
-    <div class="community-placeholder" :style="sectionStyle(activeSection)">
-      <span class="community-placeholder-icon" aria-hidden="true">
-        <component :is="activeSection.icon" :size="26" :stroke-width="1.7" />
-      </span>
-      <h1>{{ activeSection.title }}</h1>
-      <p class="community-placeholder-description">{{ activeSection.description }}</p>
-      <p class="community-placeholder-note">该板块正在开发</p>
-    </div>
-  </section>
+  <CommunitySectionView
+    v-else-if="activeSection"
+    :key="activeSection.id"
+    :section="activeSection"
+    @back="activeSection = null"
+  />
 
   <section v-else class="desktop-page community-page">
     <PageHeader title="社区广场" />
@@ -911,43 +905,6 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-
-/* Section placeholder: only the back action, heading and the pending note. */
-.community-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 64px;
-  text-align: center;
-}
-.community-placeholder-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--section-soft);
-  color: var(--section-accent);
-}
-.community-placeholder h1 {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.community-placeholder-description {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.community-placeholder-note {
-  margin-top: 28px;
-  padding: 12px 20px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--text-tertiary);
-  font-size: 12.5px;
 }
 
 @media (max-width: 980px) {

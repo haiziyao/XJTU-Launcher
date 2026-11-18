@@ -1,6 +1,6 @@
 import type { Component } from 'vue';
 import { BookOpen, Compass, Link2, MapPin, Users } from 'lucide-vue-next';
-import type { AgentSearchReason, ResourceCatalog, ResourceSite } from '../../types';
+import type { AgentSearchReason, PackItem, ResourceCatalog, ResourceSite } from '../../types';
 
 export type CommunitySectionId = 'clubs' | 'courses' | 'life' | 'career' | 'links';
 
@@ -136,6 +136,68 @@ export function searchSections(query: string): CommunitySection[] {
     const compact = text.replace(/\s+/g, '');
     return tokens.every((token) => text.includes(token) || compact.includes(token));
   });
+}
+
+/**
+ * Item search across one section, case-insensitive and whitespace-tolerant.
+ * Course-code matches rank first (exact, then prefix), then everything else.
+ * `validUntil` / `updatedAt` are assumed to be already validated strings.
+ */
+export function searchItems(items: readonly PackItem[], query: string): PackItem[] {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return [...items];
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const matched = items.filter((item) => {
+    const course = item.course ? `${item.course.code} ${item.course.name}` : '';
+    const text =
+      `${item.title} ${item.summary} ${item.tags.join(' ')} ${course} ${item.body ?? ''}`.toLowerCase();
+    const compact = text.replace(/\s+/g, '');
+    return tokens.every((token) => text.includes(token) || compact.includes(token));
+  });
+  if (!matched.length) return [];
+  return matched.sort((a, b) => {
+    const codeA = a.course?.code ?? '';
+    const codeB = b.course?.code ?? '';
+    let rankA = 0;
+    let rankB = 0;
+    if (codeA && codeA.toLowerCase() === trimmed) rankA = 3;
+    else if (codeA && codeA.toLowerCase().startsWith(trimmed)) rankA = 2;
+    if (codeB && codeB.toLowerCase() === trimmed) rankB = 3;
+    else if (codeB && codeB.toLowerCase().startsWith(trimmed)) rankB = 2;
+    if (rankA !== rankB) return rankB - rankA;
+    return 0;
+  });
+}
+
+/** Sort key for the default listing: pinned first, then updatedAt descending. */
+export function sortItems(items: readonly PackItem[]): PackItem[] {
+  return [...items].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+/**
+ * An `updatedAt` older than 12 months is "may be stale"; a `validUntil` in the
+ * past is "expired". Both are hints only and never hide the item.
+ */
+export function staleness(item: PackItem, today = new Date()): 'fresh' | 'stale' | 'expired' {
+  if (item.validUntil) {
+    const until = parseDate(item.validUntil);
+    if (until && until < today) return 'expired';
+  }
+  const updated = parseDate(item.updatedAt);
+  const yearAgo = new Date(today);
+  yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+  if (updated && updated < yearAgo) return 'stale';
+  return 'fresh';
+}
+
+function parseDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export const AGENT_REASON_TEXT: Record<AgentSearchReason, string> = {
