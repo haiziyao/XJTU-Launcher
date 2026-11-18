@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "node scripts/build-community.mjs --check && vue-tsc --noEmit && vite build",
+    "build:community": "node scripts/build-community.mjs",
     "test": "vitest run",
     "tauri": "tauri",
     "format": "prettier --write src plugins *.json *.ts index.html src-tauri/*.json src-tauri/capabilities/*.json",
