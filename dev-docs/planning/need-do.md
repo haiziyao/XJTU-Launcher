@@ -22,12 +22,12 @@
   - 搜索：搜索框 🔍 附近有普通 / Agent 模式切换，默认普通。普通搜索 v1 只匹配板块名称和说明，没有内容时明确显示「内容待开发」；Agent 搜索复用现有 Agent / 模型服务。
   - Agent 可用性：没有 Agent 插件、未开启搜索服务 Agent、未配置模型服务或模型不可达时禁用 Agent 模式并说明原因；`agentSidebarVisible` 只影响侧栏，不单独决定可用性。Agent 设置「基础设置」第一页新增「开启搜索服务 Agent」开关，字段 `agentSearchEnabled`，默认关闭。
   - 其他已确认：v1 只读；课程板块支持关键词搜索与课程号匹配（完全一致优先）；首批及后续内容由用户提供，不自行编造；非图片内容全模块 ≤10 MB、单条 ≤2 MB，图片不计入，超限内容放 OSS、不默认进安装包。
-  - 现状：`CommunityView.vue` 已实现默认导航页（3 + 2 板块卡、中下部分搜索框、普通 / Agent 模式切换、板块「待开发」占位）；2026-11-11 新增「我的收藏」（板块卡右上角星标、顶部 84×84 紧凑方块、悬停两侧让位的横向展开动画、本机 `localStorage`）与资源站点页（推荐 + 分类二级标签、图标 / 标题 / 描述 / 标签 / 复制地址 / 打开站点）。资源站点数据来自 `resources/community/sites.json` 与图标目录，由 Rust `resource_sites` 校验读取，支持 `~/.xjtu-launcher/resources/community/` 覆盖。2026-11-14 补内容包管线：`community/` 源目录（`sections.json` + `items/<板块>/<slug>.json` + `.md` 正文 + 图片）、`scripts/build-community.mjs` 校验并生成 `community/pack.json`、Rust `features/community_pack.rs` 运行期重新校验并通过 `community_pack` 命令返回内置包或用户覆盖包；**当前包里有 0 条内容**，首批内容仍等用户提供来源与授权。板块页、详情页、内容搜索与内容包更新仍未实现；官网 `/community/` 仍是建设中说明，尚未对接应用内内容。
+  - 现状：`CommunityView.vue` 已实现默认导航页（3 + 2 板块卡、中下部分搜索框、普通 / Agent 模式切换、板块「待开发」占位）；2026-11-11 新增「我的收藏」（板块卡右上角星标、顶部 84×84 紧凑方块、悬停两侧让位的横向展开动画、本机 `localStorage`）与资源站点页（推荐 + 分类二级标签、图标 / 标题 / 描述 / 标签 / 复制地址 / 打开站点）。资源站点数据来自 `resources/community/sites.json` 与图标目录，由 Rust `resource_sites` 校验读取，支持 `~/.xjtu-launcher/resources/community/` 覆盖。2026-11-14 补内容包管线：`community/` 源目录（`sections.json` + `items/<板块>/<slug>.json` + `.md` 正文 + 图片）、`scripts/build-community.mjs` 校验并生成 `community/pack.json`、Rust `features/community_pack.rs` 运行期重新校验并通过 `community_pack` 命令返回内置包或用户覆盖包；**当前包里有 0 条内容**，首批内容仍等用户提供来源与授权。2026-11-18 板块页与详情页已实现（`CommunitySectionView.vue`：板块内搜索、标签筛选、置顶 / 更新时间排序、过期与可能过期提示、详情页 `facts` 与 Markdown 正文、返回恢复滚动位置），前端通过 `bridge.communityPack()` 读取内容包；用户当日用验收包里的临时示例内容确认了样式。内容包 OSS 更新与官网 `/community/` 仍未做。
   - 排期（2026-11-18 用户决定）：下一步优先做完社区的各个页面，顺序为「板块页与详情页参考图 → 板块页 / 详情页实现 → 前端读取内容包 → 全局搜索与课程号排序 → 首批内容 → OSS 更新与官网同步」。清单见 [待办清单](../../todo_list.md)。
   - 验证（2026-11-11）：前端 `vue-tsc`、Vitest 103 项、Prettier 通过；Rust 187 项测试、Clippy、`cargo fmt --check` 通过；打包后资源目录尚未真机核对。真实模型可达性与 Agent 回答未用真实 Key 验证。
   - 验证（2026-11-14 内容包）：Rust 218 项、Vitest 111 项、`npm run build`（含 `pack.json` 一致性检查）、Clippy、`cargo fmt --check` 与 Prettier 通过；构建脚本用临时目录跑过有效条目、图片内嵌与 5 类错误条目的冒烟测试。没有真实内容，也没有新增界面。
   - 规划：信息架构、搜索与 Agent 规则、内容包 JSON、构建流程、OSS 更新与内容治理见 [社区广场 v1 规划](../../docs/design/community-v1/README.md)；默认页参考图见 [reference-default.svg](../../docs/design/community-v1/reference-default.svg)。
-  - 待验收：macOS 真机打开默认页、收藏星标与展开动画、资源站点页的分类 / 复制 / 打开、普通搜索、Agent 开关与不可用状态、可用模型下的 Agent 回答；视觉与交互由用户确认。
+  - 待验收：macOS 真机打开默认页、收藏星标与展开动画、资源站点页的分类 / 复制 / 打开、普通搜索、Agent 开关与不可用状态、可用模型下的 Agent 回答；视觉与交互由用户确认。板块列表页与详情页样式已于 2026-11-18 获用户同意；真实内容下的排序、搜索与过期提示仍待验收。
   - 仍需确认：图片淡入淡出的节奏与是否每卡多图、普通搜索结果面板、Agent 回答为纯文本、板块页分栏数量、远端 OSS 下载启用时间（建议等 HTTPS）。
   - 约束：远端更新等 HTTPS 可用后再开；内容必须有来源与授权，示例数据不得当作发布内容；Windows 未验证前不宣称支持。
 
