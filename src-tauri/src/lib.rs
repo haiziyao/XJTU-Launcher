@@ -15,7 +15,7 @@ pub(crate) use agent::{expose, mcp, providers};
 pub(crate) use campus::{browser as campus_browser, timetable_custom, tool_names};
 pub(crate) use core::{cache, config, network, storage, vault};
 pub(crate) use features::{
-    community, fonts, icons, personal_image, pet_desktop, resources, updates,
+    community, community_pack, fonts, icons, personal_image, pet_desktop, resources, updates,
 };
 pub(crate) use identity::{accounts, auth};
 pub(crate) use plugins::{capture as capture_store, settings as plugin_settings};
@@ -164,6 +164,7 @@ pub fn run() {
             commands::agent::agent_tools,
             community::agent_search_status,
             community::community_agent_search,
+            community_pack::community_pack,
             resources::resource_sites,
             commands::expose::expose_status,
             commands::expose::expose_tools,

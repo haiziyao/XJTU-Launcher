@@ -1,6 +1,7 @@
 //! User-facing backend features that are not part of the campus service itself.
 
 pub(crate) mod community;
+pub(crate) mod community_pack;
 pub(crate) mod fonts;
 pub(crate) mod icons;
 pub(crate) mod personal_image;

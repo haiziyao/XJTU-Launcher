@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "contentVersion": "2026.11.0",
+  "updatedAt": "2026-11-14",
+  "sections": [
+    {
+      "id": "clubs",
+      "name": "社团",
+      "description": "社团介绍、活动与招新",
+      "icon": "users"
+    },
+    {
+      "id": "courses",
+      "name": "课程攻略",
+      "description": "课程学习与选课经验",
+      "icon": "book-open"
+    },
+    {
+      "id": "life",
+      "name": "校园生活",
+      "description": "吃住行与办事指南",
+      "icon": "map-pin"
+    },
+    {
+      "id": "career",
+      "name": "生涯分享",
+      "description": "升学、就业与成长经验",
+      "icon": "compass"
+    },
+    {
+      "id": "links",
+      "name": "资源站点",
+      "description": "校园服务与常用网站入口",
+      "icon": "link"
+    }
+  ]
+}
