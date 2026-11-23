@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · 成绩（融合未评教）</title>
+<style>
+  :root {
+    --font-sans: "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --text: #1f2329; --text-secondary: #5c636d; --text-tertiary: #8c929b;
+    --surface: #fff; --surface-subtle: #f7f8fa; --surface-sunken: #f1f2f4;
+    --surface-hover: rgba(15,23,42,.045);
+    --border: #e4e6ea; --border-strong: #d4d7dc; --divider: rgba(15,23,42,.05);
+    --accent: #1f6fe5; --accent-soft: #eaf1fd; --accent-text: #1a5ec6;
+    --danger: #c23a2f; --success: #2c8653;
+    --radius-sm: 8px; --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; font: 13px/1.5 var(--font-sans); color: var(--text);
+    background: var(--surface-sunken); display: flex; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .side {
+    width: 140px; flex-shrink: 0; background: var(--surface-subtle);
+    border-right: 1px solid var(--border); padding: 18px 10px; display: flex;
+    flex-direction: column; gap: 4px;
+  }
+  .side .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 16px; font-weight: 600; }
+  .side .brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: block; }
+  .side a {
+    display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--radius-sm);
+    color: var(--text-secondary); text-decoration: none; font-size: 13px;
+  }
+  .side a.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+  .top { display: flex; align-items: center; gap: 16px; height: 34px; padding: 22px 28px 0; flex-shrink: 0; }
+  .title { margin: 0; font-size: 17px; font-weight: 600; }
+  .ptabs { display: flex; gap: 2px; }
+  .ptab { height: 28px; padding: 0 11px; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; }
+  .ptab.on { background: var(--surface-sunken); color: var(--text); font-weight: 600; }
+  .vsep { width: 1px; height: 14px; background: var(--border-strong); margin: 0 6px; align-self: center; }
+  .sub { display: flex; align-items: center; gap: 14px; padding: 14px 28px 0; flex-shrink: 0; }
+  .tabs { display: flex; gap: 2px; overflow: hidden; }
+  .stab { height: 30px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-secondary); display: flex; align-items: center; font-size: 13px; }
+  .stab.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .meta { margin-left: auto; color: var(--text-tertiary); font-size: 12px; display: flex; gap: 12px; align-items: center; }
+  .body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--divider); margin: 14px 28px 22px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .col-l { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 14px; overflow: auto; background: var(--surface); }
+  .col-m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .group { margin-bottom: 18px; }
+  .group h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-tertiary); letter-spacing: .02em; }
+  .opt { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 8px; border-radius: 6px; color: var(--text-secondary); font-size: 13px; }
+  .opt.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .opt .n { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .opt.on .n { color: var(--accent-text); }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--divider); }
+  .search { flex: 1; max-width: 260px; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--text-tertiary); background: #fff; }
+  .search b { font-weight: 400; font-size: 13px; }
+  .pill { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12.5px; background: #fff; }
+  .right { margin-left: auto; color: var(--text-tertiary); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  tbody td { padding: 9px 16px; border-bottom: 1px solid var(--divider); }
+  tbody tr:hover { background: var(--surface-hover); }
+  .num { font-variant-numeric: tabular-nums; }
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--surface-sunken); color: var(--text-secondary); font-size: 11.5px; }
+  tfoot td { padding: 12px 16px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12.5px; }
+  .sum b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .note { color: var(--text-tertiary); font-size: 12px; padding: 8px 16px 0; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>XJTU Launcher</div>
+  <a>主页</a><a>Agent</a><a>社区</a><a class="on">畅行校园</a><a>工作台</a>
+  <a>课表</a><a>预约中心</a><a>个人画像</a><a>资料库</a>
+</aside>
+<main class="main">
+  <div class="top">
+    <h1 class="title">畅行校园</h1>
+    <nav class="ptabs">
+      <span class="ptab">待办</span><span class="ptab">信息</span>
+      <span class="vsep"></span>
+      <span class="ptab">学习</span><span class="ptab on">学业</span>
+    </nav>
+  </div>
+  <div class="sub">
+    <nav class="tabs">
+      <span class="stab on">成绩</span><span class="stab">考试</span><span class="stab">评教</span>
+      <span class="stab">空闲教室</span><span class="stab">校历</span><span class="stab">考勤</span>
+      <span class="stab">教师信息</span><span class="stab">教材</span>
+    </nav>
+    <div class="meta"><span>最后更新 11:20</span><span>同步</span></div>
+  </div>
+  <div class="body">
+    <div class="col-l">
+      <div class="group">
+        <h4>学期</h4>
+        <div class="opt on"><span>全部学期</span></div>
+        <div class="opt"><span>2026-2027 第一学期</span><span class="n">12</span></div>
+        <div class="opt"><span>2025-2026 第二学期</span><span class="n">14</span></div>
+        <div class="opt"><span>2025-2026 第一学期</span><span class="n">15</span></div>
+      </div>
+      <div class="group">
+        <h4>类型</h4>
+        <div class="opt"><span>必修</span><span class="n">32</span></div>
+        <div class="opt"><span>选修</span><span class="n">9</span></div>
+        <div class="opt"><span>通识</span><span class="n">5</span></div>
+      </div>
+    </div>
+    <div class="col-m">
+      <div class="toolbar">
+        <label class="search">⌕ <b>搜索课程</b></label>
+        <span class="pill">全部学期 ▾</span>
+        <span class="pill">绩点 ↓</span>
+        <span class="right">共 46 门</span>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead><tr><th>课程</th><th>学分</th><th>类型</th><th>成绩</th><th>绩点</th><th>学期</th></tr></thead>
+          <tbody>
+            <tr><td>操作系统</td><td class="num">3.0</td><td><span class="tag">必修</span></td><td class="num">96</td><td class="num">4.5</td><td class="num">2026-2027-1</td></tr>
+            <tr><td>数据结构</td><td class="num">3.5</td><td><span class="tag">必修</span></td><td class="num">91</td><td class="num">4.0</td><td class="num">2026-2027-1</td></tr>
+            <tr><td>大学物理实验</td><td class="num">0.5</td><td><span class="tag">必修</span></td><td>优秀</td><td class="num">—</td><td class="num">2026-2027-1</td></tr>
+            <tr><td>线性代数</td><td class="num">3.0</td><td><span class="tag">必修</span></td><td class="num">88</td><td class="num">3.7</td><td class="num">2025-2026-2</td></tr>
+            <tr><td>中国近现代史纲要</td><td class="num">2.0</td><td><span class="tag">通识</span></td><td class="num">85</td><td class="num">3.3</td><td class="num">2025-2026-2</td></tr>
+            <tr><td>大学英语（四）</td><td class="num">2.0</td><td><span class="tag">必修</span></td><td class="num">92</td><td class="num">4.0</td><td class="num">2025-2026-2</td></tr>
+            <tr><td>概率论与数理统计</td><td class="num">3.0</td><td><span class="tag">必修</span></td><td class="num">79</td><td class="num">2.7</td><td class="num">2025-2026-1</td></tr>
+          </tbody>
+          <tfoot>
+            <tr><td colspan="6" class="sum">共 <b>46</b> 门 · <b>118.5</b> 学分 · 绩点 <b>3.72</b> · 均分 <b>87.4</b></td></tr>
+          </tfoot>
+        </table>
+        <p class="note">按本页数据计算，以学校系统为准</p>
+      </div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

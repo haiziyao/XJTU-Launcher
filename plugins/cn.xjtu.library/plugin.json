@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.xjtu.library",
+  "name": "资料库",
+  "version": "0.1.0",
+  "category": "invention",
+  "author": "haiziyao",
+  "license": "MIT",
+  "description": "校内共享资料索引：往年题、课件与讲义",
+  "details": "把校内共享资料的清单收在一页，可按文件名和目录搜索。资料由来源方维护，文件在对应的群里获取；本应用只展示索引，不提供下载链接，也不会向你或外部程序转发任何文件地址。清单每天最多自动刷新一次，离线时继续用上一份缓存。",
+  "enabledByDefault": true,
+  "icon": "library",
+  "page": { "type": "library" },
+  "widget": false,
+  "sidebar": true
+}

@@ -7,16 +7,11 @@ if (signed && (!endpoint || !pubkey || !signingKey))
   throw new Error(
     'Signed updates require XJTU_UPDATE_ENDPOINT, XJTU_UPDATE_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY.',
   );
-let insecureTransport = false;
 if (signed) {
   const url = new URL(endpoint);
-  // P0: the mirror is temporarily served over plain HTTP (dev-docs/P0.md).
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-    throw new Error('The update endpoint must use HTTP(S) without credentials.');
-  if (url.protocol === 'http:') {
-    insecureTransport = true;
-    console.warn('P0: plain HTTP update mirror; switch to HTTPS once a domain is ready.');
-  }
+  // The manifest decides which installer the app trusts, so it must be HTTPS.
+  if (url.protocol !== 'https:' || url.username || url.password)
+    throw new Error('The update endpoint must use HTTPS without credentials.');
 }
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const tauri = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8'));
@@ -44,9 +39,6 @@ await writeFile(
         updater: {
           pubkey: signed ? pubkey : '',
           endpoints: signed ? [endpoint] : [],
-          // Release builds abort at startup when an endpoint is not HTTPS
-          // unless this flag is set; it stays off once the mirror has TLS.
-          dangerousInsecureTransportProtocol: signed && insecureTransport,
         },
       },
     },

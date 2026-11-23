@@ -66,7 +66,7 @@
 - 用户文件区的 `plugin/` 随「设置 → 存储」一起迁移，界面路径显示为 `~/...`。
 - 应用更新来源与插件无关；发布私钥只进入 GitHub Secret。安装前检查正在执行的校园、账号和插件任务，未来 Agent 任务也要接入。
 - 正式应用更新端点和发布公钥尚未部署。**不要**写入设计稿示例域名、假版本或伪造可用插件。
-- P0（2026-10-25，2026-11-08 更新地址）：应用更新源暂无域名与证书，内置地址临时写死为 `http://8.152.100.169/latest.json`（经 OSS 下载网关读私有 Bucket），客户端不额外提示用户。0.5.x 的旧地址 `/xjtu-launcher/latest.json` 由 nginx 转发到同一网关。安装包仍由 minisign 校验，但清单可能被篡改。拿到域名后必须切回 HTTPS，并恢复 `core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs` 的 HTTPS-only 校验；详见 [P0.md](operations/P0.md)。
+- P0（2026-10-25 临时 HTTP，2026-11-23 切回 HTTPS）：应用更新源为 `https://xjtu-launcher.cn/latest.json`（经 OSS 下载网关读私有 Bucket），下一版发布后新客户端走 HTTPS。0.5.x 的旧地址 `/xjtu-launcher/latest.json` 与 0.6.0–0.7.0 内置的 `http://8.152.100.169/latest.json` 继续由 nginx 转发到同一网关，旧客户端仍能更新；在旧版装机量可忽略前不要删除这些路径或 80 端口。`core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs` 保持 HTTPS-only；详见 [P0.md](operations/P0.md)。
 
 ## 6. 分支、提交与发布
 

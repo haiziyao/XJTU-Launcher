@@ -5,7 +5,7 @@ import CampusHeaderSlot from './CampusHeaderSlot.vue';
 import InlineAlert from '../../../components/ui/InlineAlert.vue';
 import { bridge } from '../../../shared/bridge';
 import { applyCached, cacheName } from '../../../shared/cache';
-import { gradeStats, updatedInfo } from '../../../shared/domain';
+import { academicSystemUrl, gradeStats, updatedInfo } from '../../../shared/domain';
 import type { GradeRow, Grades, Terms } from '../../../types';
 
 /**
@@ -163,11 +163,24 @@ function clear() {
   }
 }
 
+// Graduate accounts read grades from GMIS, so the "教务系统" button must open
+// the system that actually holds them. The page keeps working if this lookup
+// fails; the link is a convenience, not data.
+const academicUrl = ref('https://jwxt.xjtu.edu.cn');
+async function loadAcademicUrl() {
+  try {
+    academicUrl.value = academicSystemUrl((await bridge.account()).degree);
+  } catch {
+    // Keep the undergraduate default.
+  }
+}
+
 function onMore(id: string) {
-  if (id === 'jwxt') void bridge.openUrl('https://jwxt.xjtu.edu.cn');
+  if (id === 'jwxt') void bridge.openUrl(academicUrl.value);
 }
 
 onMounted(async () => {
+  void loadAcademicUrl();
   await loadTerms();
   await load();
 });

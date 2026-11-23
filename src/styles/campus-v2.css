@@ -134,6 +134,12 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.cv-tabs::-webkit-scrollbar {
+  display: none;
 }
 .cv-head-meta {
   display: flex;

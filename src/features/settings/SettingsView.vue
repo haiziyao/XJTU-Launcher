@@ -7,6 +7,7 @@ import {
   IconHome,
   IconColorPicker,
   IconAdjustmentsHorizontal,
+  IconStethoscope,
 } from '@tabler/icons-vue';
 import type { AppConfig } from '../../types';
 import { DEFAULT_SIDEBAR_WIDTH } from '../../shared/domain';
@@ -22,6 +23,7 @@ import { PETS, normalizePet, type PetId } from '../../shared/pets';
 import PetArt from '../../components/PetArt.vue';
 import AppUpdateSettings from './AppUpdateSettings.vue';
 import StorageSettings from './StorageSettings.vue';
+import AccountDiagnostics from './AccountDiagnostics.vue';
 import PageTabs from '../../components/ui/PageTabs.vue';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import SettingGroup from '../../components/ui/SettingGroup.vue';
@@ -75,6 +77,7 @@ const sections = [
   { id: 'home', title: '主页', icon: IconHome },
   { id: 'storage', title: '存储', icon: IconServer },
   { id: 'updates', title: '软件更新', icon: IconDownload },
+  { id: 'diagnostics', title: '账号诊断', icon: IconStethoscope },
 ] as const;
 </script>
 <template>
@@ -219,6 +222,7 @@ const sections = [
               </SettingRow>
             </SettingGroup>
           </div>
+          <AccountDiagnostics v-else-if="tab === 'diagnostics'" key="diagnostics" />
           <AppUpdateSettings
             v-else-if="tab === 'updates'"
             key="updates"

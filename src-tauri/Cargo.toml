@@ -20,13 +20,16 @@ tauri-plugin-updater = "2"
 sha2 = "0.10"
 md-5 = "0.10"
 # Font library: read the family name out of a local TTF/OTF and extract the
-# official Sarasa Gothic 7z without a system 7z binary.
+# official Sarasa Gothic 7z and the npm mirror tarballs without a system 7z or
+# tar binary.
 ttf-parser = "0.25"
 sevenz-rust2 = { version = "0.25", default-features = false }
+flate2 = "1"
+tar = "0.4"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "stream", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "native-tls", "cookies", "stream", "multipart"] }
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 url = "2"
 tokio = { version = "1", features = ["sync", "process", "io-util", "fs", "time", "rt", "net", "macros"] }

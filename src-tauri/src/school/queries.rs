@@ -56,6 +56,28 @@ pub enum Query {
     FitnessScore {
         year: String,
     },
+    FitnessPlan,
+    FitnessSlots {
+        date: String,
+        plan: String,
+        location: String,
+    },
+    FitnessTips {
+        school: String,
+    },
+    RunRules,
+    RunTerms,
+    RunTerm {
+        term: Option<String>,
+    },
+    RunRecent,
+    RunDetail {
+        term: Option<String>,
+    },
+    SportsCourse,
+    SportsCourseHomework {
+        course: String,
+    },
     /// Raw measurement and history for one fitness item (1–7).
     FitnessItem {
         item: u8,
@@ -86,12 +108,50 @@ pub enum Query {
     LibrarySeats {
         area: String,
     },
+    LibraryReservations,
+    LibraryBookingSeats {
+        floor: String,
+        area: String,
+    },
     VenueList,
     VenueSlots {
         venue: u64,
         date: String,
     },
     VenueOrders,
+    /// 教师信息；`page` is zero-based.
+    Faculty {
+        name: String,
+        page: u32,
+    },
+    YellowPage,
+    Bus {
+        date: String,
+    },
+    LeaveWindow,
+    LeaveFlowPreview {
+        leave_type: String,
+    },
+    Leaves {
+        page: u32,
+        status: Option<String>,
+    },
+    PortalTodos {
+        page: u32,
+    },
+    PortalMessages {
+        page: u32,
+    },
+    TextbookSearch {
+        keyword: String,
+        page: u32,
+    },
+    Coupons,
+    CouponDetail {
+        #[serde(rename = "cardId")]
+        card_id: String,
+    },
+    Gste,
 }
 impl Query {
     pub fn feature(&self) -> &'static str {
@@ -104,7 +164,19 @@ impl Query {
             Self::Calendar => "calendar",
             Self::AttendanceStreams { .. } | Self::AttendanceRecords { .. } => "attendance",
             Self::Card | Self::CardTransactions { .. } => "card",
-            Self::Fitness | Self::FitnessScore { .. } | Self::FitnessItem { .. } => "fitness",
+            Self::Fitness
+            | Self::FitnessScore { .. }
+            | Self::FitnessItem { .. }
+            | Self::FitnessPlan
+            | Self::FitnessSlots { .. }
+            | Self::FitnessTips { .. }
+            | Self::RunRules
+            | Self::RunTerms
+            | Self::RunTerm { .. }
+            | Self::RunRecent
+            | Self::RunDetail { .. }
+            | Self::SportsCourse
+            | Self::SportsCourseHomework { .. } => "fitness",
             Self::Profile => "profile",
             Self::LmsCourses
             | Self::LmsActivities { .. }
@@ -113,10 +185,19 @@ impl Query {
             | Self::LmsOverview
             | Self::LmsTodos => "lms",
             Self::NoticeChannels | Self::Notices { .. } => "notices",
-            Self::LibraryFloors | Self::LibraryAreas { .. } | Self::LibrarySeats { .. } => {
-                "library"
-            }
+            Self::LibraryFloors
+            | Self::LibraryAreas { .. }
+            | Self::LibrarySeats { .. }
+            | Self::LibraryReservations
+            | Self::LibraryBookingSeats { .. } => "library",
             Self::VenueList | Self::VenueSlots { .. } | Self::VenueOrders => "venues",
+            Self::Faculty { .. } | Self::YellowPage => "notices",
+            Self::Bus { .. } => "venues",
+            Self::LeaveWindow | Self::LeaveFlowPreview { .. } | Self::Leaves { .. } => "leave",
+            Self::PortalTodos { .. } | Self::PortalMessages { .. } => "inbox",
+            Self::TextbookSearch { .. } => "textbook",
+            Self::Coupons | Self::CouponDetail { .. } => "coupons",
+            Self::Gste => "evaluations",
         }
     }
     /// How long a stored answer may be served without asking the school again.
@@ -149,9 +230,30 @@ impl Query {
             Self::LibraryFloors => 86_400,
             Self::LibraryAreas { .. } => 21_600,
             Self::LibrarySeats { .. } => 30,
+            Self::LibraryReservations => 15,
+            Self::LibraryBookingSeats { .. } => 30,
             Self::VenueList => 43_200,
             Self::VenueSlots { .. } => 60,
             Self::VenueOrders => 120,
+            Self::Faculty { .. } => 3_600,
+            Self::YellowPage => 86_400,
+            Self::Bus { .. } => 300,
+            Self::FitnessPlan => 600,
+            Self::FitnessSlots { .. } => 60,
+            Self::FitnessTips { .. } => 86_400,
+            Self::RunRules
+            | Self::RunTerms
+            | Self::RunTerm { .. }
+            | Self::RunRecent
+            | Self::RunDetail { .. } => 300,
+            Self::SportsCourse | Self::SportsCourseHomework { .. } => 600,
+            Self::LeaveWindow | Self::LeaveFlowPreview { .. } => 3_600,
+            Self::Leaves { .. } => 60,
+            Self::PortalTodos { .. } => 30,
+            Self::PortalMessages { .. } => 60,
+            Self::TextbookSearch { .. } => 3_600,
+            Self::Coupons | Self::CouponDetail { .. } => 120,
+            Self::Gste => return None,
         })
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -226,11 +328,61 @@ impl Query {
             Self::LibrarySeats { area } if !super::library::valid_area(area) => {
                 return Err("请选择有效的图书馆区域".into());
             }
+            Self::LibraryBookingSeats { floor, area }
+                if !super::library::valid_floor(floor) || !super::library::valid_area(area) =>
+            {
+                return Err("请选择有效的图书馆楼层和区域".into());
+            }
             Self::VenueSlots { venue, date }
                 if !(1..=9_999_999).contains(venue) || !valid_date(date) =>
             {
                 return Err("请选择有效的场馆和日期".into());
             }
+            Self::Faculty { name, page } if name.chars().count() > 64 || *page > 200 => {
+                return Err("请填写有效的教师姓名".into());
+            }
+            Self::Bus { date } if !valid_date(date) => {
+                return Err("请选择有效的乘车日期".into());
+            }
+            Self::FitnessSlots {
+                date,
+                plan,
+                location,
+            } if !valid_date(date)
+                || plan.is_empty()
+                || location.is_empty()
+                || plan.len() > 64
+                || location.len() > 64 =>
+            {
+                return Err("请选择有效的体测日期与场次".into());
+            }
+            Self::FitnessTips { school } if school.is_empty() || school.len() > 64 => {
+                return Err("体测预约说明参数无效".into());
+            }
+            Self::SportsCourseHomework { course } if course.is_empty() || course.len() > 64 => {
+                return Err("体育课编号无效".into());
+            }
+            Self::LeaveFlowPreview { leave_type }
+                if !matches!(leave_type.as_str(), "SICK" | "PERSONAL") =>
+            {
+                return Err("请选择病假或事假".into());
+            }
+            Self::Leaves { page, status }
+                if !(1..=200).contains(page)
+                    || status.as_deref().is_some_and(|value| value.len() > 32) =>
+            {
+                return Err("请假列表参数无效".into());
+            }
+            Self::PortalTodos { page } if !(1..=100).contains(page) => {
+                return Err("待办页码无效".into());
+            }
+            Self::PortalMessages { page } if *page > 100 => {
+                return Err("消息页码无效".into());
+            }
+            Self::TextbookSearch { keyword, page } => {
+                super::textbook::validate(keyword, *page)?;
+            }
+            Self::CouponDetail { card_id } => super::coupon::validate_card_id(card_id)?,
             _ => {}
         }
         if let Self::Courses { name, campus, .. } = self {
@@ -294,6 +446,15 @@ pub async fn query(
     if matches!(query, Query::LibraryFloors) {
         return Ok((super::library::floors(), None));
     }
+    if matches!(query, Query::Faculty { .. } | Query::YellowPage | Query::Bus { .. }) {
+        let value = match query {
+            Query::Faculty { name, page } => super::public::faculty(&name, page).await?,
+            Query::YellowPage => super::public::yellowpage().await?,
+            Query::Bus { date } => super::public::bus(&date).await?,
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
     if matches!(query, Query::NoticeChannels | Query::Notices { .. }) {
         let value = match query {
             Query::NoticeChannels => super::notices::channels(),
@@ -311,6 +472,22 @@ pub async fn query(
         let value = match query {
             Query::LibraryAreas { floor } => client.areas(&floor).await?,
             Query::LibrarySeats { area } => client.seats(&area).await?,
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
+    if matches!(
+        query,
+        Query::LibraryReservations | Query::LibraryBookingSeats { .. }
+    ) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let value = match query {
+            Query::LibraryReservations => {
+                super::library_booking::my_reservations(&account).await?
+            }
+            Query::LibraryBookingSeats { floor, area } => {
+                super::library_booking::seats(&account, &floor, &area).await?
+            }
             _ => unreachable!(),
         };
         return Ok((value, None));
@@ -349,7 +526,19 @@ pub async fn query(
     }
     if matches!(
         query,
-        Query::Fitness | Query::FitnessScore { .. } | Query::FitnessItem { .. }
+        Query::Fitness
+            | Query::FitnessScore { .. }
+            | Query::FitnessItem { .. }
+            | Query::FitnessPlan
+            | Query::FitnessSlots { .. }
+            | Query::FitnessTips { .. }
+            | Query::RunRules
+            | Query::RunTerms
+            | Query::RunTerm { .. }
+            | Query::RunRecent
+            | Query::RunDetail { .. }
+            | Query::SportsCourse
+            | Query::SportsCourseHomework { .. }
     ) {
         let account = account.ok_or("请先登录校园账号")?;
         let session = super::sports::Session::connect(&account).await?;
@@ -357,6 +546,24 @@ pub async fn query(
             Query::Fitness => json!({"rows": session.fitness().years().await?}),
             Query::FitnessScore { year } => session.fitness().score(&year).await?,
             Query::FitnessItem { item, year } => session.fitness().item(item, &year).await?,
+            Query::FitnessPlan => session.fitness().plan().await?,
+            Query::FitnessSlots {
+                date,
+                plan,
+                location,
+            } => session.fitness().plan_by_date(&date, &plan, &location).await?,
+            Query::FitnessTips { school } => session.fitness().appointment_tips(&school).await?,
+            Query::RunRules => session.run().rule().await?,
+            Query::RunTerms => session.run().terms().await?,
+            Query::RunTerm { term } => session.run().term(term.as_deref()).await?,
+            Query::RunRecent => {
+                return Err("个人近 7 天乐跑接口尚未确认，请先查看本学期数据".into())
+            }
+            Query::RunDetail { term } => {
+                session.run().term_detail(term.as_deref(), 1).await?
+            }
+            Query::SportsCourse => session.course().gym_score().await?,
+            Query::SportsCourseHomework { course } => session.course().homework(&course).await?,
             _ => unreachable!(),
         };
         return Ok((value, None));
@@ -387,6 +594,56 @@ pub async fn query(
         };
         return Ok((value, None));
     }
+    if matches!(
+        query,
+        Query::LeaveWindow | Query::LeaveFlowPreview { .. } | Query::Leaves { .. }
+    ) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let client = super::leave::Client::connect(&account)?;
+        let value = match query {
+            Query::LeaveWindow => client.semester_window().await?,
+            Query::LeaveFlowPreview { leave_type } => client.flow_preview(&leave_type).await?,
+            Query::Leaves { page, status } => client.list(page, status.as_deref()).await?,
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
+    if matches!(query, Query::PortalTodos { .. } | Query::PortalMessages { .. }) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let client = super::inbox::Client::connect(&account)?;
+        let value = match query {
+            Query::PortalTodos { page } => client.todos(page).await?,
+            Query::PortalMessages { page } => client.messages(page).await?,
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
+    if matches!(query, Query::Gste) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let rows = super::gste::list(account).await?;
+        return Ok((json!({"rows": rows}), None));
+    }
+    if matches!(query, Query::TextbookSearch { .. }) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let value = match query {
+            Query::TextbookSearch { keyword, page } => {
+                super::textbook::search(&account, &keyword, page).await?
+            }
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
+    if matches!(query, Query::Coupons | Query::CouponDetail { .. }) {
+        let account = account.ok_or("请先登录校园账号")?;
+        let value = match query {
+            Query::Coupons => super::coupon::list(&account).await?,
+            Query::CouponDetail { card_id } => {
+                super::coupon::detail(&account, &card_id).await?
+            }
+            _ => unreachable!(),
+        };
+        return Ok((value, None));
+    }
     if matches!(query, Query::Card | Query::CardTransactions { .. }) {
         let account = account.ok_or("请先登录校园账号")?;
         let client = super::card::Client::connect(&account).await?;
@@ -399,7 +656,11 @@ pub async fn query(
         };
         return Ok((value, None));
     }
-    let client = Client::connect(account.ok_or("请先登录校园账号")?).await?;
+    let account = account.ok_or("请先登录校园账号")?;
+    if account.degree == "postgraduate" {
+        return super::graduate::query(&account, query).await;
+    }
+    let client = Client::connect(account).await?;
     let value = match query {
         Query::Grades { term } => {
             let mut filters = vec![condition("SFYX", "1")];
@@ -529,7 +790,31 @@ pub async fn query(
         | Query::VenueList
         | Query::VenueSlots { .. }
         | Query::VenueOrders
-        | Query::FitnessItem { .. } => unreachable!(),
+        | Query::LibraryReservations
+        | Query::LibraryBookingSeats { .. }
+        | Query::FitnessItem { .. }
+        | Query::FitnessPlan
+        | Query::FitnessSlots { .. }
+        | Query::FitnessTips { .. }
+        | Query::RunRules
+        | Query::RunTerms
+        | Query::RunTerm { .. }
+        | Query::RunRecent
+        | Query::RunDetail { .. }
+        | Query::SportsCourse
+        | Query::SportsCourseHomework { .. }
+        | Query::Faculty { .. }
+        | Query::YellowPage
+        | Query::Bus { .. }
+        | Query::LeaveWindow
+        | Query::LeaveFlowPreview { .. }
+        | Query::Leaves { .. }
+        | Query::PortalTodos { .. }
+        | Query::PortalMessages { .. }
+        | Query::TextbookSearch { .. }
+        | Query::Coupons
+        | Query::CouponDetail { .. }
+        | Query::Gste => unreachable!(),
     };
     Ok((value, Some(client.transport.snapshot()?)))
 }

@@ -30,7 +30,7 @@ const VPN_LOGIN: &str = "https://webvpn.xjtu.edu.cn/login?cas_login=true";
 /// Returned when a WebVPN-mapped request lands on the portal login page: the
 /// saved portal session expired even though the service cookies may not have.
 pub(crate) const PORTAL_EXPIRED: &str = "WebVPN 会话已失效，请重新登录校园账号";
-const YWTB: &str = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex";
+pub(crate) const YWTB: &str = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex";
 const TTL: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Serialize, PartialEq, Eq)]

@@ -15,7 +15,8 @@ pub(crate) use agent::{expose, mcp, providers};
 pub(crate) use campus::{browser as campus_browser, timetable_custom, tool_names};
 pub(crate) use core::{cache, config, network, storage, vault};
 pub(crate) use features::{
-    community, community_pack, fonts, icons, personal_image, pet_desktop, resources, updates,
+    community, community_pack, fonts, icons, library, personal_image, pet_desktop, resources,
+    updates,
 };
 pub(crate) use identity::{accounts, auth};
 pub(crate) use plugins::{capture as capture_store, settings as plugin_settings};
@@ -27,7 +28,9 @@ pub(crate) use commands::mcp::mcp_path;
 pub(crate) use commands::workbench::{WorkbenchEdit, WorkbenchRead};
 pub(crate) use commands::{
     apply_timetable_edit, download_lms_file, merge_cached_timetable, prepare_evaluations,
-    providers_path, run_lms_homework, run_school_query, run_timetable, run_workbench_edit,
+    fitness_appoint_inner, fitness_cancel_inner, leave_apply_inner, leave_cancel_inner,
+    leave_withdraw_inner, library_write, providers_path, run_lms_homework,
+    run_school_query, run_timetable, run_workbench_edit, venue_book_inner,
     run_workbench_read, submit_evaluations, timetable_customizations,
 };
 pub(crate) use state::{accounts_path, config_path, device_visitor, main_only, AppState};
@@ -98,6 +101,23 @@ pub fn run() {
             updates::install_app_update,
             updates::restart_after_update,
             commands::school::school_catalog,
+            commands::school::venue_cancel,
+            commands::school::library_book,
+            commands::school::library_change,
+            commands::school::library_action,
+            commands::school::school_gste_list,
+            commands::school::school_gste_preview,
+            commands::school::school_gste_submit,
+            commands::school::school_gste_cancel,
+            commands::school::school_gste_login,
+            commands::school::school_leave_apply,
+            commands::school::school_leave_withdraw,
+            commands::school::school_leave_cancel,
+            commands::school::school_leave_upload,
+            commands::school::venue_captcha,
+            commands::school::venue_book,
+            commands::school::fitness_appoint,
+            commands::school::fitness_cancel,
             commands::system::entry_icons,
             commands::school::school_query,
             commands::school::calendar_image,
@@ -165,6 +185,12 @@ pub fn run() {
             community::agent_search_status,
             community::community_agent_search,
             community_pack::community_pack,
+            library::library_overview,
+            library::library_facets,
+            library::library_search,
+            library::library_refresh,
+            library::library_file_url,
+            library::library_save_file,
             resources::resource_sites,
             commands::expose::expose_status,
             commands::expose::expose_tools,
@@ -201,6 +227,9 @@ pub fn run() {
             commands::timetable::query_timetable,
             commands::timetable::edit_timetable,
             commands::session::refresh_direct_session,
+            commands::session::refresh_portal_session,
+            commands::session::refresh_textbook_session,
+            commands::session::refresh_coupon_session,
             commands::session::refresh_fitness_session,
             commands::session::refresh_profile_session,
             commands::session::refresh_lms_session,

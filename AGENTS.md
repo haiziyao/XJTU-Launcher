@@ -13,7 +13,7 @@
 - **账号隔离**：切换 / 删除账号、重新认证时关闭旧校园窗口、丢弃旧请求，保留账号代次检查；缓存按账号隔离。
 - **写操作**：评教、作业提交与工作台文件编辑都必须"先预览、用户明确要求、再 `confirm=true`"。结果不明不自动重试；取消不宣称撤回。工作台路径不得越出当前账号的工作区根目录；提交成功后的自动归档只复制并绑定，失败只警告。
 - **插件与更新**：插件中心只展示随应用发布的内置插件，分校园广场 / 拓展发明 / 创新小港 / 已安装插件，没有远端市场、下载、安装与卸载。插件只有启用开关，侧栏入口跟随启用状态；插件设置存 `~/.xjtu-launcher/plugins/settings/`。不要写入假域名、假版本或伪造插件。
-- **P0**：更新源暂用 HTTP `http://8.152.100.169/latest.json`（经下载网关读私有 OSS）；拿到域名与证书后必须切回 HTTPS，并恢复 `src-tauri/src/core/config.rs`、`src/features/settings/AppUpdateSettings.vue` 与 `tools/prepare-release.mjs` 的 HTTPS-only 校验，见 [P0.md](dev-docs/operations/P0.md)。
+- **P0**：更新源为 HTTPS `https://xjtu-launcher.cn/latest.json`（经下载网关读私有 OSS），下一版发布后新客户端走 HTTPS。0.5.x–0.7.0 旧客户端仍内置 HTTP IP，旧路径与 80 端口必须保留到旧版装机量可忽略；`src-tauri/src/core/config.rs`、`src/features/settings/AppUpdateSettings.vue` 与 `tools/prepare-release.mjs` 保持 HTTPS-only，不要重新放行 HTTP，见 [P0.md](dev-docs/operations/P0.md)。
 - **分支与推送**：分支命名不做要求；每个功能或修复完成后必须并入当前版本分支；不要凭记忆假设分支名，先看 `git branch -a`。发版时冻结版本分支，同步到 `dev` 做集成测试；`dev` 只做集成与测试，测试人员验证后给 PR 加 `tested` 标签，再由 `dev` 合入 `main`。`main` 是发布分支，禁止直接推送、删除与强推。`main` 更新后由工作流自动发版；每位开发者使用自己的 Git 身份（仓库级配置），不要冒用他人姓名或邮箱。
 - **版本记录**：每次发版都按 [模板](docs/releases/TEMPLATE.md) 新建 `docs/releases/v<版本>.md` 并登记到 [索引](docs/releases/README.md)；GitHub Release 说明、镜像 `latest.json` 的 `notes` 与 README 下载链接必须指向同一版本。
 - **验收表述**：区分"代码实现 / 自动测试通过 / 真实账号或真机验证 / 用户验收"。未部署的服务、未测试的平台、未获准的设计必须如实说明。开发与验收使用真正的 Tauri App。

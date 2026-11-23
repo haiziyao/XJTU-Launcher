@@ -33,7 +33,7 @@ export const defaultConfig = (): AppConfig => ({
   // sync with `plugins/*/plugin.json` and `AppConfig::default()` in Rust.
   disabledPlugins: ['cn.xjtu.desktop-pet', 'cn.xjtu.font-beautify'],
   hiddenPlugins: [],
-  pluginLayout: 1,
+  pluginLayout: 2,
   checkAppUpdates: true,
   campusPinned: [],
   campusRailCollapsed: false,
@@ -48,6 +48,14 @@ export const defaultConfig = (): AppConfig => ({
   wallpaperPanel: { clear: 92, balanced: 72, vivid: 52 },
   updateEndpoint: '',
 });
+
+/**
+ * The academic system an account can actually open: graduate accounts use the
+ * graduate management system, everyone else the undergraduate one.
+ */
+export function academicSystemUrl(degree: 'undergraduate' | 'postgraduate' | null): string {
+  return degree === 'postgraduate' ? 'https://gmis.xjtu.edu.cn' : 'https://jwxt.xjtu.edu.cn';
+}
 
 export const campusLinks = [
   { title: '一网通办', description: '校园办事与服务', url: 'https://ywtb.xjtu.edu.cn' },

@@ -11,7 +11,14 @@ const OUTPUT_LIMIT: usize = 24_000;
 #[derive(Clone)]
 pub enum Kind {
     Campus(&'static str),
-    Mcp { server: mcp::Server, tool: String },
+    /// 资料库 index; read-only and never touches the network.
+    Library,
+    /// 资料库 one-file link or download; `download` writes to the download folder.
+    LibraryFile { download: bool },
+    Mcp {
+        server: mcp::Server,
+        tool: String,
+    },
 }
 
 #[derive(Clone)]
@@ -145,6 +152,75 @@ pub fn builtin() -> Vec<ToolDef> {
             &[],
         ),
         campus(
+            "campus_fitness_booking",
+            "体测预约查询。action=plan 返回预约计划、场地与可预约说明；action=slots 查询指定计划与场地的可预约时段（需要 date、plan、location）；action=tips 返回预约须知（需要 school）。这里只读，不创建预约。",
+            json!({
+                "action": choice(&["plan", "slots", "tips"], "plan 查计划；slots 查时段；tips 查须知"),
+                "date": date,
+                "plan": { "type": "string", "description": "slots 必填，计划编号，来自 action=plan" },
+                "location": { "type": "string", "description": "slots 必填，场地编号，来自 action=plan" },
+                "school": { "type": "string", "description": "tips 必填，学校编号，来自 action=plan" }
+            }),
+            &["action"],
+        ),
+        campus(
+            "campus_venue_book",
+            "提交场馆预约（写操作）。默认只回显参数；用户看到预览并明确要求预约后，再带 confirm=true。场馆要求验证码时会返回 needsCaptcha，此时请让用户在应用内完成验证码。",
+            json!({
+                "venue": { "type": "integer", "minimum": 1, "description": "场馆编号，来自 campus_venues" },
+                "stocks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": { "type": "integer", "minimum": 1 },
+                    "description": "时段库存编号，来自 campus_venues 的 slots"
+                },
+                "captcha": { "type": "string", "description": "验证码；没有要求时留空" },
+                "confirm": { "type": "boolean", "description": "默认 false；用户明确确认预约时设为 true" }
+            }),
+            &["venue", "stocks"],
+        ),
+        campus(
+            "campus_fitness_appoint",
+            "提交体测预约（写操作）。默认只回显参数，不请求学校；用户看到预览并明确要求预约后，再带 confirm=true。结果不明时不要自动重试。",
+            json!({
+                "classId": { "type": "string", "description": "场次编号，来自 campus_fitness_booking 的 slots" },
+                "classTime": { "type": "string", "description": "场次日期，例如 2026-11-28" },
+                "locationId": { "type": "string", "description": "场地编号，来自 plan 的 plan_class" },
+                "confirm": { "type": "boolean", "description": "默认 false；用户明确确认预约时设为 true" }
+            }),
+            &["classId", "classTime", "locationId"],
+        ),
+        campus(
+            "campus_fitness_cancel",
+            "取消体测预约（写操作，不可撤回）。默认只回显参数；用户明确要求取消后，再带 confirm=true。结果不明时提示刷新学校状态，不要重试。",
+            json!({
+                "classId": { "type": "string", "description": "场次编号" },
+                "classTime": { "type": "string", "description": "场次日期" },
+                "locationId": { "type": "string", "description": "场地编号" },
+                "confirm": { "type": "boolean", "description": "默认 false；用户明确确认取消时设为 true" }
+            }),
+            &["classId", "classTime", "locationId"],
+        ),
+        campus(
+            "campus_run",
+            "乐跑数据。action=terms 列出有记录的学期；term 查某个学期（不传 term 用最新学期）；detail 查该学期的跑步记录；rules 查规则文本。recent 尚未确认，会返回说明。",
+            json!({
+                "action": choice(&["terms", "term", "recent", "detail", "rules"], "要查询的乐跑数据"),
+                "term": { "type": "string", "description": "term 可选，学期编号，来自 action=terms" }
+            }),
+            &["action"],
+        ),
+        campus(
+            "campus_sports_course",
+            "体育课。action=score（默认）查体育课成绩；action=homework 查某门体育课的作业（需要 course）。",
+            json!({
+                "action": choice(&["score", "homework"], "score 查成绩；homework 查作业"),
+                "course": { "type": "string", "description": "homework 必填，课程编号" }
+            }),
+            &[],
+        ),
+        campus(
             "campus_classroom",
             "教室查询。action=options 列出自习教室查询可用的校区和楼宇；action=rooms 查询空闲教室（需要 campus、building、date、start、end）。",
             json!({
@@ -201,6 +277,144 @@ pub fn builtin() -> Vec<ToolDef> {
             &[],
         ),
         campus(
+            "campus_faculty",
+            "教师信息。按姓名查询学校教师主页的公开资料：职称、院系、研究方向、办公室、邮箱与主页地址。",
+            json!({
+                "name": { "type": "string", "description": "教师姓名，可以是部分姓名" },
+                "page": { "type": "integer", "minimum": 0, "maximum": 200, "description": "页码，从 0 开始，默认 0" }
+            }),
+            &["name"],
+        ),
+        campus(
+            "campus_textbooks",
+            "教材查询。按课程、书名或 ISBN 搜索教材中心，返回书名、作者、ISBN 与来源。",
+            json!({
+                "keyword": { "type": "string", "description": "课程名、书名或 ISBN" },
+                "page": { "type": "integer", "minimum": 1, "maximum": 100, "description": "页码，默认 1" }
+            }),
+            &["keyword"],
+        ),
+        campus(
+            "campus_coupons",
+            "加餐券。action=list（默认）列出我的加餐券；action=detail 查看一张券的详情（需要 cardId）。",
+            json!({
+                "action": choice(&["list", "detail"], "list 列券；detail 查详情"),
+                "cardId": { "type": "string", "description": "detail 必填，券编号，来自 list" }
+            }),
+            &[],
+        ),
+        campus(
+            "campus_leave",
+            "请假。action=window 查学期窗口；action=list 查我的请假申请（需要 page，可选 status）。",
+            json!({
+                "action": choice(&["window", "list"], "window 查学期；list 查申请"),
+                "page": page,
+                "status": { "type": "string", "description": "list 可选，状态筛选" }
+            }),
+            &[],
+        ),
+        campus(
+            "campus_leave_apply",
+            "提交请假申请（写操作）。默认只预览流程，不提交；用户明确确认后带 confirm=true。",
+            json!({
+                "leaveType": choice(&["SICK", "PERSONAL"], "SICK 病假；PERSONAL 事假"),
+                "startTime": { "type": "string", "description": "开始时间，YYYY-MM-DDTHH:mm" },
+                "endTime": { "type": "string", "description": "结束时间，YYYY-MM-DDTHH:mm" },
+                "reason": { "type": "string", "description": "请假事由" },
+                "destination": { "type": "string", "description": "去向，可选" },
+                "contactPhone": { "type": "string", "description": "联系电话，可选" },
+                "confirm": { "type": "boolean", "description": "默认 false；用户明确确认时 true" }
+            }),
+            &["leaveType", "startTime", "endTime", "reason"],
+        ),
+        campus(
+            "campus_leave_withdraw",
+            "撤回请假申请（写操作）。默认只回显，确认后提交；结果不明不重试。",
+            json!({
+                "id": { "type": "string", "description": "请假编号" },
+                "confirm": { "type": "boolean", "description": "默认 false" }
+            }),
+            &["id"],
+        ),
+        campus(
+            "campus_leave_cancel",
+            "销假（写操作）。默认只回显，确认后提交；结果不明不重试。",
+            json!({
+                "id": { "type": "string", "description": "请假编号" },
+                "confirm": { "type": "boolean", "description": "默认 false" }
+            }),
+            &["id"],
+        ),
+        campus(
+            "campus_portal",
+            "门户待办与消息。action=todos 查待办（page 从 1 开始）；action=messages 查消息（page 从 0 开始）。需要一网通办令牌。",
+            json!({
+                "action": choice(&["todos", "messages"], "todos 查待办；messages 查消息"),
+                "page": page
+            }),
+            &["action"],
+        ),
+        campus(
+            "campus_library_booking",
+            "图书馆预约查询。action=my（默认）查我的预约；action=seats 查某楼层区域的座位（需要 floor、area）。",
+            json!({
+                "action": choice(&["my", "seats"], "my 查我的预约；seats 查座位"),
+                "floor": { "type": "string", "description": "seats 必填，楼层" },
+                "area": { "type": "string", "description": "seats 必填，区域" }
+            }),
+            &[],
+        ),
+        campus(
+            "campus_library_book",
+            "预约图书馆座位（写操作）。默认只回显，确认后提交。",
+            json!({
+                "seat": { "type": "string", "description": "座位编号" },
+                "area": { "type": "string", "description": "区域编号" },
+                "confirm": { "type": "boolean", "description": "默认 false" }
+            }),
+            &["seat", "area"],
+        ),
+        campus(
+            "campus_library_change",
+            "图书馆换座（写操作）。默认只回显，确认后提交。",
+            json!({
+                "seat": { "type": "string", "description": "新座位编号" },
+                "area": { "type": "string", "description": "区域编号" },
+                "confirm": { "type": "boolean", "description": "默认 false" }
+            }),
+            &["seat", "area"],
+        ),
+        campus(
+            "campus_library_action",
+            "图书馆预约动作（写操作）：checkin、leave、return、cancel。默认只回显，确认后提交。",
+            json!({
+                "kind": choice(&["checkin", "leave", "return", "cancel"], "动作"),
+                "reserveId": { "type": "string", "description": "预约编号" },
+                "confirm": { "type": "boolean", "description": "默认 false" }
+            }),
+            &["kind", "reserveId"],
+        ),
+        campus(
+            "campus_gste",
+            "研究生评教列表（只读）。只有研究生账号可用。",
+            json!({}),
+            &[],
+        ),
+        campus(
+            "campus_yellowpage",
+            "校园黄页。返回学校各部门分类与电话，用于查找办事地点和联系电话。",
+            json!({}),
+            &[],
+        ),
+        campus(
+            "campus_bus",
+            "校车查询。返回某一天的班车线路、发车时间、起终点、余座与途经站点；不包含预约。",
+            json!({
+                "date": date
+            }),
+            &["date"],
+        ),
+        campus(
             "campus_lms",
             "思源学堂（只读）。action=todos 返回学校官方待办（仍未提交、未截止的作业），是判断“是否已交”的唯一来源；overview 返回本学期课程资料（含可下载附件的 upload 编号）与逐课程扫描的作业，后者不能用来判断是否已交；courses 列出课程；activities 列出某门课程的活动（需要 course）；activity 查看活动详情（需要 activity）；submissions 查看某次作业的我的提交记录（需要 activity）。",
             json!({
@@ -221,7 +435,7 @@ pub fn builtin() -> Vec<ToolDef> {
         ),
         campus(
             "campus_lms_submit",
-            "提交思源学堂作业（写操作）。默认只返回预览，不上传也不提交；预览中核对课程、作业、文件与截止状态，并向用户复述确认后，用户明确要求提交时才带 confirm=true 再次调用。可以不选文件、只提交 comment 文字；文件最多 10 个，单个 100 MB、合计 200 MB，仅支持常见文档、代码和媒体类型。文件必须是用户明确指定的本地绝对路径。已截止且不允许补交的作业会在上传前被拒绝。不要重试结果不明的提交。",
+            "提交思源学堂作业（写操作）。默认只返回预览，不上传也不提交；预览中核对课程、作业、文件与截止状态，并向用户复述确认后，用户明确要求提交时才带 confirm=true 再次调用。可以不选文件、只提交 comment 文字；文件最多 10 个，单个 100 MB、合计 200 MB，仅支持常见文档、代码和媒体类型。文件必须是用户明确指定的本地绝对路径。能否提交（含补交）以思源学堂的答复为准：本工具不做本地截止判断，学校拒绝时返回它给出的原因。不要重试结果不明的提交。",
             json!({
                 "activity": { "type": "integer", "minimum": 1, "description": "作业活动编号，来自 campus_lms 的 action=activities" },
                 "comment": { "type": "string", "description": "文字答案或作业说明；不传文件时必须提供" },
@@ -292,6 +506,48 @@ pub fn builtin() -> Vec<ToolDef> {
             }),
             &["action"],
         ),
+        ToolDef {
+            name: "library_search".into(),
+            description: "资料库索引。按文件名、目录名搜索所有已同步的资料源（目前是仲英学辅），返回文件名、描述、来源、类型、大小、下载方式和 id。预览与下载分别用 library_preview、library_download；索引未下载时提示用户先在资料库页面刷新。".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "搜索关键词，空格分隔多个词，每个词都要命中文件名或目录名；留空列出全部" },
+                    "source": { "type": "string", "description": "只在这个来源里搜索，例如 zyxf；留空搜索全部来源" },
+                    "folder": { "type": "string", "description": "只在这个目录里搜索，传目录名，例如 线性代数" },
+                    "ext": { "type": "string", "description": "只按文件类型过滤，例如 pdf" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "返回条数，默认 50" }
+                },
+                "additionalProperties": false
+            }),
+            kind: Kind::Library,
+        },
+        ToolDef {
+            name: "library_preview".into(),
+            description: "资料库预览。按结果 id 换取一个 HTTPS 地址，返回文件名、类型、大小和地址；不会下载到本机。地址由来源站提供，文件不经过本应用转存。".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "entryId": { "type": "string", "description": "结果 id，来自 library_search 返回的 id，例如 zyxf:123" }
+                },
+                "required": ["entryId"],
+                "additionalProperties": false
+            }),
+            kind: Kind::LibraryFile { download: false },
+        },
+        ToolDef {
+            name: "library_download".into(),
+            description: "资料库下载（写操作）。把资料保存到本机可见的下载文件夹，文件名由来源站给出，不能指定路径。只对下载方式为 direct 的结果有效；下载会向来源站计数，触发限流时不会自动重试。".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "entryId": { "type": "string", "description": "结果 id，来自 library_search 返回的 id，例如 zyxf:123" }
+                },
+                "required": ["entryId"],
+                "additionalProperties": false
+            }),
+            kind: Kind::LibraryFile { download: true },
+        },
     ]
 }
 
@@ -491,6 +747,49 @@ fn query_for(name: &str, args: &Value) -> Result<school::Query, String> {
             },
             other => return Err(invalid_action("campus_fitness", other, "overview、score")),
         },
+        "campus_fitness_booking" => match action_of(args, "plan").as_str() {
+            "plan" => school::Query::FitnessPlan,
+            "slots" => school::Query::FitnessSlots {
+                date: required(args, "date")?,
+                plan: required(args, "plan")?,
+                location: required(args, "location")?,
+            },
+            "tips" => school::Query::FitnessTips {
+                school: required(args, "school")?,
+            },
+            other => {
+                return Err(invalid_action(
+                    "campus_fitness_booking",
+                    other,
+                    "plan、slots、tips",
+                ))
+            }
+        },
+        "campus_run" => match action_of(args, "term").as_str() {
+            "rules" => school::Query::RunRules,
+            "terms" => school::Query::RunTerms,
+            "term" => school::Query::RunTerm {
+                term: text(args, "term"),
+            },
+            "recent" => school::Query::RunRecent,
+            "detail" => school::Query::RunDetail {
+                term: text(args, "term"),
+            },
+            other => {
+                return Err(invalid_action(
+                    "campus_run",
+                    other,
+                    "terms、term、recent、detail、rules",
+                ))
+            }
+        },
+        "campus_sports_course" => match action_of(args, "score").as_str() {
+            "score" => school::Query::SportsCourse,
+            "homework" => school::Query::SportsCourseHomework {
+                course: required(args, "course")?,
+            },
+            other => return Err(invalid_action("campus_sports_course", other, "score、homework")),
+        },
         "campus_classroom" => match action_of(args, "").as_str() {
             "options" => school::Query::RoomOptions,
             "rooms" => school::Query::Rooms {
@@ -529,6 +828,51 @@ fn query_for(name: &str, args: &Value) -> Result<school::Query, String> {
                     .clamp(1, 50) as u32,
             },
             other => return Err(invalid_action("campus_notices", other, "channels、list")),
+        },
+        "campus_faculty" => school::Query::Faculty {
+            name: required(args, "name")?,
+            page: args.get("page").and_then(Value::as_u64).unwrap_or(0) as u32,
+        },
+        "campus_leave" => match action_of(args, "window").as_str() {
+            "window" => school::Query::LeaveWindow,
+            "list" => school::Query::Leaves {
+                page: args.get("page").and_then(Value::as_u64).unwrap_or(1) as u32,
+                status: text(args, "status"),
+            },
+            other => return Err(invalid_action("campus_leave", other, "window、list")),
+        },
+        "campus_portal" => match action_of(args, "todos").as_str() {
+            "todos" => school::Query::PortalTodos {
+                page: args.get("page").and_then(Value::as_u64).unwrap_or(1) as u32,
+            },
+            "messages" => school::Query::PortalMessages {
+                page: args.get("page").and_then(Value::as_u64).unwrap_or(0) as u32,
+            },
+            other => return Err(invalid_action("campus_portal", other, "todos、messages")),
+        },
+        "campus_library_booking" => match action_of(args, "my").as_str() {
+            "my" => school::Query::LibraryReservations,
+            "seats" => school::Query::LibraryBookingSeats {
+                floor: required(args, "floor")?,
+                area: required(args, "area")?,
+            },
+            other => return Err(invalid_action("campus_library_booking", other, "my、seats")),
+        },
+        "campus_gste" => school::Query::Gste,
+        "campus_textbooks" => school::Query::TextbookSearch {
+            keyword: required(args, "keyword")?,
+            page: args.get("page").and_then(Value::as_u64).unwrap_or(1) as u32,
+        },
+        "campus_coupons" => match action_of(args, "list").as_str() {
+            "list" => school::Query::Coupons,
+            "detail" => school::Query::CouponDetail {
+                card_id: required(args, "cardId")?,
+            },
+            other => return Err(invalid_action("campus_coupons", other, "list、detail")),
+        },
+        "campus_yellowpage" => school::Query::YellowPage,
+        "campus_bus" => school::Query::Bus {
+            date: required(args, "date")?,
         },
         "campus_lms" => match action_of(args, "").as_str() {
             "todos" => school::Query::LmsTodos,
@@ -646,6 +990,104 @@ impl ToolDef {
                             .map_err(|_| "无法序列化课表修改结果")?,
                     ))
                 }
+                "campus_leave_apply" => {
+                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let request = school::leave::Apply {
+                        leave_type: required(&args, "leaveType")?,
+                        start_time: required(&args, "startTime")?,
+                        end_time: required(&args, "endTime")?,
+                        reason: required(&args, "reason")?,
+                        destination: text(&args, "destination"),
+                        contact_phone: text(&args, "contactPhone"),
+                        evidence: Vec::new(),
+                    };
+                    crate::leave_apply_inner(app, request, confirm)
+                        .await
+                        .map(|value| truncate(value.to_string()))
+                }
+                "campus_leave_withdraw" | "campus_leave_cancel" => {
+                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let id = required(&args, "id")?;
+                    if *name == "campus_leave_withdraw" {
+                        crate::leave_withdraw_inner(app, id, confirm)
+                            .await
+                            .map(|value| truncate(value.to_string()))
+                    } else {
+                        crate::leave_cancel_inner(app, id, confirm)
+                            .await
+                            .map(|value| truncate(value.to_string()))
+                    }
+                }
+                "campus_library_book" | "campus_library_change" | "campus_library_action" => {
+                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let seat = text(&args, "seat").unwrap_or_default();
+                    let area = text(&args, "area").unwrap_or_default();
+                    let reserve = text(&args, "reserveId").unwrap_or_default();
+                    let kind = if *name == "campus_library_book" {
+                        "book"
+                    } else if *name == "campus_library_change" {
+                        "change"
+                    } else {
+                        "action"
+                    };
+                    crate::library_write(app, kind, seat, area, reserve, confirm)
+                        .await
+                        .map(|value| truncate(value.to_string()))
+                }
+                "campus_venue_book" => {
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let venue = args
+                        .get("venue")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| "缺少有效的场馆编号 venue".to_string())?;
+                    let stocks = args
+                        .get("stocks")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_u64)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let captcha = text(&args, "captcha").unwrap_or_default();
+                    crate::venue_book_inner(app, venue, stocks, captcha, confirm)
+                        .await
+                        .map(|value| truncate(value.to_string()))
+                }
+                "campus_fitness_appoint" | "campus_fitness_cancel" => {
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let class_id = required(&args, "classId")?;
+                    let class_time = required(&args, "classTime")?;
+                    let location_id = required(&args, "locationId")?;
+                    if *name == "campus_fitness_appoint" {
+                        crate::fitness_appoint_inner(
+                            app,
+                            class_id,
+                            class_time,
+                            location_id,
+                            confirm,
+                        )
+                        .await
+                        .map(|value| truncate(value.to_string()))
+                    } else {
+                        crate::fitness_cancel_inner(
+                            app,
+                            class_id,
+                            class_time,
+                            location_id,
+                            confirm,
+                        )
+                        .await
+                        .map(|value| truncate(value.to_string()))
+                    }
+                }
                 "campus_evaluation" => match action_of(&args, "list").as_str() {
                     "preview" => {
                         let request = school::evaluation::Prepare {
@@ -744,6 +1186,29 @@ impl ToolDef {
                     ))
                 }
             },
+            Kind::Library => {
+                let query = text(&args, "query").unwrap_or_default();
+                let source = text(&args, "source");
+                let folder = text(&args, "folder");
+                let ext = text(&args, "ext");
+                let limit = number(&args, "limit", 50) as usize;
+                crate::features::library::search_for_tool(
+                    app,
+                    &query,
+                    source.as_deref(),
+                    folder.as_deref(),
+                    ext.as_deref(),
+                    limit,
+                )
+            }
+            Kind::LibraryFile { download } => {
+                let entry_id = required(&args, "entryId")?;
+                if *download {
+                    crate::features::library::download_for_tool(app, &entry_id).await
+                } else {
+                    crate::features::library::link_for_tool(&entry_id).await
+                }
+            }
             Kind::Mcp { server, tool } => {
                 let mut session = mcp::Session::connect(server).await?;
                 let result = session.call_tool(tool, args).await?;
@@ -825,6 +1290,7 @@ pub fn info(defs: &[ToolDef]) -> Vec<ToolInfo> {
             description: def.description.clone(),
             source: match def.kind {
                 Kind::Campus(_) => "campus".into(),
+                Kind::Library | Kind::LibraryFile { .. } => "library".into(),
                 Kind::Mcp { .. } => "mcp".into(),
             },
         })
@@ -951,10 +1417,31 @@ mod tests {
                 "campus_attendance",
                 "campus_card",
                 "campus_fitness",
+                "campus_fitness_booking",
+                "campus_venue_book",
+                "campus_fitness_appoint",
+                "campus_fitness_cancel",
+                "campus_run",
+                "campus_sports_course",
                 "campus_classroom",
                 "campus_evaluation",
                 "campus_evaluations_submit",
                 "campus_notices",
+                "campus_faculty",
+                "campus_textbooks",
+                "campus_coupons",
+                "campus_leave",
+                "campus_leave_apply",
+                "campus_leave_withdraw",
+                "campus_leave_cancel",
+                "campus_portal",
+                "campus_library_booking",
+                "campus_library_book",
+                "campus_library_change",
+                "campus_library_action",
+                "campus_gste",
+                "campus_yellowpage",
+                "campus_bus",
                 "campus_lms",
                 "campus_lms_download",
                 "campus_lms_submit",
@@ -962,6 +1449,9 @@ mod tests {
                 "campus_venues",
                 "workbench_files",
                 "workbench_edit",
+                "library_search",
+                "library_preview",
+                "library_download",
             ]
         );
         for def in &defs {

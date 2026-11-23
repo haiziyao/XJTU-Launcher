@@ -63,6 +63,7 @@ import CampusView from './features/campus/CampusView.vue';
 import PptCaptureView from './features/plugins/PptCaptureView.vue';
 import DesktopPetView from './features/appearance/DesktopPetView.vue';
 import FontBeautifyView from './features/appearance/FontBeautifyView.vue';
+import LibraryView from './features/library/LibraryView.vue';
 import type { CaptureTarget } from './features/plugins/capture/target';
 import EmptyState from './components/ui/EmptyState.vue';
 import EntryIcon from './components/ui/EntryIcon.vue';
@@ -1016,7 +1017,8 @@ onBeforeUnmount(() => {
             'is-wide':
               route === 'workbench' ||
               activePlugin?.page.type === 'campus' ||
-              activePlugin?.page.type === 'pptCapture',
+              activePlugin?.page.type === 'pptCapture' ||
+              activePlugin?.page.type === 'library',
           }"
         >
           <Transition name="drop">
@@ -1124,6 +1126,7 @@ onBeforeUnmount(() => {
                 :name="activePlugin.name"
                 :avatar="displayAvatar"
                 :preset="activePlugin.page.preset ?? 'all'"
+                :degree="account.degree"
                 :access-mode="account.accessMode ?? null"
                 :direct-session="account.directSession ?? false"
                 @direct-session="refreshAccountStatus"
@@ -1135,6 +1138,7 @@ onBeforeUnmount(() => {
                 :settings="fontSettings"
                 @update="fontSettings = $event"
               />
+              <LibraryView v-else-if="activePlugin?.page.type === 'library'" />
               <PptCaptureView
                 v-else-if="activePlugin?.page.type === 'pptCapture'"
                 :key="activePlugin.id"

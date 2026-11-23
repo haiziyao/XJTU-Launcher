@@ -62,6 +62,11 @@ import type {
   InstalledFont,
   ResourceCatalog,
   CommunityPackResponse,
+  LibraryDownload,
+  LibraryFacets,
+  LibraryFileLink,
+  LibraryOverview,
+  LibrarySearchPage,
 } from '../types';
 
 export const native = isTauri();
@@ -233,6 +238,44 @@ export const bridge = {
     requireNative();
     return invoke('community_pack');
   },
+  // 资料库: cached metadata from every source. `libraryRefresh` refreshes the
+  // indexes; a file is only touched when the page asks for a link or download.
+  async libraryOverview(): Promise<LibraryOverview> {
+    requireNative();
+    return invoke('library_overview');
+  },
+  async libraryFacets(): Promise<LibraryFacets> {
+    requireNative();
+    return invoke('library_facets');
+  },
+  async libraryFileUrl(entryId: string): Promise<LibraryFileLink> {
+    return invoke('library_file_url', { entryId });
+  },
+  async librarySaveFile(entryId: string): Promise<LibraryDownload> {
+    return invoke('library_save_file', { entryId });
+  },
+  async libraryRefresh(): Promise<LibraryOverview> {
+    requireNative();
+    return invoke('library_refresh');
+  },
+  async librarySearch(input: {
+    query: string;
+    source?: string;
+    folder?: string;
+    ext?: string;
+    offset?: number;
+    limit?: number;
+  }): Promise<LibrarySearchPage> {
+    requireNative();
+    return invoke('library_search', {
+      query: input.query,
+      source: input.source ?? null,
+      folder: input.folder ?? null,
+      ext: input.ext ?? null,
+      offset: input.offset ?? 0,
+      limit: input.limit ?? 50,
+    });
+  },
   async providerBalance(id: string): Promise<ProviderBalance | null> {
     requireNative();
     return invoke('provider_balance', { id });
@@ -347,6 +390,85 @@ export const bridge = {
   async refreshVenueSession(): Promise<boolean> {
     requireNative();
     return invoke('refresh_venue_session');
+  },
+  async libraryBook(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('library_book', input);
+  },
+  async libraryChange(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('library_change', input);
+  },
+  async libraryAction(input: {
+    kind: string;
+    reserveId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('library_action', input);
+  },
+  async leaveApply(request: Record<string, unknown>, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_apply', { request, confirm });
+  },
+  async leaveWithdraw(id: string, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_withdraw', { id, confirm });
+  },
+  async leaveCancel(id: string, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_cancel', { id, confirm });
+  },
+  async leaveUpload(path: string): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_upload', { path });
+  },
+  async venueCancel(input: { orderId: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('venue_cancel', input);
+  },
+  async venueCaptcha(): Promise<string> {
+    requireNative();
+    return invoke('venue_captcha');
+  },
+  async venueBook(input: {
+    venue: number;
+    stocks: number[];
+    captcha: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('venue_book', input);
+  },
+  async fitnessAppoint(input: {
+    classId: string;
+    classTime: string;
+    locationId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('fitness_appoint', input);
+  },
+  async fitnessCancel(input: {
+    classId: string;
+    classTime: string;
+    locationId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('fitness_cancel', input);
+  },
+  async refreshTextbookSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_textbook_session');
+  },
+  async refreshCouponSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_coupon_session');
+  },
+  async refreshPortalSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_portal_session');
   },
   async refreshFitnessSession(): Promise<boolean> {
     requireNative();

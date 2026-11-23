@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Cat,
   Compass,
+  Library,
   Palette,
   Presentation,
   Route,
@@ -31,6 +32,8 @@ export function pluginGlyph(plugin: Plugin) {
       return Type;
     case 'agentSettings':
       return Settings2;
+    case 'library':
+      return Library;
     default:
       return Compass;
   }

@@ -77,6 +77,62 @@
 
 ## 校园功能
 
+- [ ] **资料库多来源与下载**（代码完成，待真机验收）
+  - 统一结果含来源、描述、推荐度与 `download.kind`（direct / page / instructions）；仲英学辅是第一个来源，索引缓存按来源分开。
+  - 预览用 `library_file_url` 换 HTTPS 地址，下载用 `library_save_file` 写入可见下载文件夹（先 `.part` 再改名）；429 只提示不重试。
+  - 自动测试覆盖索引解析、来源过滤、推荐度、地址校验；真实文件下载与 429 提示待真机验证。
+- [ ] **未评教成绩融合**（代码完成，待真实账号）
+  - 成绩缓存未命中时登录移动教务 `POST https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore`，只补教务缺失的「学期 + 课程名」行，不带徽标、不弹提示；失败静默保持原成绩。
+  - 已验证：地址与字段解析的单元测试；接口契约来自岱宗源码与本地参考实现。
+  - 2026-11-23 真实账号已验证：移动教务登录、token 提取与 `termScore` 解析成功，返回 45 行（示例：测控实习 / MCRA200152 / 1.0 学分 / A－ / 2025-2026-3）。移动教务必须走直连，WebVPN 映射不支持该主机。
+- [ ] **体测预约与体测自动登录**（代码完成，待用户确认）
+  - 根因修复：`core/network.rs` 跟随重定向时保留体测 H5 的 `#fragment`，`refresh_fitness_session` 现在能用保存的密码自动登录，不再需要手动打开页面。
+  - 体测计划 `fitness/getPlan`、可约日期与场次 `fitness/getPlanByDate` 都是不带 `status` 封装的原始对象/数组，适配器已改为按原始返回解析；真实账号已拿到 `plan_id=19`、场地与 2026-11-28 的场次。
+  - 新增「个人画像 → 体测预约」页：场地、日期、场次、余量与两步确认；写操作 `fitness_appoint` / `fitness_cancel` 默认只预览，确认后才提交。
+  - 新增 MCP `campus_fitness_appoint`、`campus_fitness_cancel`（写，`confirm=true`）。
+- [ ] **图书馆预约 / 换座 / 签到**（代码完成，待真实账号）
+  - 页面：预约中心 → 图书馆预约；写操作两步确认，预约/换座/签到/取消均在写后回读 `/my/` 复核。
+  - 代理：MCP `campus_library_booking`（读）、`campus_library_book` / `change` / `action`（写，`confirm=true`）。
+  - 未实测：`/my/` 的 HTML 结构、预约落地路径、动作参数。
+- [ ] **请假**（代码完成，学校侧提示未上线）
+  - 页面：学业 → 请假；申请/撤回/销假两步确认；科目 `SICK` / `PERSONAL`。
+  - 2026-11-23 真实账号探测：`bk-kq` 返回“功能暂未上线”，无法继续验证。
+  - MCP：`campus_leave`、`campus_leave_apply`、`campus_leave_withdraw`、`campus_leave_cancel`。
+- [ ] **门户待办 / 消息**（代码完成，待真实账号）
+  - 信息 → 门户；首次无令牌时自动调用 `refresh_portal_session` 用保存的密码登录一网通办并保存 `sites.portal`。
+  - MCP `campus_portal`；返回结构未实测，无法识别时显示 `unparsed`。
+- [ ] **教材 / 加餐券**（代码完成，待真实账号）
+  - 学业 → 教材；个人画像 → 加餐券；各自独立登录，失败自动刷新一次。
+  - 2026-11-23 加餐券登录已按参考实现修正：CAS OAuth（client_id=1596）→ receiveCas → `POST /sso/login?code=…`，并按“可使用”筛选（`status=1,count=1,expired=3`）拉取；真实账号已登录成功（当前无可用券）。
+  - 教材仍停留在超星会话同步，待继续；MCP `campus_textbooks`、`campus_coupons`。
+- [ ] **研究生评教 GSTE**（代码完成，待研究生账号）
+  - 研究生账号的「评教」页自动切换到 GSTE；本科账号请求会明确返回“仅支持研究生账号”。
+  - 未接 MCP 提交；问卷 HTML 解析按常见 JSP 结构，待真实页面核对。
+- [ ] **体育课成绩页面**（代码完成，当前账号空数据）
+  - 个人画像 → 体育课成绩；空状态明确“本学期没有体育课成绩”。
+- [ ] **课表导出 / 账号诊断**（代码完成，待真机）
+  - 课表标题栏「导出为文本 / CSV」；设置 → 账号诊断，逐服务检测与重试。
+  - 课表没有真实作息表，因此只导出节次，不生成 ICS，也不编造上课钟点。
+- [ ] **场馆取消**（代码完成，未真实提交）
+  - 协议来自 XJTUToolBox 与岱宗两个适配器：`POST /web/order/delorder.html`，`orderid` + `json=true`；页面已加取消按钮（两步确认）。
+- [ ] **乐跑个人数据**（代码完成，待真机验收）
+  - 个人接口已确认：`POST /bdlp_h5_fitness_test/public/index.php/index/extracurricular_activity/getTermList` 与 `getTermScore`，单次记录用 `index/Run/getTermDetail`（需要 `term_id`、`page`、`visit_uid`）。
+  - 真实账号验证：学期列表 12 个；最新学期有效次数 40、有效里程 80 km；学期明细返回姓名与总次数，但 `record_list` 为空（可能只返回当前学期或该账号该学期无单次记录）。
+  - 页面：个人画像 → 乐跑；MCP `campus_run` 支持 `terms` / `term` / `detail`，`recent` 尚未确认。
+- [ ] **场馆预约与取消**（代码完成，待真实提交验证）
+  - 已确认下单协议：`POST /web/order/tobook`，表单 `param`（`stock` 映射 + `address` 场馆编号）+ `yzm`；`result=100` 表示需要验证码。
+  - 页面：场馆页选中可约时段后可预约，验证码图片来自 `/web/login/yzm`；提交成功刷新场馆与订单。
+  - MCP：`campus_venue_book`（写，`confirm=true`）。
+  - 取消接口尚未确认，页面暂未提供取消按钮。
+- [ ] **教师信息 / 校园黄页 / 校车**（代码完成，页面待真机）
+  - 三个接口均为公开数据，已用 `curl` 实测返回 200 与字段：教师 `faculty.xjtu.edu.cn`、黄页 `workflow.xjtu.edu.cn/selectpage`、校车 `xjbus.xjtu.edu.cn`。
+  - 页面：学业 → 教师信息；信息 → 校园黄页；预约中心 → 校车。校车只查线路与余座，不预约。
+- [ ] **新增 MCP 工具**（自动测试通过）
+  - `library_preview`、`library_download`、`campus_faculty`、`campus_yellowpage`、`campus_bus`；`library_search` 增加来源过滤，结果带下载方式。
+
+- [ ] **体测进度条按国家标准**（代码完成，待真机验收）
+  - 体测页单项进度条改用《国家学生体质健康标准（2014 年修订）》大学组男女评分表，按性别与年级（大一/大二、大三/大四）计算 0–100 分；原始测量值仍显示在卡片上，并注明“以学校系统为准”。
+  - 真实账号样例（男、2024 级、大三/大四表）：BMI 100、肺活量 100、50 米 100、坐位体前屈 72、立定跳远 68、引体向上 10、1000 米 95，加权估算 84.0 分（良好）。
 - [ ] **个人画像概览 / 体测 / 场馆新版式**（待用户验收，数据待真实账号）
   - 个人画像默认打开概览：身份条（GPA、已修学分、余额、体测总分）、学期绩点曲线与分数段、消费结构与用餐 / 星期统计、健康卡片；人形暂为简笔占位。
   - 体测改成单项卡片与历年总分；右侧单项详情显示 `Report/getItemDetails` 的原始值，历史记录未接。

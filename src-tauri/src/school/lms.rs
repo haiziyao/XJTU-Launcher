@@ -111,23 +111,11 @@ pub struct Client {
     mode: AccessMode,
 }
 
-/// True when the school will not accept a submission right now: the activity is
-/// closed and no resubmission window is open. Drafts are always allowed.
-fn submission_blocked(activity: &Value, draft: bool) -> bool {
-    if draft {
-        return false;
-    }
-    let closed = activity
-        .get("is_closed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let resubmit_open = activity
-        .get("is_resubmit_open")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    closed && !resubmit_open
-}
-
+/// The activity detail lags behind the school's real state (a late-submission
+/// window opened by the teacher can be invisible here, and `user_submit_count`
+/// stays 0 after a successful submission), so the app never pre-judges whether
+/// a submission will be accepted. The school decides; a refusal comes back as
+/// its own 4xx message.
 fn text(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(text)) => text.trim().to_string(),
@@ -1106,7 +1094,7 @@ impl Client {
             "end": campus_time(value.get("end_time")),
             "closed": value.get("is_closed").and_then(Value::as_bool).unwrap_or(false),
             "resubmitOpen": value.get("is_resubmit_open").and_then(Value::as_bool).unwrap_or(false),
-            "canSubmit": !submission_blocked(&value, request.draft),
+            "canSubmit": true,
             "submitCount": value.get("user_submit_count").and_then(Value::as_u64),
             "draft": request.draft,
             "comment": request.comment.trim(),
@@ -1129,11 +1117,6 @@ impl Client {
         let title = text(value.get("title"));
         if text(value.get("type")) != "homework" {
             return Err("该活动不是作业，不能提交".into());
-        }
-        // Refuse before uploading so no attachment is left orphaned on the
-        // school side when the activity cannot accept a submission.
-        if submission_blocked(&value, request.draft) {
-            return Err("作业已截止，思源学堂当前不允许补交；本次没有上传或提交".into());
         }
         let files = resolve_files(&request.files).await?;
         let mode = text(value.pointer("/data/mode"));
@@ -1945,20 +1928,6 @@ mod tests {
         );
         assert_eq!(semester_label_from_code("COMP45010502"), "");
         assert_eq!(semester_label_from_code(""), "");
-    }
-
-    #[test]
-    fn closed_homework_refuses_before_uploading() {
-        let open = json!({"is_closed": false, "is_resubmit_open": false});
-        let closed = json!({"is_closed": true, "is_resubmit_open": false});
-        let reopens = json!({"is_closed": true, "is_resubmit_open": true});
-        assert!(!submission_blocked(&open, false));
-        assert!(submission_blocked(&closed, false));
-        assert!(!submission_blocked(&reopens, false));
-        // Drafts may still be saved after the deadline.
-        assert!(!submission_blocked(&closed, true));
-        // Missing flags read as "not closed", never as a false refusal.
-        assert!(!submission_blocked(&json!({}), false));
     }
 
     #[test]

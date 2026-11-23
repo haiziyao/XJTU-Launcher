@@ -22,10 +22,11 @@ export interface FontCatalogEntry {
   license: string;
   sourceUrl: string;
   downloadUrl: string;
+  /** Size of the installed font file, not of the tarball it arrives in. */
   size: number;
   format: string;
-  /** `font` for a direct file, `7z` when the official package is extracted. */
-  package: 'font' | '7z';
+  /** `font` for a direct file, `7z` or `tgz` when a package is extracted. */
+  package: 'font' | '7z' | 'tgz';
 }
 
 /** A font file already copied into `~/.xjtu-launcher/resources/fonts`. */

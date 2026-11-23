@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · 资料库（仲英学辅，可预览下载）</title>
+<style>
+  :root {
+    --font-sans: "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --text: #1f2329; --text-secondary: #5c636d; --text-tertiary: #8c929b;
+    --surface: #fff; --surface-subtle: #f7f8fa; --surface-sunken: #f1f2f4;
+    --surface-hover: rgba(15,23,42,.045);
+    --border: #e4e6ea; --border-strong: #d4d7dc; --divider: rgba(15,23,42,.05);
+    --accent: #1f6fe5; --accent-soft: #eaf1fd; --accent-text: #1a5ec6;
+    --radius-sm: 8px; --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 var(--font-sans); color: var(--text); background: var(--surface-sunken); display: flex; height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  .side { width: 140px; flex-shrink: 0; background: var(--surface-subtle); border-right: 1px solid var(--border); padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .side .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 16px; font-weight: 600; }
+  .side .brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: block; }
+  .side a { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; }
+  .side a.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); padding: 22px 28px 22px; }
+  .head { display: flex; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .sub { color: var(--text-tertiary); font-size: 12px; }
+  .grow { flex: 1; }
+  .btn { height: 30px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: #fff; font: inherit; font-size: 12.5px; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.ghost { border-color: transparent; color: var(--text-secondary); }
+  .filters { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; }
+  .search { flex: 1; max-width: 320px; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--text-tertiary); }
+  .chip { height: 26px; padding: 0 10px; border-radius: 999px; background: var(--surface-sunken); color: var(--text-secondary); display: inline-flex; align-items: center; font-size: 12px; }
+  .chip.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .split { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .list { width: 42%; max-width: 460px; border-right: 1px solid var(--border); overflow: auto; }
+  .row { padding: 11px 14px; border-bottom: 1px solid var(--divider); }
+  .row.on { background: var(--accent-soft); }
+  .row b { display: block; font-weight: 500; margin-bottom: 3px; }
+  .row small { color: var(--text-tertiary); font-size: 12px; }
+  .row .meta { display: flex; gap: 8px; margin-top: 5px; color: var(--text-tertiary); font-size: 11.5px; }
+  .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 22px; }
+  .detail h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .detail .path { color: var(--text-tertiary); font-size: 12px; }
+  .facts { display: flex; gap: 8px; margin: 10px 0 14px; }
+  .preview { flex: 1; min-height: 0; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-subtle); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-tertiary); }
+  .preview b { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .foot { margin-top: 10px; color: var(--text-tertiary); font-size: 12px; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>XJTU Launcher</div>
+  <a>主页</a><a>Agent</a><a>社区</a><a>畅行校园</a><a>工作台</a><a>课表</a><a>预约中心</a><a>个人画像</a><a class="on">资料库</a>
+</aside>
+<main class="main">
+  <div class="head">
+    <h1>仲英学辅资料库</h1>
+    <span class="sub">已同步 2026-11-23 · 1,284 个文件</span>
+    <span class="grow"></span>
+    <button class="btn ghost">同步</button>
+  </div>
+  <div class="filters">
+    <label class="search">⌕ <span>搜索文件名或目录</span></label>
+    <span class="chip on">全部</span><span class="chip">PDF</span><span class="chip">DOCX</span><span class="chip">PPTX</span><span class="chip">ZIP</span>
+  </div>
+  <div class="split">
+    <div class="list">
+      <div class="row on"><b>高等数学（上）期末复习提纲.pdf</b><small>高数 / 期末复习</small><div class="meta"><span>PDF</span><span>2.4 MB</span></div></div>
+      <div class="row"><b>线性代数 习题解答.pdf</b><small>线代 / 习题</small><div class="meta"><span>PDF</span><span>6.1 MB</span></div></div>
+      <div class="row"><b>大学物理 实验报告模板.docx</b><small>物理 / 实验</small><div class="meta"><span>DOCX</span><span>38 KB</span></div></div>
+      <div class="row"><b>概率论 往年试题合集.zip</b><small>概率论 / 试题</small><div class="meta"><span>ZIP</span><span>12.7 MB</span></div></div>
+      <div class="row"><b>英语四级高频词汇.pdf</b><small>英语 / 四级</small><div class="meta"><span>PDF</span><span>1.1 MB</span></div></div>
+      <div class="row"><b>数据结构 课程设计说明.docx</b><small>数据结构 / 课设</small><div class="meta"><span>DOCX</span><span>96 KB</span></div></div>
+    </div>
+    <div class="detail">
+      <h2>高等数学（上）期末复习提纲.pdf</h2>
+      <div class="path">高数 / 期末复习</div>
+      <div class="facts"><span class="chip">PDF</span><span class="chip">2.4 MB</span><span class="chip">更新于 2026-09-18</span></div>
+      <div class="preview">
+        <b>预览</b>
+        <span>PDF 在本窗口打开；TXT 按纯文本显示</span>
+        <span>DOCX / PPT / 压缩包只提供下载</span>
+      </div>
+      <div class="actions">
+        <button class="btn primary">下载</button>
+        <button class="btn">在浏览器打开</button>
+        <button class="btn ghost">复制目录</button>
+      </div>
+      <div class="foot">资料由仲英学辅维护，本应用只提供索引与跳转，不转存文件。</div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

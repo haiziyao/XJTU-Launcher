@@ -17,8 +17,9 @@ pub const HOME_THEME_ID: &str = "cn.xjtu.home-theme";
 pub const PPT_CAPTURE_ID: &str = "cn.xjtu.ppt-capture";
 pub const DESKTOP_PET_ID: &str = "cn.xjtu.desktop-pet";
 pub const FONT_BEAUTIFY_ID: &str = "cn.xjtu.font-beautify";
+pub const LIBRARY_ID: &str = "cn.xjtu.library";
 
-const BUILTIN_IDS: [&str; 9] = [
+const BUILTIN_IDS: [&str; 10] = [
     TIMETABLE_ID,
     CAMPUS_ID,
     CAMPUS_RESERVATIONS_ID,
@@ -28,6 +29,7 @@ const BUILTIN_IDS: [&str; 9] = [
     PPT_CAPTURE_ID,
     DESKTOP_PET_ID,
     FONT_BEAUTIFY_ID,
+    LIBRARY_ID,
 ];
 
 pub const CATEGORIES: [&str; 3] = ["campus", "invention", "lab"];
@@ -143,6 +145,8 @@ pub enum Page {
     DesktopPet,
     #[serde(rename = "fontBeautify")]
     FontBeautify,
+    /// 资料库: a read-only index of shared study material.
+    Library,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -276,6 +280,10 @@ pub fn list() -> Result<PluginList, String> {
         builtin(
             include_str!("../../../plugins/cn.xjtu.ppt-capture/plugin.json"),
             "内置回放截取插件损坏",
+        )?,
+        builtin(
+            include_str!("../../../plugins/cn.xjtu.library/plugin.json"),
+            "内置资料库插件损坏",
         )?,
     ];
     Ok(PluginList { plugins })

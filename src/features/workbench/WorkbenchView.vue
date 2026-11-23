@@ -1050,7 +1050,7 @@ onMounted(load);
           </div>
           <div class="preview-row">
             <span>状态</span>
-            <b>{{ preview.canSubmit ? '可提交' : '已截止 · 不能提交' }}</b>
+            <b>{{ preview.closed ? '已截止 · 仍可尝试提交' : '可提交' }}</b>
           </div>
           <div class="preview-row">
             <span>文件</span>
@@ -1075,7 +1075,7 @@ onMounted(load);
           <button
             type="button"
             class="cv-btn primary"
-            :disabled="!preview || !preview.canSubmit || submitting"
+            :disabled="!preview || submitting"
             @click="confirmSubmit"
           >
             {{ submitting ? '正在提交…' : '确认提交' }}

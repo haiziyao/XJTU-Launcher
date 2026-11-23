@@ -17,6 +17,7 @@ pub(crate) struct AppState {
     pub(crate) auth: crate::auth::Manager,
     pub(crate) school_lock: tokio::sync::Mutex<()>,
     pub(crate) evaluations: crate::school::evaluation::Manager,
+    pub(crate) gste: crate::school::gste::Manager,
     pub(crate) agent: crate::agent::Manager,
     /// Serializes timetable customization reads and writes.
     pub(crate) timetable_lock: Mutex<()>,

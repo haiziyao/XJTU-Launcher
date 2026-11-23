@@ -5,9 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   LoaderCircle,
+  FileText,
   Plus,
   RefreshCw,
   RotateCcw,
+  Table2,
 } from 'lucide-vue-next';
 import { bridge } from '../../shared/bridge';
 import { academicWeek, courseHue } from '../../shared/domain';
@@ -15,9 +17,11 @@ import type { Course, Timetable, TimetableEdit } from '../../types';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
 import MenuSelect from '../../components/ui/MenuSelect.vue';
+import MoreMenu from '../../components/ui/MoreMenu.vue';
 import TimetableEditor from './TimetableEditor.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
+import { saveTimetableExport } from './timetableExport';
 const props = defineProps<{
   timetable: Timetable | null;
   connected: boolean;
@@ -26,6 +30,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ refresh: []; account: []; updated: [timetable: Timetable] }>();
 const week = ref(1);
+const exporting = ref(false);
+const exportNotice = ref('');
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const maxWeek = computed(() => {
   if (!props.timetable) return 1;
@@ -40,6 +46,20 @@ const weekOptions = computed(() =>
     label: `第 ${index + 1} 周`,
   })),
 );
+async function exportTimetable(format: 'text' | 'csv') {
+  if (!props.timetable || exporting.value) return;
+  exporting.value = true;
+  exportNotice.value = '';
+  try {
+    const target = await saveTimetableExport(props.timetable, format);
+    if (target) exportNotice.value = `已保存到 ${await bridge.displayPath(target)}`;
+  } catch (e) {
+    exportNotice.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    exporting.value = false;
+  }
+}
+
 function setWeek(value: string) {
   const next = Number(value);
   if (Number.isFinite(next)) week.value = Math.max(1, Math.min(maxWeek.value, next));
@@ -133,6 +153,16 @@ function restore(course: Course) {
             <ChevronRight :size="15" />
           </UiIconButton>
         </div>
+        <MoreMenu
+          v-if="timetable"
+          :items="[
+            { id: 'text', label: '导出为文本', icon: FileText },
+            { id: 'csv', label: '导出为 CSV', icon: Table2 },
+          ]"
+          label="导出课表"
+          :disabled="exporting"
+          @select="(id) => exportTimetable(id === 'csv' ? 'csv' : 'text')"
+        />
         <UiIconButton
           label="刷新课表"
           v-if="connected && timetable"
@@ -149,6 +179,7 @@ function restore(course: Course) {
         {{ error || editError }}
       </p>
     </Transition>
+    <p v-if="exportNotice" class="notice" role="status">{{ exportNotice }}</p>
     <Transition name="fade" mode="out-in">
       <EmptyState
         v-if="!timetable"
