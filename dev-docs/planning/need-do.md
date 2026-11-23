@@ -33,7 +33,8 @@
 
 - [ ] **官网 xjtu-launcher.cn 与 OSS 下载**
   - 现状（2026-11-08）：官网已部署到服务器（`http://8.152.100.169/site/` 可预览），nginx vhost 与限流 zone 已装好；备案期间阿里云不允许解析，域名访问返回 403 `Non-compliance ICP Filing`，暂用 IP。私有 OSS Bucket、两个最小权限 RAM 用户、下载网关与限流均已就绪，v0.5.2 资产已真实上传，`downloads.json` 与更新源都已走 `/download/` 与 `/latest.json` 网关地址；GitHub 变量与 Secrets 已配置，自动上传等待下一版发版验证。2026-11-08 首页与 Q&amp;A 导航新增「社区广场」（`/community/`），页面按应用图标做出三条竖杠与 XJTU 字标，目前只有建设中说明，尚未对接应用内社区内容。
-  - 阻塞：`xjtu-launcher.cn` 需要单独 ICP 备案（阿里云「新增网站」），备案通过前域名 80/443 都不能对外服务，也拿不到 Let's Encrypt 证书。
+  - 进展（2026-11-23）：ICP 备案与 Let's Encrypt 证书均已就绪，`https://xjtu-launcher.cn/`、`/latest.json`、`/download/`、`/api/stats` 均正常，80 → 443 强制跳转；线上五个页面与仓库文件逐字节一致，反馈页收尾与页脚改动已部署；acme.sh 续期 cron 已确认安装（`/etc/cron.d/acme-xjtu-launcher`），首次运行与真实续期待验证。
+  - 阻塞：已解除。
   - 方案：官网只放 HTML、截图与 `downloads.json`；安装包放阿里云 OSS 的**私有** Bucket `xjtu-launcher`，由服务器签发 60 秒链接，不让 Bucket 公共读；每人配额按浏览器 Cookie 算（默认 20 次/10 分钟），nginx 按 IP 的 120 次/分钟、50 并发只做宽松兜底（校园 NAT 下很多人共用一个出口 IP）；`latest.json` 不按 IP 限流；发版时由 `release.yml` 自动上传。
   - 验收：`https://xjtu-launcher.cn` 可访问且证书有效；三个安装包从 `/download/...` 下载完整，SHA256 与 `downloads.json` 一致；直连 OSS 未签名对象返回 403；连续请求出现 429；旧 HTTP 更新镜像在迁移完成前保持可用。
   - 详见 [WEBSITE.md](../operations/WEBSITE.md)。
@@ -42,6 +43,7 @@
   - 目标：把内置更新地址从 `http://8.152.100.169/...` 换成带证书的域名，恢复 HTTPS-only 校验。
   - 依赖：可解析到服务器的域名；服务器在中国大陆时先完成 ICP 备案；申请证书并开启 443。
   - 范围：`features/updates.rs`、`release.yml`、`core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs`，以及对应测试。
+  - 进展（2026-11-23）：域名与证书已上线，代码与校验已切到 `https://xjtu-launcher.cn/latest.json`；旧配置里的 HTTP 自建镜像加载时清空并回退到内置地址。同日用 `repair-latest` 工作流重写线上 0.7.0 清单，六个下载地址已改为 HTTPS；`upload-oss.mjs` 的修复模式与 `repair-latest` 工作流同步改成会改写地址并拒绝非 HTTPS 基线。
   - 验收：用真实安装包走通「检查更新 → 下载 → minisign 校验 → 安装 → 重启」。
   - 详见 [P0.md](../operations/P0.md)。
 
@@ -153,7 +155,7 @@
   - 2026-11-10：社区广场改为随应用分发的只读内容库（见「现在做」），与服务端用户数据同步不是同一件事；若本项指的是用户数据同步，仍维持未定，不随社区广场一起实现。
 - [ ] Agent 工具逐次确认策略、对话数据格式与长期记忆检索方案。
 - [ ] 上课提醒：阻塞已解除。2026-10-30 实测课表接口 `timetable/weekly` 返回 `periods`（每节的开始 / 结束时间），已纳入 v0.6 规格 X-08、TT-01。
-- [ ] 最小化桌宠设计（未获准，先出参考图）。
+- [ ] 最小化桌宠设计（未获准，先出参考图）。2026-11-23 起桌宠在代码层全线关闭（新装默认关闭，旧配置经 `pluginLayout` 2 强制关闭），卡顿与 bug 修复并真机验证前不恢复默认启用。
 - [ ] 正式插件服务部署、更新镜像域名与 HTTPS、系统代码签名与公证（macOS Developer ID + 公证、Windows Authenticode）。
 
 ## 已完成
