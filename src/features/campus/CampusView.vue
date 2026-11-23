@@ -29,6 +29,7 @@ import CampusLibraryBooking from './components/CampusLibraryBooking.vue';
 import CampusTextbook from './components/CampusTextbook.vue';
 import CampusCoupons from './components/CampusCoupons.vue';
 import CampusGste from './components/CampusGste.vue';
+import CampusSportsCourse from './components/CampusSportsCourse.vue';
 import { ensureDirectSession } from './campusSession';
 import { campusNoticeCount, campusTodoCount } from './campusNav';
 import { provideCampusHeader } from './campusHeader';
@@ -65,7 +66,7 @@ const hasDirect = computed(() => props.directSession || directReady.value);
 const onWebVpn = computed(() => props.accessMode === 'webvpn');
 // These services reject the WebVPN session itself; a direct login unlocks them.
 // The venue and library systems use their own logins and are always attempted.
-const DIRECT_ONLY = ['card', 'fitness'];
+const DIRECT_ONLY = ['card', 'fitness', 'sportsCourse'];
 const vpnBlocked = (id: string) => onWebVpn.value && !hasDirect.value && DIRECT_ONLY.includes(id);
 
 // Tools and meta for the section row are rendered by the page but belong to
@@ -98,6 +99,7 @@ const views: Record<string, Component> = {
   libraryBooking: CampusLibraryBooking,
   textbook: CampusTextbook,
   coupons: CampusCoupons,
+  sportsCourse: CampusSportsCourse,
   venues: CampusVenue,
   attendance: CampusAttendance,
   fitness: CampusFitness,
@@ -123,6 +125,7 @@ const SECTIONS: Record<string, { title: string; group?: string }> = {
   libraryBooking: { title: '图书馆预约', group: 'booking' },
   textbook: { title: '教材', group: 'academic' },
   coupons: { title: '加餐券', group: 'me' },
+  sportsCourse: { title: '体育课成绩', group: 'me' },
   venues: { title: '场馆', group: 'booking' },
   bus: { title: '校车', group: 'booking' },
   attendance: { title: '考勤', group: 'academic' },
@@ -169,7 +172,7 @@ const PRESET_GROUPS: Record<'all' | 'reservations' | 'profile', Group[]> = {
     {
       id: 'me',
       title: '个人画像',
-      children: ['overview', 'card', 'coupons', 'fitness', 'fitnessBooking', 'run', 'profile'],
+      children: ['overview', 'card', 'coupons', 'fitness', 'fitnessBooking', 'run', 'sportsCourse', 'profile'],
     },
   ],
 };

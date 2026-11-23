@@ -138,12 +138,18 @@ async function load(force = false) {
   void loadEvaluations(force);
   try {
     await applyCached<LmsTodos>('lmsTodos', undefined, (value) => {
+      // Older builds cached `{rows}` under the same key; ignore anything that
+      // is not the current shape instead of crashing the page.
+      if (!Array.isArray(value.items)) return;
       if (!rows.value.length) rows.value = toRows(value.items);
       if (!semester.value) semester.value = value.semester;
       failed.value = value.failures?.length ?? 0;
       campusTodoCount.value = value.items.length;
     });
     const fresh = await loadLmsTodos(force);
+    if (!Array.isArray(fresh.items)) {
+      throw new Error('待办返回格式已变化，请刷新或重新登录校园账号');
+    }
     rows.value = toRows(fresh.items);
     semester.value = fresh.semester;
     failed.value = fresh.failures?.length ?? 0;
