@@ -86,7 +86,7 @@
 | `cn.xjtu.home-theme` 主页主题          | 拓展发明 | `homeTheme`                | 启用             |
 | `cn.xjtu.agent-settings` Agent 设置    | 拓展发明 | `agentSettings`            | 启用             |
 | `cn.xjtu.ppt-capture` 回放截取         | 创新小港 | `pptCapture`               | 启用，无侧栏入口 |
-| `cn.xjtu.http-panel` 接口调试          | 拓展发明 | `httpPanel`                | 启用             |
+| `cn.xjtu.http-panel` 接口调试          | 创新小港 | `httpPanel`                | 启用             |
 
 Agent 设置插件的基础页包含「搜索服务 / 开启搜索服务 Agent」开关，控制社区广场是否可以把搜索问题发给默认模型服务。字段是 `config.json` 的 `agentSearchEnabled`，默认 `false`；它随应用配置保存，不写进插件设置文件。模型不可达时社区页的 Agent 模式仍会置灰，不只看这个开关。
 
