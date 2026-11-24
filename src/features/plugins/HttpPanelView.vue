@@ -69,12 +69,18 @@ function seed(): PanelSettings {
             `${DEFAULT_BASE}/api/auth/register/lookup`,
             '{\n  "studentNo": ""\n}',
           ),
+          makeRequest(
+            '注册',
+            'POST',
+            `${DEFAULT_BASE}/api/auth/register`,
+            `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}",\n  "privacyAccepted": true,\n  "nickname": ""\n}`,
+          ),
           {
             ...makeRequest(
               '登录',
               'POST',
               `${DEFAULT_BASE}/api/auth/login`,
-              `{\n  "studentNo": "",\n  "privacyAccepted": true,\n  "nickname": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
+              `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
             ),
             captureToken: true,
           },
@@ -84,12 +90,18 @@ function seed(): PanelSettings {
             `${DEFAULT_BASE}/api-test/auth/register/lookup`,
             '{\n  "studentNo": ""\n}',
           ),
+          makeRequest(
+            '测试 · 注册',
+            'POST',
+            `${DEFAULT_BASE}/api-test/auth/register`,
+            `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}",\n  "privacyAccepted": true,\n  "nickname": ""\n}`,
+          ),
           {
             ...makeRequest(
               '测试 · 登录',
               'POST',
               `${DEFAULT_BASE}/api-test/auth/login`,
-              `{\n  "studentNo": "",\n  "privacyAccepted": true,\n  "nickname": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
+              `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
             ),
             captureToken: true,
           },
@@ -164,6 +176,42 @@ function migrate(settings: PanelSettings): boolean {
         request.name = '测试 · 注册前查询昵称';
         changed = true;
       }
+      const login = request.url.endsWith('/api/auth/login') || request.url.endsWith('/api-test/auth/login');
+      if (login) {
+        let studentNo = '';
+        try {
+          studentNo = String(JSON.parse(request.body)?.studentNo ?? '');
+        } catch {
+          // Keep an invalid body irrelevant; the login contract needs a studentNo.
+        }
+        const next = JSON.stringify(
+          { studentNo, campusCredential: CAMPUS_MARKER },
+          null,
+          2,
+        );
+        if (request.body !== next) {
+          request.body = next;
+          request.captureToken = true;
+          changed = true;
+        }
+      }
+    }
+    if (
+      collection.name === '登录示例' &&
+      !collection.requests.some((request) => request.url.endsWith('/api/auth/register'))
+    ) {
+      const origin = collection.requests[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
+      const index = collection.requests.findIndex((request) =>
+        request.url.endsWith('/api/auth/register/lookup'),
+      );
+      const register = makeRequest(
+        '注册',
+        'POST',
+        `${origin}/api/auth/register`,
+        `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}",\n  "privacyAccepted": true,\n  "nickname": ""\n}`,
+      );
+      collection.requests.splice(index >= 0 ? index + 1 : collection.requests.length, 0, register);
+      changed = true;
     }
   }
   return changed;
