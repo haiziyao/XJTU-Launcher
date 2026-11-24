@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { FolderPlus, Plus, Send, ShieldCheck, Trash2, Upload } from 'lucide-vue-next';
+import { FolderPlus, Plus, Send, Trash2, Upload } from 'lucide-vue-next';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
@@ -359,11 +359,6 @@ onBeforeUnmount(() => {
   <section class="desktop-page http-panel">
     <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，首次 Bearer 请求会自动登录获取 accessToken">
       <template #actions>
-        <span class="token-badge">
-          <ShieldCheck :size="13" />
-          学籍 {{ status.credential ?? '不可用' }}
-        </span>
-        <span class="token-badge">access {{ status.accessToken ?? '未获取' }}</span>
         <UiButton variant="ghost" :disabled="!status.accessToken" @click="clearToken">
           <Trash2 :size="14" />清空 token
         </UiButton>
@@ -504,7 +499,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .http-panel { display: flex; flex-direction: column; gap: 12px; }
-.token-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .panel-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 12px; min-height: 0; }
 .collections { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
 .collections-head { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
