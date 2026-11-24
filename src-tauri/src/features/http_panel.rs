@@ -33,7 +33,11 @@ pub struct RequestInput {
     pub url: String,
     #[serde(default)]
     pub body: Option<String>,
-    /// `none` / `campus` / `bearer`
+    /// Header pairs exactly as typed; `{{accessToken}}` and
+    /// `{{campusCredential}}` are resolved here, never stored by the page.
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    /// Legacy shortcut kept for older callers: `none` / `campus` / `bearer`.
     #[serde(default)]
     pub inject: Option<String>,
     /// Store `accessToken` from the response in memory.
@@ -222,6 +226,49 @@ pub(crate) async fn http_panel_request(
 
     let mut secrets: Vec<String> = Vec::new();
     let mut body_text = input.body.unwrap_or_default();
+    let mut headers = input.headers;
+
+    // Resolve the two system markers only when the request actually uses them.
+    let uses_campus = body_text.contains("{{campusCredential}}")
+        || headers
+            .iter()
+            .any(|(_, value)| value.contains("{{campusCredential}}"));
+    let uses_access = body_text.contains("{{accessToken}}")
+        || headers
+            .iter()
+            .any(|(_, value)| value.contains("{{accessToken}}"));
+    let campus = if uses_campus {
+        let token = profile_token(&app)?;
+        secrets.push(token.clone());
+        Some(token)
+    } else {
+        None
+    };
+    let access = if uses_access {
+        let token = state
+            .access_token
+            .lock()
+            .ok()
+            .and_then(|token| token.clone())
+            .ok_or_else(|| "还没有 accessToken，请先执行登录请求".to_string())?;
+        secrets.push(token.clone());
+        Some(token)
+    } else {
+        None
+    };
+    if let Some(token) = &campus {
+        body_text = body_text.replace("{{campusCredential}}", token);
+        for (_, value) in headers.iter_mut() {
+            *value = value.replace("{{campusCredential}}", token);
+        }
+    }
+    if let Some(token) = &access {
+        body_text = body_text.replace("{{accessToken}}", token);
+        for (_, value) in headers.iter_mut() {
+            *value = value.replace("{{accessToken}}", token);
+        }
+    }
+
     let mut bearer = None;
     match inject {
         "campus" => {
@@ -257,9 +304,25 @@ pub(crate) async fn http_panel_request(
         .map_err(|_| "无法创建请求".to_string())?;
     let mut request = client.request(method, url);
     if !body_text.trim().is_empty() {
-        request = request
-            .header("Content-Type", "application/json")
-            .body(body_text);
+        request = request.body(body_text.clone());
+    }
+    let mut has_content_type = false;
+    for (name, value) in &headers {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("content-type") {
+            has_content_type = true;
+        }
+        let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("请求头名称无效：{name}"))?;
+        let header_value =
+            reqwest::header::HeaderValue::from_str(value).map_err(|_| "请求头内容无效".to_string())?;
+        request = request.header(header_name, header_value);
+    }
+    if !body_text.trim().is_empty() && !has_content_type {
+        request = request.header("Content-Type", "application/json");
     }
     if let Some(token) = bearer {
         request = request.bearer_auth(token);

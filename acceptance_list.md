@@ -131,10 +131,11 @@
   - `library_preview`、`library_download`、`campus_faculty`、`campus_yellowpage`、`campus_bus`；`library_search` 增加来源过滤，结果带下载方式。
 
 - [ ] **接口调试插件**（代码完成，待真实服务验证）
-  - 侧栏「接口调试」：URL、方法、JSON 请求体、响应状态/头/体与耗时；`/lookup` 与登录四个预设，base URL 可改。
-  - 学籍 token 从 `sites["profile"].token` 由后台注入 `campusCredential`；登录返回的 `accessToken` 只存进程内存，Bearer 请求由后台加头。
-  - 页面只显示 token 末 4 位；响应体/响应头/错误均脱敏；关闭面板调用 `http_panel_clear`。
-  - 验收：lookup 能返回；登录预设无需粘贴 token 能拿到 accessToken；Bearer 调鉴权接口成功；关闭面板后 accessToken 清空。
+  - 侧栏「接口调试」：Postman 式请求编辑，URL、方法、可编辑 JSON 请求体、请求头增删；显示状态、响应头、响应体与耗时。
+  - 系统请求头：点击 `Authorization: Bearer {{accessToken}}` 自动加到请求头；`注入 campusCredential` 自动写入 JSON body；`{{accessToken}}` / `{{campusCredential}}` 由后台替换，页面与磁盘只保存占位符。
+  - 本地集合：请求与集合存 `plugins/settings/cn.xjtu.http-panel.json`，可新建、删除、切换；支持导入 Postman Collection v2.1 JSON。
+  - 学籍 token 从 `sites["profile"].token` 读取；登录返回的 `accessToken` 只存进程内存；页面只显示末 4 位；响应体/头/错误脱敏；关闭面板清空 accessToken。
+  - 验收：lookup 能返回；登录预设无需粘贴 token 能拿到 accessToken；Bearer 调鉴权接口成功；导入 Postman 后能选择并调试；关闭面板后 accessToken 清空。
 - [ ] **L0 校园页面**（代码完成，待真机验收）
   - 教师信息（学业）、校园黄页（信息）、校车（预约中心）、体育课成绩（个人画像）、账号诊断（设置）、课表导出（文本 / CSV）。
   - 教师 / 黄页 / 校车三个公开接口已实测 200；体育课成绩当前账号返回空数组；课表导出不生成 ICS。

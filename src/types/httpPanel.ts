@@ -7,7 +7,7 @@ export interface HttpPanelRequestInput {
   method: string;
   url: string;
   body?: string;
-  inject?: 'none' | 'campus' | 'bearer';
+  headers?: [string, string][];
   captureToken?: boolean;
 }
 
@@ -19,4 +19,29 @@ export interface HttpPanelResponse {
   durationMs: number;
   credential: string | null;
   accessToken: string | null;
+}
+
+export interface PanelHeader {
+  key: string;
+  value: string;
+}
+
+export interface PanelRequest {
+  id: string;
+  name: string;
+  method: string;
+  url: string;
+  headers: PanelHeader[];
+  body: string;
+  captureToken: boolean;
+}
+
+export interface PanelCollection {
+  id: string;
+  name: string;
+  requests: PanelRequest[];
+}
+
+export interface PanelSettings {
+  collections: PanelCollection[];
 }

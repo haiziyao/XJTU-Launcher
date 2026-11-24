@@ -1,90 +1,37 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Send, ShieldCheck, Trash2 } from 'lucide-vue-next';
+import { FolderPlus, Plus, Send, ShieldCheck, Trash2, Upload } from 'lucide-vue-next';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
 import { bridge } from '../../shared/bridge';
-import type { HttpPanelResponse, HttpPanelStatus } from '../../types';
+import type {
+  HttpPanelResponse,
+  HttpPanelStatus,
+  PanelCollection,
+  PanelHeader,
+  PanelRequest,
+  PanelSettings,
+} from '../../types';
 
-const props = withDefaults(
-  defineProps<{
-    studentNo?: string;
-    nickname?: string;
-  }>(),
-  { studentNo: '', nickname: '' },
-);
-
+const PLUGIN_ID = 'cn.xjtu.http-panel';
 const DEFAULT_BASE = 'http://127.0.0.1:8080';
+const CAMPUS_MARKER = '{{campusCredential}}';
+const ACCESS_MARKER = '{{accessToken}}';
 
-interface Preset {
-  id: string;
-  label: string;
-  path: string;
-  inject: 'none' | 'campus';
-  capture: boolean;
-  body: (studentNo: string, nickname: string) => Record<string, unknown>;
-}
-
-const PRESETS: Preset[] = [
-  {
-    id: 'lookup',
-    label: '正式 · 登录查询',
-    path: '/api/auth/login/lookup',
-    inject: 'none',
-    capture: false,
-    body: (studentNo) => ({ studentNo }),
-  },
-  {
-    id: 'login',
-    label: '正式 · 登录',
-    path: '/api/auth/login',
-    inject: 'campus',
-    capture: true,
-    body: (studentNo, nickname) => ({
-      studentNo,
-      privacyAccepted: true,
-      nickname: nickname || '校园用户',
-    }),
-  },
-  {
-    id: 'test-lookup',
-    label: '测试 · 登录查询',
-    path: '/api-test/auth/login/lookup',
-    inject: 'none',
-    capture: false,
-    body: (studentNo) => ({ studentNo }),
-  },
-  {
-    id: 'test-login',
-    label: '测试 · 登录',
-    path: '/api-test/auth/login',
-    inject: 'campus',
-    capture: true,
-    body: (studentNo, nickname) => ({
-      studentNo,
-      privacyAccepted: true,
-      nickname: nickname || '校园用户',
-    }),
-  },
-];
-
-const baseUrl = ref(DEFAULT_BASE);
-const method = ref('POST');
-const url = ref(`${DEFAULT_BASE}/api/auth/login/lookup`);
-const bodyText = ref(
-  JSON.stringify({ studentNo: props.studentNo }, null, 2),
-);
-const inject = ref<'none' | 'campus' | 'bearer'>('none');
-const capture = ref(false);
-const activePreset = ref('lookup');
-const studentNo = ref(props.studentNo);
-const nickname = ref(props.nickname);
+const settings = ref<PanelSettings>({ collections: [] });
+const selected = ref<{ collection: string; request: string } | null>(null);
+const draft = ref<PanelRequest | null>(null);
 const status = ref<HttpPanelStatus>({ credential: null, accessToken: null });
 const response = ref<HttpPanelResponse | null>(null);
 const loading = ref(false);
 const error = ref('');
+const notice = ref('');
+const importInput = ref<HTMLInputElement | null>(null);
 
+const currentCollection = computed(() =>
+  settings.value.collections.find((item) => item.id === selected.value?.collection),
+);
 const prettyBody = computed(() => {
   const value = response.value?.body ?? '';
   try {
@@ -100,20 +47,109 @@ const statusTone = computed(() => {
   return 'muted';
 });
 
-function applyPreset(id: string) {
-  const preset = PRESETS.find((item) => item.id === id);
-  if (!preset) return;
-  activePreset.value = id;
-  method.value = 'POST';
-  url.value = `${baseUrl.value}${preset.path}`;
-  inject.value = preset.inject;
-  capture.value = preset.capture;
-  bodyText.value = JSON.stringify(preset.body(studentNo.value, nickname.value), null, 2);
+function uid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function applyBase() {
-  const preset = PRESETS.find((item) => item.id === activePreset.value);
-  if (preset) url.value = `${baseUrl.value.trim()}${preset.path}`;
+function makeRequest(name: string, method = 'POST', url = '', body = ''): PanelRequest {
+  return { id: uid('req'), name, method, url, headers: [], body, captureToken: false };
+}
+
+function seed(): PanelSettings {
+  return {
+    collections: [
+      {
+        id: uid('col'),
+        name: '登录示例',
+        requests: [
+          makeRequest(
+            '登录查询',
+            'POST',
+            `${DEFAULT_BASE}/api/auth/login/lookup`,
+            '{\n  "studentNo": ""\n}',
+          ),
+          {
+            ...makeRequest(
+              '登录',
+              'POST',
+              `${DEFAULT_BASE}/api/auth/login`,
+              `{\n  "studentNo": "",\n  "privacyAccepted": true,\n  "nickname": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
+            ),
+            captureToken: true,
+          },
+          makeRequest(
+            '测试 · 登录查询',
+            'POST',
+            `${DEFAULT_BASE}/api-test/auth/login/lookup`,
+            '{\n  "studentNo": ""\n}',
+          ),
+          {
+            ...makeRequest(
+              '测试 · 登录',
+              'POST',
+              `${DEFAULT_BASE}/api-test/auth/login`,
+              `{\n  "studentNo": "",\n  "privacyAccepted": true,\n  "nickname": "",\n  "campusCredential": "${CAMPUS_MARKER}"\n}`,
+            ),
+            captureToken: true,
+          },
+          {
+            ...makeRequest('鉴权接口示例', 'GET', `${DEFAULT_BASE}/api/`),
+            headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function cloneRequest(request: PanelRequest): PanelRequest {
+  return {
+    ...request,
+    headers: request.headers.map((header) => ({ ...header })),
+  };
+}
+
+function selectRequest(collectionId: string, request: PanelRequest) {
+  if (selected.value) {
+    saveDraft();
+    void persist();
+  }
+  selected.value = { collection: collectionId, request: request.id };
+  draft.value = cloneRequest(request);
+  response.value = null;
+  error.value = '';
+  notice.value = '';
+}
+
+function saveDraft() {
+  const position = selected.value;
+  const value = draft.value;
+  if (!position || !value) return;
+  const collection = settings.value.collections.find((item) => item.id === position.collection);
+  const index = collection?.requests.findIndex((item) => item.id === position.request) ?? -1;
+  if (!collection || index < 0) return;
+  collection.requests[index] = cloneRequest(value);
+}
+
+async function persist() {
+  saveDraft();
+  try {
+    await bridge.savePluginSettings(PLUGIN_ID, settings.value);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function load() {
+  try {
+    const stored = await bridge.pluginSettings<PanelSettings>(PLUGIN_ID);
+    settings.value =
+      stored && Array.isArray(stored.collections) && stored.collections.length ? stored : seed();
+  } catch {
+    settings.value = seed();
+  }
+  const first = settings.value.collections[0];
+  if (first?.requests[0]) selectRequest(first.id, first.requests[0]);
 }
 
 async function loadStatus() {
@@ -124,20 +160,54 @@ async function loadStatus() {
   }
 }
 
+function addHeader(key = '', value = '') {
+  draft.value?.headers.push({ key, value });
+}
+
+function removeHeader(index: number) {
+  draft.value?.headers.splice(index, 1);
+}
+
+function addBearerHeader() {
+  if (!draft.value) return;
+  const existing = draft.value.headers.find(
+    (header) => header.key.trim().toLowerCase() === 'authorization',
+  );
+  if (existing) existing.value = `Bearer ${ACCESS_MARKER}`;
+  else addHeader('Authorization', `Bearer ${ACCESS_MARKER}`);
+}
+
+function injectCampusBody() {
+  if (!draft.value) return;
+  try {
+    const parsed = JSON.parse(draft.value.body || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    parsed.campusCredential = CAMPUS_MARKER;
+    draft.value.body = JSON.stringify(parsed, null, 2);
+  } catch {
+    error.value = '请求体现在不是 JSON 对象，无法注入 campusCredential';
+  }
+}
+
 async function send() {
-  if (loading.value) return;
+  if (loading.value || !draft.value) return;
+  saveDraft();
   loading.value = true;
   error.value = '';
   response.value = null;
   try {
     response.value = await bridge.httpPanelRequest({
-      method: method.value,
-      url: url.value.trim(),
-      body: bodyText.value,
-      inject: inject.value,
-      captureToken: capture.value,
+      method: draft.value.method,
+      url: draft.value.url.trim(),
+      body: draft.value.body,
+      headers: draft.value.headers
+        .filter((header) => header.key.trim())
+        .map((header) => [header.key.trim(), header.value]),
+      captureToken: draft.value.captureToken,
     });
     await loadStatus();
+    await persist();
+    notice.value = '请求已发送';
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -150,8 +220,135 @@ async function clearToken() {
   await loadStatus();
 }
 
-onMounted(() => void loadStatus());
+function newRequest() {
+  const collection = currentCollection.value ?? settings.value.collections[0];
+  if (!collection) return;
+  const request = makeRequest('新请求', 'GET', '', '');
+  collection.requests.push(request);
+  selectRequest(collection.id, request);
+  void persist();
+}
+
+function newCollection() {
+  const collection: PanelCollection = {
+    id: uid('col'),
+    name: '新集合',
+    requests: [makeRequest('新请求', 'GET', '', '')],
+  };
+  settings.value.collections.push(collection);
+  selectRequest(collection.id, collection.requests[0]);
+  void persist();
+}
+
+async function removeCurrent() {
+  const position = selected.value;
+  if (!position) return;
+  const collection = settings.value.collections.find((item) => item.id === position.collection);
+  if (!collection) return;
+  collection.requests = collection.requests.filter((item) => item.id !== position.request);
+  const nextCollection = settings.value.collections.find((item) => item.requests.length);
+  if (nextCollection) selectRequest(nextCollection.id, nextCollection.requests[0]);
+  else {
+    selected.value = null;
+    draft.value = null;
+  }
+  await persist();
+}
+
+function requestId(value: unknown): string {
+  return typeof value === 'string' && value ? value : uid('req');
+}
+
+function parsePostmanUrl(url: unknown): string {
+  if (typeof url === 'string') return url;
+  const value = url as Record<string, unknown> | null;
+  if (!value) return '';
+  if (typeof value.raw === 'string') return value.raw;
+  const protocol = typeof value.protocol === 'string' ? value.protocol : 'http';
+  const host = Array.isArray(value.host) ? value.host.join('.') : String(value.host ?? '');
+  const path = Array.isArray(value.path) ? value.path.join('/') : String(value.path ?? '');
+  return `${protocol}://${host}${path ? `/${path}` : ''}`;
+}
+
+function fromPostmanItem(item: Record<string, unknown>, fallback: string): PanelRequest | null {
+  const request = (item.request ?? item) as Record<string, unknown>;
+  if (!request || typeof request !== 'object') return null;
+  if (!('method' in request) && !('url' in request)) return null;
+  const headers: PanelHeader[] = Array.isArray(request.header)
+    ? (request.header as Record<string, unknown>[])
+        .filter((header) => header && !header.disabled)
+        .map((header) => ({
+          key: String(header.key ?? ''),
+          value: String(header.value ?? ''),
+        }))
+    : [];
+  const bodyValue = request.body as Record<string, unknown> | undefined;
+  const body = typeof bodyValue?.raw === 'string' ? bodyValue.raw : '';
+  return {
+    id: requestId(item.id ?? request.id),
+    name: String(item.name ?? request.name ?? fallback),
+    method: String(request.method ?? 'GET').toUpperCase(),
+    url: parsePostmanUrl(request.url),
+    headers,
+    body,
+    captureToken: false,
+  };
+}
+
+function flattenPostman(items: unknown[], prefix: string): PanelRequest[] {
+  const result: PanelRequest[] = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    if (Array.isArray(item.item)) {
+      result.push(...flattenPostman(item.item, String(item.name ?? prefix)));
+    } else {
+      const request = fromPostmanItem(item, prefix);
+      if (request) result.push(request);
+    }
+  }
+  return result;
+}
+
+async function importFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const doc = JSON.parse(text) as Record<string, unknown>;
+    if (!Array.isArray(doc.item)) {
+      error.value = '只支持 Postman Collection v2.1（JSON）';
+      return;
+    }
+    const requests = flattenPostman(doc.item, String((doc.info as Record<string, unknown>)?.name ?? file.name));
+    if (!requests.length) {
+      error.value = '导入的文档里没有可用的请求';
+      return;
+    }
+    const info = doc.info as Record<string, unknown> | undefined;
+    const collection: PanelCollection = {
+      id: uid('col'),
+      name: String(info?.name ?? file.name.replace(/\.json$/i, '')),
+      requests,
+    };
+    settings.value.collections.push(collection);
+    selectRequest(collection.id, requests[0]);
+    await persist();
+    notice.value = `已导入 ${requests.length} 个请求`;
+  } catch (e) {
+    error.value = `导入失败：${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+onMounted(async () => {
+  await load();
+  await loadStatus();
+});
 onBeforeUnmount(() => {
+  saveDraft();
+  void bridge.savePluginSettings(PLUGIN_ID, settings.value);
   // The accessToken lives only in the backend while this panel is open.
   void bridge.httpPanelClear();
 });
@@ -159,15 +356,13 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="desktop-page http-panel">
-    <PageHeader title="接口调试" description="手动请求社区接口；学籍 token 由后台注入，accessToken 只在本次运行内存中">
+    <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，accessToken 只在本次运行内存">
       <template #actions>
         <span class="token-badge">
           <ShieldCheck :size="13" />
-          学籍 token {{ status.credential ?? '不可用' }}
+          学籍 {{ status.credential ?? '不可用' }}
         </span>
-        <span class="token-badge">
-          accessToken {{ status.accessToken ?? '未获取' }}
-        </span>
+        <span class="token-badge">access {{ status.accessToken ?? '未获取' }}</span>
         <UiButton variant="ghost" :disabled="!status.accessToken" @click="clearToken">
           <Trash2 :size="14" />清空 token
         </UiButton>
@@ -175,272 +370,167 @@ onBeforeUnmount(() => {
     </PageHeader>
 
     <InlineAlert v-if="error" tone="error" :title="error" />
+    <InlineAlert v-if="notice" tone="info" :title="notice" />
 
-    <div class="panel-card">
-      <div class="row">
-        <label class="field grow">
-          <span>服务地址</span>
-          <input v-model="baseUrl" type="url" @change="applyBase" />
-        </label>
-        <label class="field">
-          <span>学号</span>
-          <input v-model="studentNo" type="text" @change="applyPreset(activePreset)" />
-        </label>
-        <label class="field">
-          <span>昵称</span>
-          <input v-model="nickname" type="text" @change="applyPreset(activePreset)" />
-        </label>
-      </div>
+    <div class="panel-layout">
+      <aside class="collections">
+        <div class="collections-head">
+          <b>本地集合</b>
+          <button type="button" class="icon-btn" title="新建集合" @click="newCollection">
+            <FolderPlus :size="15" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            title="导入 Postman Collection"
+            @click="importInput?.click()"
+          >
+            <Upload :size="15" />
+          </button>
+          <input
+            ref="importInput"
+            type="file"
+            accept="application/json,.json"
+            hidden
+            @change="importFile"
+          />
+        </div>
+        <div v-for="collection in settings.collections" :key="collection.id" class="collection">
+          <div class="collection-name">{{ collection.name }}</div>
+          <button
+            v-for="request in collection.requests"
+            :key="request.id"
+            type="button"
+            class="request-item"
+            :class="{ on: selected?.request === request.id }"
+            @click="selectRequest(collection.id, request)"
+          >
+            <span class="method">{{ request.method }}</span>
+            <span class="request-name">{{ request.name }}</span>
+          </button>
+        </div>
+        <div class="collections-actions">
+          <UiButton variant="ghost" size="sm" @click="newRequest"><Plus :size="13" />新建请求</UiButton>
+          <UiButton
+            v-if="draft"
+            variant="ghost"
+            size="sm"
+            danger
+            @click="removeCurrent"
+          >
+            <Trash2 :size="13" />删除
+          </UiButton>
+        </div>
+      </aside>
 
-      <div class="presets">
-        <button
-          v-for="preset in PRESETS"
-          :key="preset.id"
-          type="button"
-          class="preset"
-          :class="{ on: activePreset === preset.id }"
-          @click="applyPreset(preset.id)"
-        >
-          {{ preset.label }}
-        </button>
-      </div>
-
-      <div class="row">
-        <label class="field method">
-          <span>方法</span>
-          <select v-model="method">
-            <option>GET</option>
-            <option>POST</option>
-            <option>PUT</option>
-            <option>PATCH</option>
-            <option>DELETE</option>
+      <div v-if="draft" class="editor">
+        <div class="url-row">
+          <select v-model="draft.method" class="method-select">
+            <option>GET</option><option>POST</option><option>PUT</option>
+            <option>PATCH</option><option>DELETE</option>
           </select>
-        </label>
-        <label class="field grow">
-          <span>URL</span>
-          <input v-model="url" type="url" spellcheck="false" />
-        </label>
-        <label class="field">
-          <span>注入</span>
-          <select v-model="inject">
-            <option value="none">不注入</option>
-            <option value="campus">body.campusCredential</option>
-            <option value="bearer">Authorization: Bearer</option>
-          </select>
-        </label>
-        <label class="check">
-          <input v-model="capture" type="checkbox" />
-          保存 accessToken
-        </label>
+          <input v-model="draft.url" class="url-input" type="url" placeholder="请求地址" spellcheck="false" />
+          <UiButton variant="primary" :disabled="loading || !draft.url" @click="send">
+            <Send :size="14" />{{ loading ? '请求中' : '发送' }}
+          </UiButton>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <b>请求头</b>
+            <button type="button" class="chip" @click="addBearerHeader">
+              Authorization: Bearer {{ ACCESS_MARKER }}
+            </button>
+            <button type="button" class="chip" @click="addHeader()">添加请求头</button>
+          </div>
+          <div v-if="!draft.headers.length" class="empty">没有请求头</div>
+          <div v-for="(header, index) in draft.headers" :key="index" class="header-row">
+            <input v-model="header.key" placeholder="名称" spellcheck="false" />
+            <input v-model="header.value" placeholder="值" spellcheck="false" />
+            <button type="button" class="icon-btn" title="删除" @click="removeHeader(index)">
+              <Trash2 :size="14" />
+            </button>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <b>JSON 请求体</b>
+            <button type="button" class="chip" @click="injectCampusBody">
+              注入 campusCredential
+            </button>
+            <label class="check">
+              <input v-model="draft.captureToken" type="checkbox" />保存返回的 accessToken
+            </label>
+          </div>
+          <textarea v-model="draft.body" spellcheck="false" rows="10" placeholder="{}" />
+        </div>
+
+        <div v-if="response" class="section response">
+          <div class="response-head">
+            <span class="status" :class="statusTone">{{ response.status }}</span>
+            <span class="meta">{{ response.durationMs }} ms</span>
+            <span class="meta">{{ response.contentType || '未知类型' }}</span>
+          </div>
+          <details class="headers">
+            <summary>响应头（{{ response.headers.length }}）</summary>
+            <table>
+              <tbody>
+                <tr v-for="[name, value] in response.headers" :key="name + value">
+                  <th>{{ name }}</th><td>{{ value }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
+          <pre class="body">{{ prettyBody }}</pre>
+        </div>
       </div>
-
-      <label class="field body">
-        <span>JSON 请求体</span>
-        <textarea v-model="bodyText" spellcheck="false" rows="8"></textarea>
-      </label>
-
-      <div class="actions">
-        <UiButton variant="primary" :disabled="loading" @click="send">
-          <Send :size="14" />{{ loading ? '请求中' : '发送' }}
-        </UiButton>
-        <span class="hint">token 只显示末 4 位；不写磁盘、不写剪贴板</span>
-      </div>
-    </div>
-
-    <div v-if="response" class="panel-card response">
-      <div class="response-head">
-        <span class="status" :class="statusTone">{{ response.status }}</span>
-        <span class="meta">{{ response.durationMs }} ms</span>
-        <span class="meta">{{ response.contentType || '未知类型' }}</span>
-      </div>
-
-      <details class="headers">
-        <summary>响应头（{{ response.headers.length }}）</summary>
-        <table>
-          <tbody>
-            <tr v-for="[name, value] in response.headers" :key="name + value">
-              <th>{{ name }}</th>
-              <td>{{ value }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </details>
-
-      <pre class="body">{{ prettyBody }}</pre>
+      <div v-else class="editor empty">选择左侧请求，或新建一个请求。</div>
     </div>
   </section>
 </template>
 
 <style scoped>
-.http-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.token-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.panel-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--panel, var(--surface));
-}
-.row {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-.field span {
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-}
-.field.grow {
-  flex: 1;
-}
-.field.method {
-  width: 96px;
-}
-.field.body {
-  width: 100%;
-}
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--control-bg, #fff);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  padding: 7px 10px;
-}
-.field textarea {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  resize: vertical;
-}
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  padding-bottom: 8px;
-}
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.preset {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.preset.on {
-  border-color: var(--accent);
-  background: var(--accent-soft, var(--surface-subtle));
-  color: var(--accent);
-  font-weight: 600;
-}
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.hint {
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-}
-.response-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.status {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.status.ok {
-  background: var(--success-soft, #ebf6ef);
-  color: var(--success, #2c8653);
-}
-.status.danger {
-  background: var(--danger-soft, #fdefed);
-  color: var(--danger, #c23a2f);
-}
-.status.muted {
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-}
-.meta {
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-.headers summary {
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.headers table {
-  width: 100%;
-  margin-top: 8px;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.headers th,
-.headers td {
-  text-align: left;
-  padding: 4px 8px;
-  border-top: 1px solid var(--divider, var(--border));
-  vertical-align: top;
-  word-break: break-all;
-}
-.headers th {
-  color: var(--text-tertiary);
-  font-weight: 500;
-  width: 180px;
-}
-.body {
-  margin: 0;
-  padding: 12px;
-  max-height: 420px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-subtle);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
+.http-panel { display: flex; flex-direction: column; gap: 12px; }
+.token-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.panel-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 12px; min-height: 0; }
+.collections { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.collections-head { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.collections-head b { flex: 1; color: var(--text); font-size: 13px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); }
+.icon-btn:hover { background: var(--surface-hover); }
+.collection { display: flex; flex-direction: column; gap: 2px; }
+.collection-name { padding: 6px 4px 2px; color: var(--text-tertiary); font-size: 11px; }
+.request-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); text-align: left; }
+.request-item:hover { background: var(--surface-hover); }
+.request-item.on { background: var(--accent-soft, var(--surface-subtle)); color: var(--accent); }
+.method { width: 42px; flex-shrink: 0; color: var(--text-tertiary); font-size: 10.5px; font-weight: 600; }
+.request-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.collections-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
+.editor { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.url-row { display: flex; gap: 8px; }
+.method-select { width: 92px; height: 36px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 8px; }
+.url-input { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 10px; font-family: var(--font-mono); font-size: 12.5px; }
+.section { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.section-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.section-head b { flex: 1; font-size: 13px; }
+.chip { height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11.5px; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.header-row { display: flex; gap: 6px; }
+.header-row input { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 8px; font-family: var(--font-mono); font-size: 12px; }
+.empty { color: var(--text-tertiary); font-size: 12px; }
+textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 10px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; resize: vertical; }
+.response-head { display: flex; align-items: center; gap: 10px; }
+.status { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.status.ok { background: var(--success-soft, #ebf6ef); color: var(--success, #2c8653); }
+.status.danger { background: var(--danger-soft, #fdefed); color: var(--danger, #c23a2f); }
+.status.muted { background: var(--surface-sunken); color: var(--text-secondary); }
+.meta { color: var(--text-tertiary); font-size: 12px; }
+.headers summary { color: var(--text-secondary); font-size: 12.5px; cursor: pointer; }
+.headers table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
+.headers th, .headers td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--divider, var(--border)); vertical-align: top; word-break: break-all; }
+.headers th { color: var(--text-tertiary); font-weight: 500; width: 180px; }
+.body { margin: 0; padding: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 900px) { .panel-layout { grid-template-columns: minmax(0, 1fr); } .collections { max-height: 220px; } }
 </style>
