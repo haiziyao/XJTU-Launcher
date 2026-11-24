@@ -207,7 +207,7 @@ async function send() {
     });
     await loadStatus();
     await persist();
-    notice.value = '请求已发送';
+    notice.value = response.value.autoLogin ? '已自动登录并获取 accessToken' : '请求已发送';
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="desktop-page http-panel">
-    <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，accessToken 只在本次运行内存">
+    <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，首次 Bearer 请求会自动登录获取 accessToken">
       <template #actions>
         <span class="token-badge">
           <ShieldCheck :size="13" />

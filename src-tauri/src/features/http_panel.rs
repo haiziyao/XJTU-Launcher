@@ -56,6 +56,8 @@ pub struct PanelResponse {
     /** Last four digits only; never the full token. */
     pub credential: Option<String>,
     pub access_token: Option<String>,
+    /// True when the panel logged in automatically to obtain accessToken.
+    pub auto_login: bool,
 }
 
 #[derive(Serialize)]
@@ -169,6 +171,63 @@ fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The community service issues `accessToken` only after a login request.
+/// When a Bearer request needs one, log in once with the account's profile
+/// token (the same `campusCredential` the login preset uses) and keep the
+/// result in memory.
+async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, String> {
+    let path = if url.path().starts_with("/api-test/") {
+        "/api-test/auth/login"
+    } else {
+        "/api/auth/login"
+    };
+    let mut target = url.clone();
+    target.set_path(path);
+    target.set_query(None);
+    target.set_fragment(None);
+    let token = profile_token(app)?;
+    let path = accounts_path(app)?;
+    let book = accounts::load(&path)?;
+    let account = book.active().ok_or("请先登录校园账号")?;
+    let student_no = account
+        .student_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or("当前账号缺少学号，无法自动登录社区服务")?
+        .to_string();
+    let nickname = account.name.clone().unwrap_or_default();
+    let body = serde_json::json!({
+        "studentNo": student_no,
+        "privacyAccepted": true,
+        "nickname": nickname,
+        "campusCredential": token,
+    });
+    let client = Client::builder()
+        .timeout(TIMEOUT)
+        .user_agent(crate::network::USER_AGENT)
+        .build()
+        .map_err(|_| "无法创建自动登录请求".to_string())?;
+    let response = client
+        .post(target)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "自动登录社区服务失败，请检查服务地址".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "自动登录社区服务失败（HTTP {}）",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| "自动登录响应读取失败".to_string())?;
+    let text = String::from_utf8_lossy(&bytes);
+    capture_access_token(&text).ok_or_else(|| "自动登录没有返回 accessToken".to_string())
+}
+
 #[tauri::command]
 pub(crate) fn http_panel_status(
     window: WebviewWindow,
@@ -244,13 +303,24 @@ pub(crate) async fn http_panel_request(
     } else {
         None
     };
+    let mut auto_login_used = false;
     let access = if uses_access {
-        let token = state
+        let existing = state
             .access_token
             .lock()
             .ok()
-            .and_then(|token| token.clone())
-            .ok_or_else(|| "还没有 accessToken，请先执行登录请求".to_string())?;
+            .and_then(|token| token.clone());
+        let token = match existing {
+            Some(token) => token,
+            None => {
+                let token = auto_login(&app, &url).await?;
+                if let Ok(mut stored) = state.access_token.lock() {
+                    *stored = Some(token.clone());
+                }
+                auto_login_used = true;
+                token
+            }
+        };
         secrets.push(token.clone());
         Some(token)
     } else {
@@ -386,6 +456,7 @@ pub(crate) async fn http_panel_request(
         duration_ms,
         credential: profile_token(&app).ok().map(|token| last4(&token)),
         access_token: access,
+        auto_login: auto_login_used,
     })
 }
 

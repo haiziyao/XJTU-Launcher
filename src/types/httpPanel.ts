@@ -19,6 +19,8 @@ export interface HttpPanelResponse {
   durationMs: number;
   credential: string | null;
   accessToken: string | null;
+  /** True when the backend logged in automatically to obtain accessToken. */
+  autoLogin: boolean;
 }
 
 export interface PanelHeader {

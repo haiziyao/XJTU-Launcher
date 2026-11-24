@@ -135,6 +135,7 @@
   - 系统请求头：点击 `Authorization: Bearer {{accessToken}}` 自动加到请求头；`注入 campusCredential` 自动写入 JSON body；`{{accessToken}}` / `{{campusCredential}}` 由后台替换，页面与磁盘只保存占位符。
   - 本地集合：请求与集合存 `plugins/settings/cn.xjtu.http-panel.json`，可新建、删除、切换；支持导入 Postman Collection v2.1 JSON。
   - 学籍 token 从 `sites["profile"].token` 读取；登录返回的 `accessToken` 只存进程内存；页面只显示末 4 位；响应体/头/错误脱敏；关闭面板清空 accessToken。
+  - 首次使用 `{{accessToken}}` 的 Bearer 请求时，后台会用学号、昵称与学籍 token 自动调用 `/api/auth/login`（或 `/api-test/auth/login`）获取 accessToken，不需要先手动点登录。
   - 验收：lookup 能返回；登录预设无需粘贴 token 能拿到 accessToken；Bearer 调鉴权接口成功；导入 Postman 后能选择并调试；关闭面板后 accessToken 清空。
 - [ ] **L0 校园页面**（代码完成，待真机验收）
   - 教师信息（学业）、校园黄页（信息）、校车（预约中心）、体育课成绩（个人画像）、账号诊断（设置）、课表导出（文本 / CSV）。
