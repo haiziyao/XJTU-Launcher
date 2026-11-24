@@ -106,7 +106,7 @@ function seed(): PanelSettings {
             captureToken: true,
           },
           {
-            ...makeRequest('鉴权接口示例', 'GET', `${DEFAULT_BASE}/api/`),
+            ...makeRequest('鉴权接口示例（/api/me）', 'GET', `${DEFAULT_BASE}/api/me`),
             headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
           },
         ],
@@ -178,6 +178,11 @@ function migrate(settings: PanelSettings): boolean {
       }
       if (request.name === '测试 · 登录查询') {
         request.name = '测试 · 注册前查询昵称';
+        changed = true;
+      }
+      if (request.name === '鉴权接口示例' || request.url.endsWith('/api/')) {
+        request.name = '鉴权接口示例（/api/me）';
+        request.url = `${request.url.replace(/\/api\/$/, '')}/api/me`;
         changed = true;
       }
       const login = request.url.endsWith('/api/auth/login') || request.url.endsWith('/api-test/auth/login');

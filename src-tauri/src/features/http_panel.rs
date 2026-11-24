@@ -193,15 +193,20 @@ fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
 /// token (the same `campusCredential` the login preset uses) and keep the
 /// result in memory.
 async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, String> {
-    let path = if url.path().starts_with("/api-test/") {
+    let test = url.path().starts_with("/api-test/");
+    let login_path = if test {
         "/api-test/auth/login"
     } else {
         "/api/auth/login"
     };
-    let mut target = url.clone();
-    target.set_path(path);
-    target.set_query(None);
-    target.set_fragment(None);
+    let register_path = if test {
+        "/api-test/auth/register"
+    } else {
+        "/api/auth/register"
+    };
+    let mut base = url.clone();
+    base.set_query(None);
+    base.set_fragment(None);
     let token = profile_token(app)?;
     let path = accounts_path(app)?;
     let book = accounts::load(&path)?;
@@ -213,35 +218,76 @@ async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, Strin
         .filter(|value| !value.is_empty())
         .ok_or("当前账号缺少学号，无法自动登录社区服务")?
         .to_string();
-    let nickname = account.name.clone().unwrap_or_default();
-    let body = serde_json::json!({
-        "studentNo": student_no,
-        "privacyAccepted": true,
-        "nickname": nickname,
-        "campusCredential": token,
-    });
     let client = Client::builder()
         .timeout(TIMEOUT)
         .user_agent(crate::network::USER_AGENT)
         .build()
         .map_err(|_| "无法创建自动登录请求".to_string())?;
-    let response = client
-        .post(target)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| "自动登录社区服务失败，请检查服务地址".to_string())?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "自动登录社区服务失败（HTTP {}）",
-            response.status().as_u16()
-        ));
+    let login_body = serde_json::json!({
+        "studentNo": student_no,
+        "campusCredential": token,
+    });
+    let register_body = serde_json::json!({
+        "studentNo": student_no,
+        "campusCredential": token,
+        "privacyAccepted": true,
+    });
+    let post = |path: &'static str, body: Value| {
+        let client = client.clone();
+        let mut target = base.clone();
+        target.set_path(path);
+        async move {
+            let response = client
+                .post(target)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| "自动登录社区服务失败，请检查服务地址".to_string())?;
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            Ok::<_, String>((status, text))
+        }
+    };
+
+    let (mut status, mut text) = post(login_path, login_body.clone()).await?;
+    // New accounts must register first; the login endpoint returns 404 for them.
+    if status.as_u16() == 404 {
+        let (register_status, register_text) = post(register_path, register_body).await?;
+        match register_status.as_u16() {
+            200 | 201 | 409 => {}
+            400 | 401 | 403 => {
+                return Err(format!(
+                    "自动注册社区账号失败（HTTP {}）",
+                    register_status.as_u16()
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "自动注册社区账号失败（HTTP {}）",
+                    register_status.as_u16()
+                ))
+            }
+        }
+        if let Some(token) = capture_access_token(&register_text) {
+            return Ok(token);
+        }
+        let (login_status, login_text) = post(login_path, login_body).await?;
+        status = login_status;
+        text = login_text;
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|_| "自动登录响应读取失败".to_string())?;
-    let text = String::from_utf8_lossy(&bytes);
+    if !status.is_success() {
+        let message = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("message")
+                    .or_else(|| value.get("error"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+        return Err(format!("自动登录社区服务失败：{message}"));
+    }
     capture_access_token(&text).ok_or_else(|| "自动登录没有返回 accessToken".to_string())
 }
 

@@ -137,7 +137,8 @@
   - 预设已跟随 ApiHub 2026-11-24 变更：默认 `https://api.xjtu-launcher.cn`，查询昵称使用 `/api/auth/register/lookup`，注册/登录拆分为独立请求；旧的 `http://127.0.0.1:8080`、`login/lookup` 路径在加载本地集合时自动迁移。
   - 请求成功不再弹提示条；自动登录只在响应头旁标注「已自动登录」。
   - 学籍 token 从 `sites["profile"].token` 读取；登录返回的 `accessToken` 只存进程内存；页面只显示末 4 位；响应体/头/错误脱敏；关闭面板清空 accessToken。
-  - 首次使用 `{{accessToken}}` 的 Bearer 请求时，后台会用学号、昵称与学籍 token 自动调用 `/api/auth/login`（或 `/api-test/auth/login`）获取 accessToken，不需要先手动点登录。
+  - 首次使用 `{{accessToken}}` 的 Bearer 请求时，后台会自动用学号与学籍 token 登录；账号未注册（`404`）时先调 `/api/auth/register` 再登录，不需要手动点注册/登录。
+  - 「鉴权接口示例」指向 `GET /api/me`。
   - 验收：lookup 能返回；登录预设无需粘贴 token 能拿到 accessToken；Bearer 调鉴权接口成功；导入 Postman 后能选择并调试；关闭面板后 accessToken 清空。
 - [ ] **L0 校园页面**（代码完成，待真机验收）
   - 教师信息（学业）、校园黄页（信息）、校车（预约中心）、体育课成绩（个人画像）、账号诊断（设置）、课表导出（文本 / CSV）。
