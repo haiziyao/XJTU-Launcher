@@ -15,7 +15,7 @@ import type {
 } from '../../types';
 
 const PLUGIN_ID = 'cn.xjtu.http-panel';
-const DEFAULT_BASE = 'http://127.0.0.1:8080';
+const DEFAULT_BASE = 'https://api.xjtu-launcher.cn';
 const CAMPUS_MARKER = '{{campusCredential}}';
 const ACCESS_MARKER = '{{accessToken}}';
 
@@ -27,7 +27,7 @@ const response = ref<HttpPanelResponse | null>(null);
 const loading = ref(false);
 const refreshing = ref(false);
 const error = ref('');
-const notice = ref('');
+const profileExpiry = ref<number | null>(null);
 const importInput = ref<HTMLInputElement | null>(null);
 
 const currentCollection = computed(() =>
@@ -131,7 +131,6 @@ function selectRequest(collectionId: string, request: PanelRequest) {
   draft.value = cloneRequest(request);
   response.value = null;
   error.value = '';
-  notice.value = '';
 }
 
 function saveDraft() {
@@ -157,6 +156,11 @@ function migrate(settings: PanelSettings): boolean {
   let changed = false;
   for (const collection of settings.collections) {
     for (const request of collection.requests) {
+      const local = request.url.match(/^http:\/\/(127\.0\.0\.1|localhost):8080/);
+      if (local) {
+        request.url = request.url.replace(local[0], DEFAULT_BASE);
+        changed = true;
+      }
       if (request.url.includes('/api/auth/login/lookup')) {
         request.url = request.url.replace('/api/auth/login/lookup', '/api/auth/register/lookup');
         changed = true;
@@ -286,7 +290,6 @@ async function send() {
     });
     await loadStatus();
     await persist();
-    notice.value = response.value.autoLogin ? '已自动登录并获取 accessToken' : '请求已发送';
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -302,13 +305,10 @@ async function clearToken() {
 async function refreshCampusToken() {
   refreshing.value = true;
   error.value = '';
-  notice.value = '';
   try {
     const refreshed = await bridge.httpPanelRefreshProfile();
+    profileExpiry.value = refreshed.expiresAt;
     await loadStatus();
-    notice.value = `学籍 token 已刷新：${refreshed.masked}，有效期至 ${new Date(
-      refreshed.expiresAt * 1000,
-    ).toLocaleString('zh-CN')}`;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -432,7 +432,6 @@ async function importFile(event: Event) {
     settings.value.collections.push(collection);
     selectRequest(collection.id, requests[0]);
     await persist();
-    notice.value = `已导入 ${requests.length} 个请求`;
   } catch (e) {
     error.value = `导入失败：${e instanceof Error ? e.message : String(e)}`;
   }
@@ -464,7 +463,6 @@ onBeforeUnmount(() => {
     </PageHeader>
 
     <InlineAlert v-if="error" tone="error" :title="error" />
-    <InlineAlert v-if="notice" tone="info" :title="notice" />
 
     <div class="panel-layout">
       <aside class="collections">
@@ -536,6 +534,9 @@ onBeforeUnmount(() => {
           </div>
           <div class="token-chips">
             <span class="token-chips-label">系统 token：</span>
+            <span v-if="profileExpiry" class="token-chips-label">
+              学籍有效期 {{ new Date(profileExpiry * 1000).toLocaleString('zh-CN') }}
+            </span>
             <button
               v-for="token in status.tokens"
               :key="token.id"
@@ -576,6 +577,7 @@ onBeforeUnmount(() => {
             <span class="status" :class="statusTone">{{ response.status }}</span>
             <span class="meta">{{ response.durationMs }} ms</span>
             <span class="meta">{{ response.contentType || '未知类型' }}</span>
+            <span v-if="response.autoLogin" class="meta">已自动登录</span>
           </div>
           <details class="headers">
             <summary>响应头（{{ response.headers.length }}）</summary>
