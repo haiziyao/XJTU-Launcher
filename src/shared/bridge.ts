@@ -62,6 +62,7 @@ import type {
   InstalledFont,
   ResourceCatalog,
   CommunityPackResponse,
+  HttpPanelRefreshedProfile,
   HttpPanelRequestInput,
   HttpPanelResponse,
   HttpPanelStatus,
@@ -468,6 +469,10 @@ export const bridge = {
   async httpPanelClear(): Promise<void> {
     requireNative();
     return invoke('http_panel_clear');
+  },
+  async httpPanelRefreshProfile(): Promise<HttpPanelRefreshedProfile> {
+    requireNative();
+    return invoke('http_panel_refresh_profile');
   },
   async httpPanelRequest(input: HttpPanelRequestInput): Promise<HttpPanelResponse> {
     requireNative();

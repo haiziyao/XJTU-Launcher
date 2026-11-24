@@ -193,6 +193,7 @@ pub fn run() {
             library::library_file_url,
             library::library_save_file,
             resources::resource_sites,
+            features::http_panel::http_panel_refresh_profile,
             features::http_panel::http_panel_status,
             features::http_panel::http_panel_clear,
             features::http_panel::http_panel_request,

@@ -7,7 +7,7 @@
 //! `accessToken` 不落盘、不进日志；返回给页面的响应体与响应头都会把完整
 //! token 替换成 `****abcd`。关闭面板时页面调用 `http_panel_clear` 清空。
 
-use crate::{accounts, accounts_path};
+use crate::{accounts, accounts_path, identity::auth};
 use reqwest::{header::HeaderMap, Client, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -66,6 +66,14 @@ pub struct TokenInfo {
     pub id: String,
     pub label: String,
     pub masked: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshedProfile {
+    pub masked: String,
+    /// Unix seconds from the JWT `exp` claim.
+    pub expires_at: i64,
 }
 
 #[derive(Serialize)]
@@ -243,15 +251,6 @@ fn active_account(app: &AppHandle) -> Result<crate::accounts::Account, String> {
     book.active().cloned().ok_or_else(|| "请先登录校园账号".to_string())
 }
 
-fn site_token(app: &AppHandle, key: &str) -> Option<String> {
-    active_account(app)
-        .ok()
-        .and_then(|account| account.sites.get(key).cloned())
-        .and_then(|site| site.token)
-        .map(|token| token.trim().to_string())
-        .filter(|token| !token.is_empty())
-}
-
 fn token_infos(app: &AppHandle, state: &tauri::State<'_, State>) -> Vec<TokenInfo> {
     let account = active_account(app).ok();
     let mut infos = Vec::new();
@@ -309,6 +308,80 @@ fn token_infos(app: &AppHandle, state: &tauri::State<'_, State>) -> Vec<TokenInf
         masked: access.map(|token| last4(&token)),
     });
     infos
+}
+
+fn jwt_exp(token: &str) -> Option<i64> {
+    let payload = token.split('.').nth(1)?;
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("exp").and_then(Value::as_i64)
+}
+
+/// Re-run the 学籍档案 OAuth with the saved password and persist the new JWT
+/// under `sites["profile"]`. Returns the masked token and its expiry so the
+/// page can prove the stored token actually changed.
+#[tauri::command]
+pub(crate) async fn http_panel_refresh_profile(
+    window: WebviewWindow,
+    app: AppHandle,
+    app_state: tauri::State<'_, crate::AppState>,
+) -> Result<RefreshedProfile, String> {
+    crate::main_only(&window)?;
+    let path = accounts_path(&app)?;
+    let (account_id, username, password) = {
+        let _guard = app_state.auth_lock.lock().await;
+        let book = accounts::load(&path)?;
+        let record = book.active().ok_or("请先登录校园账号")?;
+        let saved = record
+            .password
+            .as_ref()
+            .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
+        (
+            record.id.clone(),
+            record.username.clone(),
+            zeroize::Zeroizing::new(saved.0.clone()),
+        )
+    };
+    let generation = app_state.generation.load(std::sync::atomic::Ordering::SeqCst);
+    let visitor = crate::device_visitor(&app)?;
+    let (cookies, token, system_type) =
+        auth::hello_login(&username, &password, &visitor).await?;
+    let expires_at = jwt_exp(&token).ok_or("学籍登录没有返回可用的 JWT")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs() as i64)
+        .unwrap_or(0);
+    if expires_at <= now {
+        return Err("学籍登录返回的 token 已过期，请稍后重试".into());
+    }
+    {
+        let _guard = app_state.auth_lock.lock().await;
+        if generation != app_state.generation.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("账号已切换，请重新打开".into());
+        }
+        let mut book = accounts::load(&path)?;
+        let account = book
+            .accounts
+            .iter_mut()
+            .find(|account| account.id == account_id)
+            .ok_or("校园账号不存在")?;
+        account.sites.insert(
+            "profile".into(),
+            accounts::SiteSession {
+                cookies: Some(cookies),
+                token: Some(token.clone()),
+                system_type: Some(system_type),
+            },
+        );
+        accounts::save(&path, &book)?;
+    }
+    Ok(RefreshedProfile {
+        masked: last4(&token),
+        expires_at,
+    })
 }
 
 #[tauri::command]
@@ -659,6 +732,15 @@ mod tests {
         assert!(pairs
             .iter()
             .any(|(name, value)| name == "content-type" && value == "application/json"));
+    }
+
+    #[test]
+    fn jwt_exp_reads_the_claim_without_the_token() {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"exp":1795523892,"sub":"x"}"#);
+        let token = format!("header.{payload}.signature");
+        assert_eq!(jwt_exp(&token), Some(1_795_523_892));
+        assert_eq!(jwt_exp("not-a-jwt"), None);
     }
 
     #[test]

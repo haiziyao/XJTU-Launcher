@@ -256,9 +256,11 @@ async function refreshCampusToken() {
   error.value = '';
   notice.value = '';
   try {
-    await bridge.refreshProfileSession();
+    const refreshed = await bridge.httpPanelRefreshProfile();
     await loadStatus();
-    notice.value = '学籍 token 已刷新';
+    notice.value = `学籍 token 已刷新：${refreshed.masked}，有效期至 ${new Date(
+      refreshed.expiresAt * 1000,
+    ).toLocaleString('zh-CN')}`;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

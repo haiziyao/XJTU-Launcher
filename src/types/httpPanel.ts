@@ -18,6 +18,12 @@ export interface HttpPanelRequestInput {
   captureToken?: boolean;
 }
 
+export interface HttpPanelRefreshedProfile {
+  masked: string;
+  /** Unix seconds from the JWT exp claim. */
+  expiresAt: number;
+}
+
 export interface HttpPanelResponse {
   status: number;
   headers: [string, string][];
