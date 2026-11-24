@@ -8,6 +8,7 @@ import {
   Presentation,
   Route,
   Settings2,
+  Terminal,
   Type,
   UserRound,
 } from 'lucide-vue-next';
@@ -34,6 +35,8 @@ export function pluginGlyph(plugin: Plugin) {
       return Settings2;
     case 'library':
       return Library;
+    case 'httpPanel':
+      return Terminal;
     default:
       return Compass;
   }

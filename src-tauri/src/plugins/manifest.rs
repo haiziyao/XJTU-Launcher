@@ -147,6 +147,9 @@ pub enum Page {
     FontBeautify,
     /// 资料库: a read-only index of shared study material.
     Library,
+    /// 社区接口调试面板.
+    #[serde(rename = "httpPanel")]
+    HttpPanel,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

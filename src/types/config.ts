@@ -79,7 +79,8 @@ export interface Plugin {
     | { type: 'pptCapture' }
     | { type: 'desktopPet' }
     | { type: 'fontBeautify' }
-    | { type: 'library' };
+    | { type: 'library' }
+    | { type: 'httpPanel' };
   widget: boolean;
   /** Sidebar entry; absent means true. Pages opened from a workflow set false. */
   sidebar?: boolean;

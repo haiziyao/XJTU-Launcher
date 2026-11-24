@@ -16,3 +16,4 @@ export * from './personal';
 export * from './agent';
 export * from './storage';
 export * from './icons';
+export * from './httpPanel';

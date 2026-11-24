@@ -62,6 +62,9 @@ import type {
   InstalledFont,
   ResourceCatalog,
   CommunityPackResponse,
+  HttpPanelRequestInput,
+  HttpPanelResponse,
+  HttpPanelStatus,
   LibraryDownload,
   LibraryFacets,
   LibraryFileLink,
@@ -457,6 +460,18 @@ export const bridge = {
   }): Promise<unknown> {
     requireNative();
     return invoke('fitness_cancel', input);
+  },
+  async httpPanelStatus(): Promise<HttpPanelStatus> {
+    requireNative();
+    return invoke('http_panel_status');
+  },
+  async httpPanelClear(): Promise<void> {
+    requireNative();
+    return invoke('http_panel_clear');
+  },
+  async httpPanelRequest(input: HttpPanelRequestInput): Promise<HttpPanelResponse> {
+    requireNative();
+    return invoke('http_panel_request', { input });
   },
   async refreshTextbookSession(): Promise<boolean> {
     requireNative();

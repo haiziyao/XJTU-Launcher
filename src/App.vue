@@ -61,6 +61,7 @@ import { applyCached } from './shared/cache';
 import { loadEntryIcons } from './shared/icons';
 import CampusView from './features/campus/CampusView.vue';
 import PptCaptureView from './features/plugins/PptCaptureView.vue';
+import HttpPanelView from './features/plugins/HttpPanelView.vue';
 import DesktopPetView from './features/appearance/DesktopPetView.vue';
 import FontBeautifyView from './features/appearance/FontBeautifyView.vue';
 import LibraryView from './features/library/LibraryView.vue';
@@ -1139,6 +1140,12 @@ onBeforeUnmount(() => {
                 @update="fontSettings = $event"
               />
               <LibraryView v-else-if="activePlugin?.page.type === 'library'" />
+              <HttpPanelView
+                v-else-if="activePlugin?.page.type === 'httpPanel'"
+                :key="activePlugin.id"
+                :student-no="account.studentId ?? ''"
+                :nickname="account.name ?? ''"
+              />
               <PptCaptureView
                 v-else-if="activePlugin?.page.type === 'pptCapture'"
                 :key="activePlugin.id"

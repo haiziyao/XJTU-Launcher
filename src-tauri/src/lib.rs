@@ -41,6 +41,7 @@ pub fn run() {
         .manage(pet_desktop::State::default())
         .manage(updates::State::default())
         .manage(expose::State::default())
+        .manage(features::http_panel::State::default())
         .setup(|app| {
             vault::initialize(storage::home(app.handle())?)?;
             // Moves the agent data and MCP config older builds wrote to
@@ -192,6 +193,9 @@ pub fn run() {
             library::library_file_url,
             library::library_save_file,
             resources::resource_sites,
+            features::http_panel::http_panel_status,
+            features::http_panel::http_panel_clear,
+            features::http_panel::http_panel_request,
             commands::expose::expose_status,
             commands::expose::expose_tools,
             commands::expose::expose_set_enabled,
