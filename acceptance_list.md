@@ -132,8 +132,9 @@
 
 - [ ] **接口调试插件**（代码完成，待真实服务验证）
   - 侧栏「接口调试」：Postman 式请求编辑，URL、方法、可编辑 JSON 请求体、请求头增删；显示状态、响应头、响应体与耗时。
-  - 系统 token：页面列出学籍、校园业务、一网通办、加餐券、社区 accessToken 的末 4 位，点击即加 `Authorization: Bearer {{<token>}}`；`注入 campusCredential` 自动写入 JSON body；`{{accessToken}}` / `{{campusCredential}}` 由后台替换，页面与磁盘只保存占位符。
+  - 系统 token：页面列出学籍、校园业务、一网通办、加餐券、社区 accessToken 的末 4 位，点击即加 `Authorization: Bearer {{<token>}}`；右上角「刷新学籍 token」一键重登学籍档案；`注入 campusCredential` 自动写入 JSON body；`{{accessToken}}` / `{{campusCredential}}` 由后台替换，页面与磁盘只保存占位符。
   - 本地集合：请求与集合存 `plugins/settings/cn.xjtu.http-panel.json`，可新建、删除、切换；支持导入 Postman Collection v2.1 JSON。
+  - 预设已跟随 ApiHub 2026-11-24 变更：查询昵称改为 `/api/auth/register/lookup` 与 `/api-test/auth/register/lookup`，旧 `login/lookup` 路径在加载本地集合时自动迁移。
   - 学籍 token 从 `sites["profile"].token` 读取；登录返回的 `accessToken` 只存进程内存；页面只显示末 4 位；响应体/头/错误脱敏；关闭面板清空 accessToken。
   - 首次使用 `{{accessToken}}` 的 Bearer 请求时，后台会用学号、昵称与学籍 token 自动调用 `/api/auth/login`（或 `/api-test/auth/login`）获取 accessToken，不需要先手动点登录。
   - 验收：lookup 能返回；登录预设无需粘贴 token 能拿到 accessToken；Bearer 调鉴权接口成功；导入 Postman 后能选择并调试；关闭面板后 accessToken 清空。

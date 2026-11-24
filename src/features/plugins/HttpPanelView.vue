@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { FolderPlus, Plus, Send, Trash2, Upload } from 'lucide-vue-next';
+import { FolderPlus, Plus, RefreshCw, Send, Trash2, Upload } from 'lucide-vue-next';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
@@ -25,6 +25,7 @@ const draft = ref<PanelRequest | null>(null);
 const status = ref<HttpPanelStatus>({ credential: null, accessToken: null, tokens: [] });
 const response = ref<HttpPanelResponse | null>(null);
 const loading = ref(false);
+const refreshing = ref(false);
 const error = ref('');
 const notice = ref('');
 const importInput = ref<HTMLInputElement | null>(null);
@@ -63,9 +64,9 @@ function seed(): PanelSettings {
         name: '登录示例',
         requests: [
           makeRequest(
-            '登录查询',
+            '注册前查询昵称',
             'POST',
-            `${DEFAULT_BASE}/api/auth/login/lookup`,
+            `${DEFAULT_BASE}/api/auth/register/lookup`,
             '{\n  "studentNo": ""\n}',
           ),
           {
@@ -78,9 +79,9 @@ function seed(): PanelSettings {
             captureToken: true,
           },
           makeRequest(
-            '测试 · 登录查询',
+            '测试 · 注册前查询昵称',
             'POST',
-            `${DEFAULT_BASE}/api-test/auth/login/lookup`,
+            `${DEFAULT_BASE}/api-test/auth/register/lookup`,
             '{\n  "studentNo": ""\n}',
           ),
           {
@@ -140,11 +141,40 @@ async function persist() {
   }
 }
 
+function migrate(settings: PanelSettings): boolean {
+  let changed = false;
+  for (const collection of settings.collections) {
+    for (const request of collection.requests) {
+      if (request.url.includes('/api/auth/login/lookup')) {
+        request.url = request.url.replace('/api/auth/login/lookup', '/api/auth/register/lookup');
+        changed = true;
+      }
+      if (request.url.includes('/api-test/auth/login/lookup')) {
+        request.url = request.url.replace(
+          '/api-test/auth/login/lookup',
+          '/api-test/auth/register/lookup',
+        );
+        changed = true;
+      }
+      if (request.name === '登录查询') {
+        request.name = '注册前查询昵称';
+        changed = true;
+      }
+      if (request.name === '测试 · 登录查询') {
+        request.name = '测试 · 注册前查询昵称';
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 async function load() {
   try {
     const stored = await bridge.pluginSettings<PanelSettings>(PLUGIN_ID);
     settings.value =
       stored && Array.isArray(stored.collections) && stored.collections.length ? stored : seed();
+    if (migrate(settings.value)) await bridge.savePluginSettings(PLUGIN_ID, settings.value);
   } catch {
     settings.value = seed();
   }
@@ -219,6 +249,21 @@ async function send() {
 async function clearToken() {
   await bridge.httpPanelClear();
   await loadStatus();
+}
+
+async function refreshCampusToken() {
+  refreshing.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    await bridge.refreshProfileSession();
+    await loadStatus();
+    notice.value = '学籍 token 已刷新';
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    refreshing.value = false;
+  }
 }
 
 function newRequest() {
@@ -359,6 +404,9 @@ onBeforeUnmount(() => {
   <section class="desktop-page http-panel">
     <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，首次 Bearer 请求会自动登录获取 accessToken">
       <template #actions>
+        <UiButton variant="ghost" :disabled="refreshing" @click="refreshCampusToken">
+          <RefreshCw :size="14" :class="{ spin: refreshing }" />刷新学籍 token
+        </UiButton>
         <UiButton variant="ghost" :disabled="!status.accessToken" @click="clearToken">
           <Trash2 :size="14" />清空 token
         </UiButton>
@@ -499,6 +547,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .http-panel { display: flex; flex-direction: column; gap: 12px; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .panel-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 12px; min-height: 0; }
 .collections { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
 .collections-head { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
