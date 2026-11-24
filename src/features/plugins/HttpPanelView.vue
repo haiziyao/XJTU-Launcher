@@ -22,7 +22,7 @@ const ACCESS_MARKER = '{{accessToken}}';
 const settings = ref<PanelSettings>({ collections: [] });
 const selected = ref<{ collection: string; request: string } | null>(null);
 const draft = ref<PanelRequest | null>(null);
-const status = ref<HttpPanelStatus>({ credential: null, accessToken: null });
+const status = ref<HttpPanelStatus>({ credential: null, accessToken: null, tokens: [] });
 const response = ref<HttpPanelResponse | null>(null);
 const loading = ref(false);
 const error = ref('');
@@ -156,7 +156,7 @@ async function loadStatus() {
   try {
     status.value = await bridge.httpPanelStatus();
   } catch {
-    status.value = { credential: null, accessToken: null };
+    status.value = { credential: null, accessToken: null, tokens: [] };
   }
 }
 
@@ -168,13 +168,14 @@ function removeHeader(index: number) {
   draft.value?.headers.splice(index, 1);
 }
 
-function addBearerHeader() {
+function addTokenHeader(id: string) {
   if (!draft.value) return;
+  const marker = `{{${id}}}`;
   const existing = draft.value.headers.find(
     (header) => header.key.trim().toLowerCase() === 'authorization',
   );
-  if (existing) existing.value = `Bearer ${ACCESS_MARKER}`;
-  else addHeader('Authorization', `Bearer ${ACCESS_MARKER}`);
+  if (existing) existing.value = `Bearer ${marker}`;
+  else addHeader('Authorization', `Bearer ${marker}`);
 }
 
 function injectCampusBody() {
@@ -438,10 +439,21 @@ onBeforeUnmount(() => {
         <div class="section">
           <div class="section-head">
             <b>请求头</b>
-            <button type="button" class="chip" @click="addBearerHeader">
-              Authorization: Bearer {{ ACCESS_MARKER }}
-            </button>
             <button type="button" class="chip" @click="addHeader()">添加请求头</button>
+          </div>
+          <div class="token-chips">
+            <span class="token-chips-label">系统 token：</span>
+            <button
+              v-for="token in status.tokens"
+              :key="token.id"
+              type="button"
+              class="chip"
+              :disabled="!token.masked"
+              :title="token.masked ? `Authorization: Bearer {{${token.id}}}` : '当前账号没有这个 token'"
+              @click="addTokenHeader(token.id)"
+            >
+              {{ token.label }} {{ token.masked ?? '不可用' }}
+            </button>
           </div>
           <div v-if="!draft.headers.length" class="empty">没有请求头</div>
           <div v-for="(header, index) in draft.headers" :key="index" class="header-row">
@@ -519,6 +531,8 @@ onBeforeUnmount(() => {
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
 .header-row { display: flex; gap: 6px; }
 .header-row input { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 8px; font-family: var(--font-mono); font-size: 12px; }
+.token-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.token-chips-label { color: var(--text-tertiary); font-size: 11.5px; }
 .empty { color: var(--text-tertiary); font-size: 12px; }
 textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 10px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; resize: vertical; }
 .response-head { display: flex; align-items: center; gap: 10px; }

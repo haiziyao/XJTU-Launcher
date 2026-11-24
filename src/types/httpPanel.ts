@@ -1,6 +1,13 @@
+export interface HttpPanelToken {
+  id: string;
+  label: string;
+  masked: string | null;
+}
+
 export interface HttpPanelStatus {
   credential: string | null;
   accessToken: string | null;
+  tokens: HttpPanelToken[];
 }
 
 export interface HttpPanelRequestInput {

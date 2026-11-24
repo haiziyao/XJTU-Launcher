@@ -62,9 +62,18 @@ pub struct PanelResponse {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TokenInfo {
+    pub id: String,
+    pub label: String,
+    pub masked: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PanelStatus {
     pub credential: Option<String>,
     pub access_token: Option<String>,
+    pub tokens: Vec<TokenInfo>,
 }
 
 fn last4(token: &str) -> String {
@@ -228,6 +237,80 @@ async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, Strin
     capture_access_token(&text).ok_or_else(|| "自动登录没有返回 accessToken".to_string())
 }
 
+fn active_account(app: &AppHandle) -> Result<crate::accounts::Account, String> {
+    let path = accounts_path(app)?;
+    let book = accounts::load(&path)?;
+    book.active().cloned().ok_or_else(|| "请先登录校园账号".to_string())
+}
+
+fn site_token(app: &AppHandle, key: &str) -> Option<String> {
+    active_account(app)
+        .ok()
+        .and_then(|account| account.sites.get(key).cloned())
+        .and_then(|site| site.token)
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty())
+}
+
+fn token_infos(app: &AppHandle, state: &tauri::State<'_, State>) -> Vec<TokenInfo> {
+    let account = active_account(app).ok();
+    let mut infos = Vec::new();
+    for (id, label, value) in [
+        (
+            "profileToken",
+            "学籍 token",
+            account.as_ref().and_then(|a| {
+                a.sites
+                    .get("profile")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+        (
+            "campusToken",
+            "校园业务 token",
+            account.as_ref().map(|a| a.token.clone()),
+        ),
+        (
+            "portalToken",
+            "一网通办 token",
+            account.as_ref().and_then(|a| {
+                a.sites
+                    .get("portal")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+        (
+            "couponToken",
+            "加餐券 token",
+            account.as_ref().and_then(|a| {
+                a.sites
+                    .get("coupon")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+    ] {
+        let value = value
+            .map(|token| token.trim().to_string())
+            .filter(|token| !token.is_empty());
+        infos.push(TokenInfo {
+            id: id.into(),
+            label: label.into(),
+            masked: value.map(|token| last4(&token)),
+        });
+    }
+    let access = state
+        .access_token
+        .lock()
+        .ok()
+        .and_then(|token| token.clone());
+    infos.push(TokenInfo {
+        id: "accessToken".into(),
+        label: "社区 accessToken".into(),
+        masked: access.map(|token| last4(&token)),
+    });
+    infos
+}
+
 #[tauri::command]
 pub(crate) fn http_panel_status(
     window: WebviewWindow,
@@ -245,6 +328,7 @@ pub(crate) fn http_panel_status(
     Ok(PanelStatus {
         credential,
         access_token: access,
+        tokens: token_infos(&app, &state),
     })
 }
 
@@ -287,22 +371,77 @@ pub(crate) async fn http_panel_request(
     let mut body_text = input.body.unwrap_or_default();
     let mut headers = input.headers;
 
-    // Resolve the two system markers only when the request actually uses them.
-    let uses_campus = body_text.contains("{{campusCredential}}")
-        || headers
-            .iter()
-            .any(|(_, value)| value.contains("{{campusCredential}}"));
+    // Resolve system markers only when the request actually uses them.
+    let account = active_account(&app).ok();
+    let marker_tokens: Vec<(&str, &str, Option<String>)> = vec![
+        (
+            "{{campusCredential}}",
+            "学籍 token",
+            account.as_ref().and_then(|account| {
+                account
+                    .sites
+                    .get("profile")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+        (
+            "{{profileToken}}",
+            "学籍 token",
+            account.as_ref().and_then(|account| {
+                account
+                    .sites
+                    .get("profile")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+        (
+            "{{campusToken}}",
+            "校园业务 token",
+            account.as_ref().map(|account| account.token.clone()),
+        ),
+        (
+            "{{portalToken}}",
+            "一网通办 token",
+            account.as_ref().and_then(|account| {
+                account
+                    .sites
+                    .get("portal")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+        (
+            "{{couponToken}}",
+            "加餐券 token",
+            account.as_ref().and_then(|account| {
+                account
+                    .sites
+                    .get("coupon")
+                    .and_then(|site| site.token.clone())
+            }),
+        ),
+    ];
+    let used_flags: Vec<bool> = marker_tokens
+        .iter()
+        .map(|(marker, _, _)| {
+            body_text.contains(marker) || headers.iter().any(|(_, value)| value.contains(marker))
+        })
+        .collect();
+    for ((marker, label, value), used) in marker_tokens.into_iter().zip(used_flags) {
+        if !used {
+            continue;
+        }
+        let token = value
+            .map(|token| token.trim().to_string())
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| format!("当前账号没有{label}，请先打开对应页面刷新"))?;
+        body_text = body_text.replace(marker, &token);
+        for (_, header) in headers.iter_mut() {
+            *header = header.replace(marker, &token);
+        }
+        secrets.push(token);
+    }
     let uses_access = body_text.contains("{{accessToken}}")
-        || headers
-            .iter()
-            .any(|(_, value)| value.contains("{{accessToken}}"));
-    let campus = if uses_campus {
-        let token = profile_token(&app)?;
-        secrets.push(token.clone());
-        Some(token)
-    } else {
-        None
-    };
+        || headers.iter().any(|(_, value)| value.contains("{{accessToken}}"));
     let mut auto_login_used = false;
     let access = if uses_access {
         let existing = state
@@ -326,12 +465,6 @@ pub(crate) async fn http_panel_request(
     } else {
         None
     };
-    if let Some(token) = &campus {
-        body_text = body_text.replace("{{campusCredential}}", token);
-        for (_, value) in headers.iter_mut() {
-            *value = value.replace("{{campusCredential}}", token);
-        }
-    }
     if let Some(token) = &access {
         body_text = body_text.replace("{{accessToken}}", token);
         for (_, value) in headers.iter_mut() {
@@ -352,12 +485,22 @@ pub(crate) async fn http_panel_request(
             secrets.push(token);
         }
         "bearer" => {
-            let token = state
+            let existing = state
                 .access_token
                 .lock()
                 .ok()
-                .and_then(|token| token.clone())
-                .ok_or_else(|| "还没有 accessToken，请先执行登录预设".to_string())?;
+                .and_then(|token| token.clone());
+            let token = match existing {
+                Some(token) => token,
+                None => {
+                    let token = auto_login(&app, &url).await?;
+                    if let Ok(mut stored) = state.access_token.lock() {
+                        *stored = Some(token.clone());
+                    }
+                    auto_login_used = true;
+                    token
+                }
+            };
             bearer = Some(token.clone());
             secrets.push(token);
         }
