@@ -1,11 +1,10 @@
 //! Tauri commands for the school domain.
 
-use super::session::{renew_fitness_session, renew_lms_session, renew_venue_session};
+use super::session;
 use super::workbench::{load_sync, run_workbench, sync_state_path};
 use crate::*;
 use sha2::Digest;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use tauri::{Emitter, WebviewWindow};
 
 #[tauri::command]
@@ -40,40 +39,27 @@ pub(crate) fn require_school_feature(app: &tauri::AppHandle, feature: &str) -> R
 }
 
 pub(crate) async fn school_account(
-    app: &tauri::AppHandle,
+    _app: &tauri::AppHandle,
     state: &AppState,
 ) -> Result<(accounts::Account, u64), String> {
-    let _guard = state.auth_lock.lock().await;
-    let book = accounts::load(&accounts_path(app)?)?;
-    Ok((
-        book.active().ok_or("请先登录校园账号")?.clone(),
-        state.generation.load(Ordering::SeqCst),
-    ))
+    let snapshot = state.login().snapshot().await?;
+    Ok((snapshot.account, snapshot.generation))
 }
 
 pub(crate) async fn save_school_session(
-    app: &tauri::AppHandle,
+    _app: &tauri::AppHandle,
     state: &AppState,
     account_id: &str,
     generation: u64,
     cookies: String,
 ) -> Result<(), String> {
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新查询".into());
-    }
-    let path = accounts_path(app)?;
-    let mut book = accounts::load(&path)?;
-    if book.active_id.as_deref() != Some(account_id) {
-        return Err("账号已切换，请重新查询".into());
-    }
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.cookies = cookies;
-    accounts::save(&path, &book)
+    state
+        .login()
+        .patch_account(account_id, Some(generation), |account| {
+            account.cookies = cookies;
+            Ok(())
+        })
+        .await
 }
 
 /// Attendance rows carry no course name. Fill it from the timetable this
@@ -219,6 +205,64 @@ pub(crate) async fn calendar_image(
     ))
 }
 
+/// Which service's saved session a read depends on. Public queries (`None`)
+/// never trigger a login renewal.
+fn service_for_query(query: &school::Query) -> Option<session::Service> {
+    use school::Query as Q;
+    use session::Service as S;
+    Some(match query {
+        Q::Card | Q::CardTransactions { .. } => S::Direct,
+        Q::Profile => S::Profile,
+        Q::Fitness
+        | Q::FitnessScore { .. }
+        | Q::FitnessPlan
+        | Q::FitnessSlots { .. }
+        | Q::FitnessTips { .. }
+        | Q::FitnessItem { .. }
+        | Q::RunRules
+        | Q::RunTerms
+        | Q::RunTerm { .. }
+        | Q::RunRecent
+        | Q::RunDetail { .. }
+        | Q::SportsCourse
+        | Q::SportsCourseHomework { .. } => S::Fitness,
+        Q::LmsCourses
+        | Q::LmsActivities { .. }
+        | Q::LmsActivity { .. }
+        | Q::LmsSubmissions { .. }
+        | Q::LmsOverview
+        | Q::LmsTodos => S::Lms,
+        Q::LibraryAreas { .. }
+        | Q::LibrarySeats { .. }
+        | Q::LibraryReservations
+        | Q::LibraryBookingSeats { .. } => S::Library,
+        Q::VenueList | Q::VenueSlots { .. } | Q::VenueOrders => S::Venue,
+        Q::TextbookSearch { .. } => S::Textbook,
+        Q::Coupons | Q::CouponDetail { .. } => S::Coupon,
+        Q::PortalTodos { .. } | Q::PortalMessages { .. } => S::Portal,
+        Q::Gste => S::Gste,
+        Q::Grades { .. }
+        | Q::Exams { .. }
+        | Q::Terms
+        | Q::Evaluations { .. }
+        | Q::RoomOptions
+        | Q::Rooms { .. }
+        | Q::Courses { .. }
+        | Q::AttendanceStreams { .. }
+        | Q::AttendanceRecords { .. }
+        | Q::LeaveWindow
+        | Q::LeaveFlowPreview { .. }
+        | Q::Leaves { .. } => S::Main,
+        Q::Calendar
+        | Q::NoticeChannels
+        | Q::Notices { .. }
+        | Q::LibraryFloors
+        | Q::Faculty { .. }
+        | Q::YellowPage
+        | Q::Bus { .. } => return None,
+    })
+}
+
 /// Shared by the school_query command and the Agent's campus tools.
 pub(crate) async fn run_school_query(
     app: &tauri::AppHandle,
@@ -268,26 +312,6 @@ pub(crate) async fn run_school_query(
     let account_id = account.id.clone();
     let attendance = matches!(query, school::Query::AttendanceRecords { .. });
     let grades = matches!(query, school::Query::Grades { .. });
-    let fitness = matches!(
-        query,
-        school::Query::Fitness
-            | school::Query::FitnessScore { .. }
-            | school::Query::FitnessItem { .. }
-            | school::Query::FitnessPlan
-            | school::Query::FitnessSlots { .. }
-            | school::Query::FitnessTips { .. }
-            | school::Query::RunRules
-            | school::Query::RunTerms
-            | school::Query::RunTerm { .. }
-            | school::Query::RunRecent
-            | school::Query::RunDetail { .. }
-            | school::Query::SportsCourse
-            | school::Query::SportsCourseHomework { .. }
-    );
-    let venue = matches!(
-        query,
-        school::Query::VenueList | school::Query::VenueSlots { .. } | school::Query::VenueOrders
-    );
     if !force {
         if let (Some(key), Some(ttl)) = (cache_key, query.cache_ttl()) {
             if let Some(data) =
@@ -301,56 +325,27 @@ pub(crate) async fn run_school_query(
             }
         }
     }
+    let service = service_for_query(&query);
+    // Capture the revision before the request: if another page refreshes the
+    // same service while this request waits, renew() can skip a second login.
+    let seen = service.map(|service| state.login().revision(service.key()));
     let mut outcome = school::query(Some(account.clone()), query.clone()).await;
-    if outcome
-        .as_ref()
-        .err()
-        .is_some_and(|error| is_lms_login_error(error))
-    {
-        // The LMS session can expire independently of the timetable session,
-        // so renew it here instead of failing with a misleading parse error.
-        renew_lms_session(app, &state).await?;
-        let (next, next_generation) = school_account(app, &state).await?;
-        if next.id != account_id {
-            return Err("校园账号已切换，请重新查询".into());
-        }
-        account = next;
-        generation = next_generation;
-        outcome = school::query(Some(account.clone()), query.clone()).await;
-    }
-    if fitness
-        && outcome
+    if let Some(service) = service {
+        if outcome
             .as_ref()
             .err()
-            .is_some_and(|error| error == school::sports::IDLE)
-    {
-        // The fitness platform's H5 session is separate from the direct CAS
-        // jar. Rebuild it from the launch tokens and retry this read once.
-        renew_fitness_session(app, &state).await?;
-        let (next, next_generation) = school_account(app, &state).await?;
-        if next.id != account_id {
-            return Err("校园账号已切换，请重新查询".into());
+            .is_some_and(|error| session::is_login_error(service, error))
+        {
+            // Reads may renew once. Write paths never call this code.
+            session::renew(app, &state, service, seen).await?;
+            let next = state.login().snapshot().await?;
+            if next.account.id != account_id {
+                return Err("校园账号已切换，请重新查询".into());
+            }
+            account = next.account;
+            generation = next.generation;
+            outcome = school::query(Some(account.clone()), query.clone()).await;
         }
-        account = next;
-        generation = next_generation;
-        outcome = school::query(Some(account.clone()), query.clone()).await;
-    }
-    if venue
-        && outcome.as_ref().err().is_some_and(|error| {
-            error.contains("场馆登录已失效") || error.contains("请先完成场馆系统登录")
-        })
-    {
-        // The venue OAuth session is short lived and is not part of the main
-        // CAS jar. Rebuild it once here so reopening the app or asking from the
-        // Agent does not depend on the user visiting the page first.
-        renew_venue_session(app, &state).await?;
-        let (next, next_generation) = school_account(app, &state).await?;
-        if next.id != account_id {
-            return Err("校园账号已切换，请重新查询".into());
-        }
-        account = next;
-        generation = next_generation;
-        outcome = school::query(Some(account.clone()), query).await;
     }
     let (data, cookies) = outcome?;
     let mut data = if attendance {
@@ -420,7 +415,7 @@ pub(crate) async fn run_lms_homework_checked(
     let client = match school::lms::Client::connect(&account) {
         Ok(client) => client,
         Err(error) if is_lms_login_error(&error) => {
-            renew_lms_session(app, &state).await?;
+            session::renew_lms_session(app, &state, None).await?;
             let (next, _) = school_account(app, &state).await?;
             if expected_account.is_some_and(|expected| next.id != expected) {
                 return Err("校园账号已切换，请重新选择文件".into());
@@ -434,7 +429,7 @@ pub(crate) async fn run_lms_homework_checked(
         Err(error) if is_lms_login_error(&error) => {
             // Expiry is detected before any file is uploaded, so renewing and
             // running the preview/submit again cannot duplicate a submission.
-            renew_lms_session(app, &state).await?;
+            session::renew_lms_session(app, &state, None).await?;
             let (next, _) = school_account(app, &state).await?;
             if expected_account.is_some_and(|expected| next.id != expected) {
                 return Err("校园账号已切换，请重新选择文件".into());
@@ -474,32 +469,26 @@ pub(crate) async fn venue_captcha(
 }
 
 async fn save_gste_session(
-    app: &tauri::AppHandle,
+    _app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
     account_id: &str,
     generation: u64,
     cookies: String,
 ) -> Result<(), String> {
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新查询".into());
-    }
-    let path = accounts_path(app)?;
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|account| account.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.sites.insert(
-        "gste".into(),
-        accounts::SiteSession {
-            cookies: Some(cookies),
-            token: None,
-            system_type: None,
-        },
-    );
-    accounts::save(&path, &book)
+    state
+        .login()
+        .set_site(
+            account_id,
+            generation,
+            "gste",
+            accounts::SiteSession {
+                cookies: Some(cookies),
+                token: None,
+                system_type: None,
+            },
+            None,
+        )
+        .await
 }
 
 #[tauri::command]
@@ -545,7 +534,10 @@ pub(crate) async fn school_gste_submit(
     let _service = state.school_lock.lock().await;
     let (account, generation) = school_account(&app, &state).await?;
     let account_id = account.id.clone();
-    let (outcome, cookies) = state.gste.submit(account, generation, preview, confirm).await?;
+    let (outcome, cookies) = state
+        .gste
+        .submit(account, generation, preview, confirm)
+        .await?;
     if let Some(cookies) = cookies {
         save_gste_session(&app, &state, &account_id, generation, cookies).await?;
     }
@@ -602,7 +594,7 @@ pub(crate) async fn venue_cancel_inner(
     let result = school::venue::Client::connect(&account)?
         .cancel(&order_id)
         .await?;
-    if generation != state.generation.load(Ordering::SeqCst) {
+    if generation != state.login().generation() {
         return Err("账号已切换，请重新查询".into());
     }
     Ok(result)
@@ -635,9 +627,7 @@ pub(crate) async fn library_write(
     match kind {
         "book" => school::library_booking::book(&account, &seat, &area, confirm).await,
         "change" => school::library_booking::change(&account, &seat, &area, confirm).await,
-        "action" => {
-            school::library_booking::action(&account, &seat, &reserve_id, confirm).await
-        }
+        "action" => school::library_booking::action(&account, &seat, &reserve_id, confirm).await,
         _ => Err("图书馆操作类型无效".into()),
     }
 }
@@ -688,7 +678,9 @@ pub(crate) async fn leave_apply_inner(
     let state = app.state::<AppState>();
     let _guard = state.school_lock.lock().await;
     let (account, _) = school_account(app, &state).await?;
-    school::leave::Client::connect(&account)?.apply(&request, confirm).await
+    school::leave::Client::connect(&account)?
+        .apply(&request, confirm)
+        .await
 }
 
 #[tauri::command]
@@ -711,7 +703,9 @@ pub(crate) async fn leave_withdraw_inner(
     let state = app.state::<AppState>();
     let _guard = state.school_lock.lock().await;
     let (account, _) = school_account(app, &state).await?;
-    school::leave::Client::connect(&account)?.withdraw(&id, confirm).await
+    school::leave::Client::connect(&account)?
+        .withdraw(&id, confirm)
+        .await
 }
 
 #[tauri::command]
@@ -734,7 +728,9 @@ pub(crate) async fn leave_cancel_inner(
     let state = app.state::<AppState>();
     let _guard = state.school_lock.lock().await;
     let (account, _) = school_account(app, &state).await?;
-    school::leave::Client::connect(&account)?.cancel(&id, confirm).await
+    school::leave::Client::connect(&account)?
+        .cancel(&id, confirm)
+        .await
 }
 
 #[tauri::command]
@@ -1151,22 +1147,21 @@ pub(crate) async fn submit_evaluations(
     require_school_feature(app, "evaluations")?;
     let state = app.state::<AppState>();
     let _service_guard = state.school_lock.lock().await;
-    let _account_guard = state.auth_lock.lock().await;
-    let path = accounts_path(app)?;
-    let mut book = accounts::load(&path)?;
-    let account = book.active().ok_or("请先登录校园账号")?.clone();
+    let (account, generation) = school_account(app, &state).await?;
     let account_id = account.id.clone();
-    let generation = state.generation.load(Ordering::SeqCst);
     let (outcomes, cookies) = state
         .evaluations
         .submit(&preview_id, account, generation, |_| {})
         .await?;
     // A local save failure must not turn an accepted submission into a retry.
     if let Some(cookies) = cookies {
-        if let Some(account) = book.accounts.iter_mut().find(|a| a.id == account_id) {
-            account.cookies = cookies;
-        }
-        let _ = accounts::save(&path, &book);
+        let _ = state
+            .login()
+            .patch_account(&account_id, Some(generation), |account| {
+                account.cookies = cookies;
+                Ok(())
+            })
+            .await;
     }
     serde_json::to_value(serde_json::json!({"outcomes": outcomes}))
         .map_err(|_| "无法序列化评教结果".into())
@@ -1214,13 +1209,8 @@ pub(crate) async fn school_submit_evaluations(
     main_only(&window)?;
     require_school_feature(&app, "evaluations")?;
     let _service_guard = state.school_lock.lock().await;
-    // Serialize account changes with writes to the school. Cancellation remains independent.
-    let _account_guard = state.auth_lock.lock().await;
-    let path = accounts_path(&app)?;
-    let mut book = accounts::load(&path)?;
-    let account = book.active().ok_or("请先登录校园账号")?.clone();
+    let (account, generation) = school_account(&app, &state).await?;
     let account_id = account.id.clone();
-    let generation = state.generation.load(Ordering::SeqCst);
     let (results, cookies) = state
         .evaluations
         .submit(&preview_id, account, generation, |progress| {
@@ -1229,10 +1219,14 @@ pub(crate) async fn school_submit_evaluations(
         .await?;
     // A local save failure must not turn already accepted submissions into retryable failures.
     let saved = if let Some(cookies) = cookies {
-        if let Some(account) = book.accounts.iter_mut().find(|a| a.id == account_id) {
-            account.cookies = cookies;
-        }
-        accounts::save(&path, &book).is_ok()
+        state
+            .login()
+            .patch_account(&account_id, Some(generation), |account| {
+                account.cookies = cookies;
+                Ok(())
+            })
+            .await
+            .is_ok()
     } else {
         false
     };
@@ -1253,4 +1247,39 @@ pub(crate) fn school_cancel_evaluations(
 ) -> Result<(), String> {
     main_only(&window)?;
     state.evaluations.cancel(&preview_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_map_to_their_own_service() {
+        assert!(matches!(
+            service_for_query(&school::Query::Card),
+            Some(session::Service::Direct)
+        ));
+        assert!(matches!(
+            service_for_query(&school::Query::LmsTodos),
+            Some(session::Service::Lms)
+        ));
+        assert!(matches!(
+            service_for_query(&school::Query::VenueList),
+            Some(session::Service::Venue)
+        ));
+        assert!(matches!(
+            service_for_query(&school::Query::Coupons),
+            Some(session::Service::Coupon)
+        ));
+        assert!(matches!(
+            service_for_query(&school::Query::Grades { term: None }),
+            Some(session::Service::Main)
+        ));
+        assert!(service_for_query(&school::Query::Calendar).is_none());
+        assert!(service_for_query(&school::Query::Notices {
+            channel: "jw".into(),
+            limit: 1
+        })
+        .is_none());
+    }
 }

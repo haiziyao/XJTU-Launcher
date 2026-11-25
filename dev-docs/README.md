@@ -39,6 +39,7 @@
 | -------------------------------------------- | ---------------------------------------- |
 | [开发指南](DEVELOPMENT.md)                   | 环境、启动、验证、当前可用与未完成项     |
 | [代码结构](architecture/CODE_STRUCTURE.md)   | Rust 命令层、领域模块与 Vue 功能目录     |
+| [校园登录运行时](architecture/AUTH.md)        | LoginContext、单飞续登、账号代次与写操作边界 |
 | [按钮与通用控件](reference/UI_COMPONENTS.md) | `UiButton` / `UiIconButton` 的变体与用法 |
 | [自定义入口图标](reference/ICONS.md)         | 用户自备图标目录、`icons.json` 映射规则  |
 | [校园数据接口储备](reference/CAMPUS_DATA_SOURCES.md) | 体育平台、移动交通大学的接口、字段与 Rust 实现位置 |

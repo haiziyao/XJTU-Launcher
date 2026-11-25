@@ -2,7 +2,6 @@
 
 use super::session::{refresh_saved_session, renew_direct_session, NetworkCheck, SessionRefresh};
 use crate::*;
-use std::sync::atomic::Ordering;
 use tauri::WebviewWindow;
 
 #[tauri::command]
@@ -12,12 +11,11 @@ pub(crate) async fn check_network(
     state: tauri::State<'_, AppState>,
 ) -> Result<NetworkCheck, String> {
     main_only(&window)?;
-    let generation = state.generation.load(Ordering::SeqCst);
-    let (session, account) = {
-        let _guard = state.auth_lock.lock().await;
-        let path = accounts_path(&app)?;
-        let book = accounts::load(&path)?;
-        if let Some(account) = book.active() {
+    let generation = state.login().generation();
+    let path = accounts_path(&app)?;
+    let (session, account) = match state.login().snapshot().await {
+        Ok(snapshot) => {
+            let account = snapshot.account;
             (
                 Some(vault::Session {
                     degree: account.degree.clone(),
@@ -25,13 +23,13 @@ pub(crate) async fn check_network(
                     mode: account.mode,
                     cookies: Some(account.cookies.clone()),
                 }),
-                Some(account.clone()),
+                Some(account),
             )
-        } else if !path.exists() {
-            (vault::session()?, None)
-        } else {
-            (None, None)
         }
+        // A machine that never bound an account can still use the legacy
+        // device session saved in the vault.
+        Err(_) if !path.exists() => (vault::session()?, None),
+        Err(_) => (None, None),
     };
     let Some(session) = session else {
         return Ok(NetworkCheck {
@@ -45,7 +43,7 @@ pub(crate) async fn check_network(
         .is_some_and(|account| account.direct_cookies.is_some());
     let direct = campus::reachable(&session, network::AccessMode::Direct).await;
     let vpn = !direct && campus::reachable(&session, network::AccessMode::Webvpn).await;
-    if generation != state.generation.load(Ordering::SeqCst) {
+    if generation != state.login().generation() {
         return Err("账户状态已变化，请重新检查".into());
     }
     let (tone, mut message) = if direct {
@@ -92,7 +90,9 @@ pub(crate) async fn check_network(
         if account.mode == network::AccessMode::Webvpn
             && account.direct_cookies.is_none()
             && account.password.is_some()
-            && renew_direct_session(&app, &state, false).await.is_ok()
+            && renew_direct_session(&app, &state, None, false)
+                .await
+                .is_ok()
         {
             direct_session = true;
         }
@@ -140,13 +140,15 @@ pub(crate) async fn open_campus_url(
     state: &tauri::State<'_, AppState>,
     url: url::Url,
 ) -> Result<(), String> {
-    // Keep account changes serialized with native cookie import and window creation.
-    let _guard = state.auth_lock.lock().await;
-    let book = accounts::load(&accounts_path(app)?)?;
-    let account = book.active().ok_or("请先添加并登录校园账号")?;
+    let snapshot = state
+        .login()
+        .snapshot()
+        .await
+        .map_err(|_| "请先添加并登录校园账号".to_string())?;
+    let account = snapshot.account;
     let session = campus_browser::Session {
         account_id: account.id.clone(),
-        generation: state.generation.load(Ordering::SeqCst),
+        generation: snapshot.generation,
         display_name: account
             .name
             .clone()

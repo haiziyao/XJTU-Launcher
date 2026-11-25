@@ -204,8 +204,8 @@ pub async fn install_app_update(
             .try_lock()
             .map_err(|_| "校园任务正在执行，请稍后重试更新")?;
         let _auth = app_state
-            .auth_lock
-            .try_lock()
+            .login()
+            .try_write()
             .map_err(|_| "账号操作正在执行，请稍后重试更新")?;
         publish(&window, &state, |s| s.phase = "installing");
         crate::campus_browser::close_all(&app)?;
@@ -245,8 +245,8 @@ pub fn restart_after_update(
         .try_lock()
         .map_err(|_| "校园任务正在执行，请稍后重启")?;
     let _auth = app_state
-        .auth_lock
-        .try_lock()
+        .login()
+        .try_write()
         .map_err(|_| "账号操作正在执行，请稍后重启")?;
     crate::campus_browser::close_all(&app)?;
     app.restart()

@@ -7,7 +7,7 @@
 //! `accessToken` 不落盘、不进日志；返回给页面的响应体与响应头都会把完整
 //! token 替换成 `****abcd`。关闭面板时页面调用 `http_panel_clear` 清空。
 
-use crate::{accounts, accounts_path, identity::auth};
+use crate::{accounts, context::LoginContext, identity::auth};
 use reqwest::{header::HeaderMap, Client, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -90,11 +90,15 @@ fn last4(token: &str) -> String {
     format!("****{}", &trimmed[start..])
 }
 
-fn profile_token(app: &AppHandle) -> Result<String, String> {
-    let path = accounts_path(app)?;
-    let book = accounts::load(&path)?;
-    book.active()
-        .and_then(|account| account.sites.get("profile"))
+async fn profile_token(ctx: &LoginContext) -> Result<String, String> {
+    let account = ctx
+        .snapshot()
+        .await
+        .map_err(|_| "当前校园账号没有学籍 token，请先登录校园账号".to_string())?
+        .account;
+    account
+        .sites
+        .get("profile")
         .and_then(|site| site.token.as_deref())
         .map(str::trim)
         .filter(|token| !token.is_empty())
@@ -107,7 +111,8 @@ fn json_object(body: Option<&str>) -> Result<serde_json::Map<String, Value>, Str
     if raw.is_empty() {
         return Ok(serde_json::Map::new());
     }
-    let value: Value = serde_json::from_str(raw).map_err(|_| "请求体不是有效的 JSON".to_string())?;
+    let value: Value =
+        serde_json::from_str(raw).map_err(|_| "请求体不是有效的 JSON".to_string())?;
     value
         .as_object()
         .cloned()
@@ -192,7 +197,7 @@ fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
 /// When a Bearer request needs one, log in once with the account's profile
 /// token (the same `campusCredential` the login preset uses) and keep the
 /// result in memory.
-async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, String> {
+async fn auto_login(ctx: &LoginContext, url: &reqwest::Url) -> Result<String, String> {
     let test = url.path().starts_with("/api-test/");
     let login_path = if test {
         "/api-test/auth/login"
@@ -207,10 +212,19 @@ async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, Strin
     let mut base = url.clone();
     base.set_query(None);
     base.set_fragment(None);
-    let token = profile_token(app)?;
-    let path = accounts_path(app)?;
-    let book = accounts::load(&path)?;
-    let account = book.active().ok_or("请先登录校园账号")?;
+    let account = ctx
+        .snapshot()
+        .await
+        .map_err(|_| "当前校园账号没有学籍 token，请先登录校园账号".to_string())?
+        .account;
+    let token = account
+        .sites
+        .get("profile")
+        .and_then(|site| site.token.as_deref())
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "当前校园账号没有学籍 token，请先登录校园账号".to_string())?;
     let student_no = account
         .student_id
         .as_deref()
@@ -291,24 +305,16 @@ async fn auto_login(app: &AppHandle, url: &reqwest::Url) -> Result<String, Strin
     capture_access_token(&text).ok_or_else(|| "自动登录没有返回 accessToken".to_string())
 }
 
-fn active_account(app: &AppHandle) -> Result<crate::accounts::Account, String> {
-    let path = accounts_path(app)?;
-    let book = accounts::load(&path)?;
-    book.active().cloned().ok_or_else(|| "请先登录校园账号".to_string())
-}
-
-fn token_infos(app: &AppHandle, state: &tauri::State<'_, State>) -> Vec<TokenInfo> {
-    let account = active_account(app).ok();
+async fn token_infos(ctx: &LoginContext, state: &tauri::State<'_, State>) -> Vec<TokenInfo> {
+    let account = ctx.snapshot().await.ok().map(|snapshot| snapshot.account);
     let mut infos = Vec::new();
     for (id, label, value) in [
         (
             "profileToken",
             "学籍 token",
-            account.as_ref().and_then(|a| {
-                a.sites
-                    .get("profile")
-                    .and_then(|site| site.token.clone())
-            }),
+            account
+                .as_ref()
+                .and_then(|a| a.sites.get("profile").and_then(|site| site.token.clone())),
         ),
         (
             "campusToken",
@@ -318,20 +324,16 @@ fn token_infos(app: &AppHandle, state: &tauri::State<'_, State>) -> Vec<TokenInf
         (
             "portalToken",
             "一网通办 token",
-            account.as_ref().and_then(|a| {
-                a.sites
-                    .get("portal")
-                    .and_then(|site| site.token.clone())
-            }),
+            account
+                .as_ref()
+                .and_then(|a| a.sites.get("portal").and_then(|site| site.token.clone())),
         ),
         (
             "couponToken",
             "加餐券 token",
-            account.as_ref().and_then(|a| {
-                a.sites
-                    .get("coupon")
-                    .and_then(|site| site.token.clone())
-            }),
+            account
+                .as_ref()
+                .and_then(|a| a.sites.get("coupon").and_then(|site| site.token.clone())),
         ),
     ] {
         let value = value
@@ -376,25 +378,15 @@ pub(crate) async fn http_panel_refresh_profile(
     app_state: tauri::State<'_, crate::AppState>,
 ) -> Result<RefreshedProfile, String> {
     crate::main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, username, password) = {
-        let _guard = app_state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-        )
-    };
-    let generation = app_state.generation.load(std::sync::atomic::Ordering::SeqCst);
+    let ctx = app_state.login();
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
     let visitor = crate::device_visitor(&app)?;
     let (cookies, token, system_type) =
-        auth::hello_login(&username, &password, &visitor).await?;
+        auth::hello_login(&creds.username, password.as_str(), &visitor).await?;
     let expires_at = jwt_exp(&token).ok_or("学籍登录没有返回可用的 JWT")?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -403,27 +395,18 @@ pub(crate) async fn http_panel_refresh_profile(
     if expires_at <= now {
         return Err("学籍登录返回的 token 已过期，请稍后重试".into());
     }
-    {
-        let _guard = app_state.auth_lock.lock().await;
-        if generation != app_state.generation.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err("账号已切换，请重新打开".into());
-        }
-        let mut book = accounts::load(&path)?;
-        let account = book
-            .accounts
-            .iter_mut()
-            .find(|account| account.id == account_id)
-            .ok_or("校园账号不存在")?;
-        account.sites.insert(
-            "profile".into(),
-            accounts::SiteSession {
-                cookies: Some(cookies),
-                token: Some(token.clone()),
-                system_type: Some(system_type),
-            },
-        );
-        accounts::save(&path, &book)?;
-    }
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "profile",
+        accounts::SiteSession {
+            cookies: Some(cookies),
+            token: Some(token.clone()),
+            system_type: Some(system_type),
+        },
+        None,
+    )
+    .await?;
     Ok(RefreshedProfile {
         masked: last4(&token),
         expires_at,
@@ -455,13 +438,14 @@ pub(crate) fn http_panel_read_doc(window: WebviewWindow, path: String) -> Result
 }
 
 #[tauri::command]
-pub(crate) fn http_panel_status(
+pub(crate) async fn http_panel_status(
     window: WebviewWindow,
-    app: AppHandle,
     state: tauri::State<'_, State>,
+    app_state: tauri::State<'_, crate::AppState>,
 ) -> Result<PanelStatus, String> {
     crate::main_only(&window)?;
-    let credential = profile_token(&app).ok().map(|token| last4(&token));
+    let ctx = app_state.login();
+    let credential = profile_token(ctx).await.ok().map(|token| last4(&token));
     let access = state
         .access_token
         .lock()
@@ -471,7 +455,7 @@ pub(crate) fn http_panel_status(
     Ok(PanelStatus {
         credential,
         access_token: access,
-        tokens: token_infos(&app, &state),
+        tokens: token_infos(ctx, &state).await,
     })
 }
 
@@ -490,11 +474,12 @@ pub(crate) fn http_panel_clear(
 #[tauri::command]
 pub(crate) async fn http_panel_request(
     window: WebviewWindow,
-    app: AppHandle,
     state: tauri::State<'_, State>,
+    app_state: tauri::State<'_, crate::AppState>,
     input: RequestInput,
 ) -> Result<PanelResponse, String> {
     crate::main_only(&window)?;
+    let ctx = app_state.login();
     let method = Method::from_bytes(input.method.trim().to_uppercase().as_bytes())
         .map_err(|_| "不支持的 HTTP 方法".to_string())?;
     let url = reqwest::Url::parse(input.url.trim()).map_err(|_| "请求地址无效".to_string())?;
@@ -515,7 +500,7 @@ pub(crate) async fn http_panel_request(
     let mut headers = input.headers;
 
     // Resolve system markers only when the request actually uses them.
-    let account = active_account(&app).ok();
+    let account = ctx.snapshot().await.ok().map(|snapshot| snapshot.account);
     let marker_tokens: Vec<(&str, &str, Option<String>)> = vec![
         (
             "{{campusCredential}}",
@@ -584,7 +569,9 @@ pub(crate) async fn http_panel_request(
         secrets.push(token);
     }
     let uses_access = body_text.contains("{{accessToken}}")
-        || headers.iter().any(|(_, value)| value.contains("{{accessToken}}"));
+        || headers
+            .iter()
+            .any(|(_, value)| value.contains("{{accessToken}}"));
     let mut auto_login_used = false;
     let access = if uses_access {
         let existing = state
@@ -595,7 +582,7 @@ pub(crate) async fn http_panel_request(
         let token = match existing {
             Some(token) => token,
             None => {
-                let token = auto_login(&app, &url).await?;
+                let token = auto_login(ctx, &url).await?;
                 if let Ok(mut stored) = state.access_token.lock() {
                     *stored = Some(token.clone());
                 }
@@ -618,7 +605,7 @@ pub(crate) async fn http_panel_request(
     let mut bearer = None;
     match inject {
         "campus" => {
-            let token = profile_token(&app)?;
+            let token = profile_token(ctx).await?;
             if body_text.len() > MAX_BODY {
                 return Err("请求体过大".into());
             }
@@ -636,7 +623,7 @@ pub(crate) async fn http_panel_request(
             let token = match existing {
                 Some(token) => token,
                 None => {
-                    let token = auto_login(&app, &url).await?;
+                    let token = auto_login(ctx, &url).await?;
                     if let Ok(mut stored) = state.access_token.lock() {
                         *stored = Some(token.clone());
                     }
@@ -673,8 +660,8 @@ pub(crate) async fn http_panel_request(
         }
         let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| format!("请求头名称无效：{name}"))?;
-        let header_value =
-            reqwest::header::HeaderValue::from_str(value).map_err(|_| "请求头内容无效".to_string())?;
+        let header_value = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| "请求头内容无效".to_string())?;
         request = request.header(header_name, header_value);
     }
     if !body_text.trim().is_empty() && !has_content_type {
@@ -740,7 +727,7 @@ pub(crate) async fn http_panel_request(
         body,
         content_type,
         duration_ms,
-        credential: profile_token(&app).ok().map(|token| last4(&token)),
+        credential: profile_token(ctx).await.ok().map(|token| last4(&token)),
         access_token: access,
         auto_login: auto_login_used,
     })
@@ -795,7 +782,9 @@ mod tests {
         headers.insert("authorization", "Bearer abc".parse().unwrap());
         headers.insert("content-type", "application/json".parse().unwrap());
         let pairs = header_pairs(&headers);
-        assert!(pairs.iter().any(|(name, value)| name == "set-cookie" && value == "****"));
+        assert!(pairs
+            .iter()
+            .any(|(name, value)| name == "set-cookie" && value == "****"));
         assert!(pairs
             .iter()
             .any(|(name, value)| name == "authorization" && value == "****"));

@@ -27,11 +27,11 @@ pub(crate) use commands::expose::remember_expose_port;
 pub(crate) use commands::mcp::mcp_path;
 pub(crate) use commands::workbench::{WorkbenchEdit, WorkbenchRead};
 pub(crate) use commands::{
-    apply_timetable_edit, download_lms_file, merge_cached_timetable, prepare_evaluations,
-    fitness_appoint_inner, fitness_cancel_inner, leave_apply_inner, leave_cancel_inner,
-    leave_withdraw_inner, library_write, providers_path, run_lms_homework,
-    run_school_query, run_timetable, run_workbench_edit, venue_book_inner,
-    run_workbench_read, submit_evaluations, timetable_customizations,
+    apply_timetable_edit, download_lms_file, fitness_appoint_inner, fitness_cancel_inner,
+    leave_apply_inner, leave_cancel_inner, leave_withdraw_inner, library_write,
+    merge_cached_timetable, prepare_evaluations, providers_path, run_lms_homework,
+    run_school_query, run_timetable, run_workbench_edit, run_workbench_read, submit_evaluations,
+    timetable_customizations, venue_book_inner,
 };
 pub(crate) use state::{accounts_path, config_path, device_visitor, main_only, AppState};
 
@@ -44,16 +44,25 @@ pub fn run() {
         .manage(features::http_panel::State::default())
         .setup(|app| {
             vault::initialize(storage::home(app.handle())?)?;
-            // One login runtime for every page. Loading here means the first
-            // query does not have to read and decrypt auth.json again.
-            let login = std::sync::Arc::new(context::LoginContext::bootstrap(accounts_path(app.handle())?));
-            if app.state::<AppState>().auth_context.set(login).is_err() {
-                return Err("登录上下文重复初始化".into());
-            }
             // Moves the agent data and MCP config older builds wrote to
             // ~/.xjtu-launcher into the single data folder; the credentials
             // file next to them stays where the convention says it lives.
             let _ = storage::adopt_legacy(app.handle());
+            // One login runtime for every page. Loading here means the first
+            // query does not have to read and decrypt auth.json again. A broken
+            // data path disables auth instead of blocking app startup.
+            let login = match accounts_path(app.handle()) {
+                Ok(path) => context::LoginContext::bootstrap(path),
+                Err(error) => context::LoginContext::unavailable(error),
+            };
+            if app
+                .state::<AppState>()
+                .auth_context
+                .set(std::sync::Arc::new(login))
+                .is_err()
+            {
+                return Err("登录上下文重复初始化".into());
+            }
             // The plugin resource folder is part of the visible file area, so
             // it exists even before a plugin asks for a file.
             if let Ok(dir) = storage::file_path(app.handle(), "plugin") {

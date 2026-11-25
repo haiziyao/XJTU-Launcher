@@ -1,7 +1,7 @@
 //! Shared application state and helpers used by every Tauri command module.
 
 use std::path::PathBuf;
-use std::sync::{atomic::AtomicU64, Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::WebviewWindow;
 
 #[derive(Default)]
@@ -9,11 +9,6 @@ pub(crate) struct AppState {
     pub(crate) config_lock: Mutex<()>,
     pub(crate) providers_lock: Mutex<()>,
     pub(crate) mcp_lock: Mutex<()>,
-    pub(crate) auth_lock: tokio::sync::Mutex<()>,
-    /// Serializes direct-session logins so the startup warm-up and the first
-    /// direct-only tool cannot sign in twice at the same time.
-    pub(crate) direct_lock: tokio::sync::Mutex<()>,
-    pub(crate) generation: AtomicU64,
     /// Loaded once in `setup`; every campus read goes through it.
     pub(crate) auth_context: OnceLock<Arc<crate::context::LoginContext>>,
     pub(crate) auth: crate::auth::Manager,

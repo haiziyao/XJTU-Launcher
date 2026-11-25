@@ -63,6 +63,8 @@ open "src-tauri/target/release/bundle/macos/XJTU Launcher.app"
 
 `~/.xjtu-launcher/auth.json` 保存校园账号、可选密码、会话与模型 API Key。按用户要求直接保存为本地 JSON，平时不用系统钥匙串。旧加密文件仅用于首次迁移；原文件与迁移失败的数据保留。不要把 auth.json 的真实内容放入调试输出。
 
+2026-11-25 起，账号会话在进程内由 `LoginContext` 统一持有：启动加载一次，查询取快照，刷新函数经 `set_site`/`patch_account` 写回并校验账号代次；读查询会话失效时自动续登并重试一次，写操作不自动重试。实现与边界见 [校园登录运行时](architecture/AUTH.md)。
+
 应用数据分两处，布局照 Codex 的 `~/.codex`：
 
 - `~/.xjtu-launcher`（隐藏，位置固定）：`config.json`、`auth.json`、`storage.json` 三个文件直接放在顶层；`cache/`、`plugins/`、`agent/` 与放零散小文件的 `state/`（`campus-accounts.enc`、`model-profiles.enc`、`device-id`、`pet-seen.json`、`timetable-custom.json`、`mcp.json`）在子文件夹。这一处不迁移。

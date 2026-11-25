@@ -17,10 +17,10 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
 };
-use tokio::sync::{OwnedMutexGuard, RwLock, RwLockReadGuard};
+use tokio::sync::{OwnedMutexGuard, RwLock, RwLockWriteGuard};
 use zeroize::Zeroizing;
 
 /// A stable copy of the active account plus the generation it belongs to.
@@ -40,7 +40,6 @@ pub(crate) struct Credentials {
     pub(crate) mode: AccessMode,
     pub(crate) cookies: String,
     pub(crate) direct_cookies: Option<String>,
-    pub(crate) sites: HashMap<String, SiteSession>,
 }
 
 /// The single campus-login runtime.
@@ -81,16 +80,45 @@ impl LoginContext {
 
     /// Synchronous active-account id for cache paths that cannot await.
     pub(crate) fn active_id(&self) -> Option<String> {
-        self.active_id
-            .read()
-            .ok()
-            .and_then(|id| id.clone())
+        self.active_id.read().ok().and_then(|id| id.clone())
     }
 
     fn sync_active_id(&self, book: &Book) {
         if let Ok(mut id) = self.active_id.write() {
             *id = book.active_id.clone();
         }
+    }
+
+    /// Starts without a usable store (for example the data folder could not be
+    /// resolved). Reads report the stored error and writes refuse to run, so a
+    /// broken path never overwrites auth.json.
+    pub(crate) fn unavailable(error: String) -> Self {
+        Self {
+            path: PathBuf::new(),
+            book: RwLock::new(Book::default()),
+            active_id: std::sync::RwLock::new(None),
+            load_error: Mutex::new(Some(error)),
+            generation: AtomicU64::new(0),
+            revisions: Mutex::new(HashMap::new()),
+            flights: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn ensure_available(&self) -> Result<(), String> {
+        if self.path.as_os_str().is_empty() {
+            return Err(self
+                .load_error()
+                .unwrap_or_else(|| "本地凭据存储不可用".into()));
+        }
+        Ok(())
+    }
+
+    /// Tries to fence account operations without waiting; the updater uses it
+    /// so installing cannot race a login or account switch.
+    pub(crate) fn try_write(&self) -> Result<RwLockWriteGuard<'_, Book>, String> {
+        self.book
+            .try_write()
+            .map_err(|_| "账号操作正在执行".to_string())
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -103,6 +131,12 @@ impl LoginContext {
             .ok()
             .and_then(|map| map.get(service).copied())
             .unwrap_or(0)
+    }
+
+    /// Marks a service session as refreshed. Auto-renewal callers use this
+    /// through `LoginContext::revision` to skip duplicate logins.
+    pub(crate) fn note_refresh(&self, service: &str) {
+        self.bump_revision(service);
     }
 
     fn bump_revision(&self, service: &str) {
@@ -119,12 +153,6 @@ impl LoginContext {
 
     fn load_error(&self) -> Option<String> {
         self.load_error.lock().ok().and_then(|error| error.clone())
-    }
-
-    /// A short-lived read guard for callers that must keep the active account
-    /// stable across a write request without holding the write lock.
-    pub(crate) async fn read(&self) -> RwLockReadGuard<'_, Book> {
-        self.book.read().await
     }
 
     pub(crate) async fn snapshot(&self) -> Result<Snapshot, String> {
@@ -169,7 +197,6 @@ impl LoginContext {
             mode: account.mode,
             cookies: account.cookies,
             direct_cookies: account.direct_cookies,
-            sites: account.sites,
         })
     }
 
@@ -179,6 +206,7 @@ impl LoginContext {
     where
         F: FnOnce(&mut Book) -> Result<T, String>,
     {
+        self.ensure_available()?;
         let mut guard = self.book.write().await;
         let mut next = (*guard).clone();
         let value = f(&mut next)?;
@@ -198,6 +226,7 @@ impl LoginContext {
     where
         F: FnOnce(&mut Account) -> Result<T, String>,
     {
+        self.ensure_available()?;
         let mut guard = self.book.write().await;
         if expected_generation.is_some_and(|generation| generation != self.generation()) {
             return Err("账号已切换，请重新打开".into());
@@ -255,12 +284,12 @@ impl LoginContext {
     /// Returns whether the removed account was the active one.
     pub(crate) async fn remove(&self, account_id: &str) -> Result<bool, String> {
         let was_active = self
-            .read()
-            .await
-            .active_id
-            .as_deref()
-            .is_some_and(|id| id == account_id);
-        self.mutate_book(|book| book.remove(account_id)).await?;
+            .mutate_book(|book| {
+                let was_active = book.active_id.as_deref().is_some_and(|id| id == account_id);
+                book.remove(account_id)?;
+                Ok(was_active)
+            })
+            .await?;
         if was_active {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
@@ -298,6 +327,3 @@ impl LoginContext {
         lock.lock_owned().await
     }
 }
-
-pub(crate) type Shared = Arc<LoginContext>;
-pub(crate) type Cell = OnceLock<Shared>;

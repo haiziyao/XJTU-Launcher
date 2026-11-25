@@ -1,9 +1,15 @@
 //! Tauri commands for the session domain.
+//!
+//! Every renewal funnels through the shared [`LoginContext`](crate::context).
+//! Credentials are read from the in-memory book, network logins run outside the
+//! context write lock, and the refreshed session is written back through
+//! `set_site`/`patch_account` with the generation captured before the login.
+//! Read paths that discover an expired service session call [`renew`], which
+//! holds a per-service flight so concurrent retries only log in once.
 
 use super::accounts::account_changed;
 use crate::*;
 use serde::Serialize;
-use std::sync::atomic::Ordering;
 use tauri::WebviewWindow;
 
 #[derive(Clone, Serialize)]
@@ -21,30 +27,153 @@ pub(crate) enum SessionRefresh {
     NeedsManual,
 }
 
-/// Re-run the saved account's login with its stored password. Used by the
-/// sidebar self-check and when the LMS reports the saved session has expired;
-/// the password never leaves this process.
-pub(crate) async fn refresh_saved_session(
+/// A campus service with its own saved session that may expire independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Service {
+    Main,
+    Direct,
+    Profile,
+    Lms,
+    Fitness,
+    Venue,
+    Library,
+    Textbook,
+    Coupon,
+    Portal,
+    Gste,
+}
+
+impl Service {
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Service::Main => "main",
+            Service::Direct => "direct",
+            Service::Profile => "profile",
+            Service::Lms => "lms",
+            Service::Fitness => "fitness",
+            Service::Venue => "venue",
+            Service::Library => "library",
+            Service::Textbook => "textbook",
+            Service::Coupon => "coupon",
+            Service::Portal => "portal",
+            Service::Gste => "gste",
+        }
+    }
+}
+
+/// Classify a read-path error as an expired or missing session for `service`.
+///
+/// Only the specific expiry/missing-session phrases are matched, so a network
+/// failure or a changed response format never triggers a password login.
+pub(crate) fn is_login_error(service: Service, error: &str) -> bool {
+    match service {
+        Service::Main => {
+            error.contains("校园会话已失效")
+                || error.contains("请假服务登录已失效")
+                || error.contains("教务登录态已失效")
+                || error.contains("教务返回了登录页")
+                || error.contains("研究生系统登录态已失效")
+                || error.contains("考勤系统拒绝了请求")
+        }
+        Service::Direct => {
+            error.contains("校园卡登录态已失效")
+                || error.contains("校园卡登录已失效")
+                || error.contains("校园卡登录未返回访问令牌")
+                || error.contains("请先完成校园卡登录")
+                || error.contains("请先完成直连登录")
+                || error.contains("直连登录已失效")
+        }
+        Service::Profile => {
+            error.contains("学籍登录已失效") || error.contains("请先完成学籍档案登录")
+        }
+        Service::Lms => error == school::lms::LOGIN_EXPIRED || error == school::lms::LOGIN_REQUIRED,
+        Service::Fitness => error == school::sports::IDLE || error.contains("体测登录态已失效"),
+        Service::Venue => error.contains("场馆登录") || error.contains("请先完成场馆系统登录"),
+        Service::Library => error.contains("图书馆登录"),
+        Service::Textbook => error.contains("教材中心登录"),
+        Service::Coupon => {
+            error == school::coupon::LOGIN_REQUIRED || error == school::coupon::LOGIN_EXPIRED
+        }
+        Service::Portal => {
+            error == school::inbox::IDLE
+                || error.contains("门户登录态")
+                || error.contains("请先完成一网通办")
+        }
+        Service::Gste => {
+            error == school::gste::LOGIN_EXPIRED || error.contains("研究生评教登录已失效")
+        }
+    }
+}
+
+/// Renew one service session.
+///
+/// `seen` is `ctx.revision(service.key())` captured before the failed request.
+/// If another request already refreshed the service while this one waited for
+/// the flight lock, the revision moved and this call returns without logging in
+/// again.
+pub(crate) async fn renew(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
+    service: Service,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    match service {
+        Service::Main => match renew_main_session(app, state, seen, false, false).await? {
+            SessionRefresh::Refreshed => Ok(()),
+            // An unattended renewal cannot answer a captcha or MFA step; the
+            // caller reports the original expired-session error.
+            SessionRefresh::NeedsManual => Err("校园会话需要手动重新登录".into()),
+        },
+        Service::Direct => renew_direct_session(app, state, seen, true).await,
+        Service::Profile => renew_profile_session(app, state, seen).await,
+        Service::Lms => renew_lms_session(app, state, seen).await,
+        Service::Fitness => renew_fitness_session(app, state, seen).await,
+        Service::Venue => renew_venue_session(app, state, seen).await,
+        Service::Library => renew_library_session(app, state, seen).await,
+        Service::Textbook => renew_textbook_session(app, state, seen).await,
+        Service::Coupon => renew_coupon_session(app, state, seen).await,
+        Service::Portal => renew_portal_session(app, state, seen).await,
+        Service::Gste => renew_gste_session(app, state, seen).await,
+    }
+}
+
+/// True when another caller refreshed `service` while this one waited.
+fn already_renewed(
+    ctx: &crate::context::LoginContext,
+    service: &'static str,
+    seen: Option<u64>,
+) -> bool {
+    seen.is_some_and(|revision| ctx.revision(service) != revision)
+}
+
+/// Re-run the saved account's login with its stored password and replace the
+/// main campus session. Used by the sidebar self-check and when a service
+/// reports the saved session has expired; the password never leaves this
+/// process.
+///
+/// The context account is the merge base: a CAS login carries no per-service
+/// sessions and may omit the saved password and direct session, so the stored
+/// ones are preserved. `upsert` also bumps the context generation, invalidating
+/// in-flight requests that still hold the previous account snapshot.
+pub(crate) async fn renew_main_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+    close_windows: bool,
+    announce: bool,
 ) -> Result<SessionRefresh, String> {
-    let path = accounts_path(app)?;
-    let (account_id, username, degree, password) = {
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("未绑定校园账号")?;
-        let saved = record.password.as_ref().ok_or("此账号未保存密码")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            record.degree.clone(),
-            saved.0.clone(),
-        )
-    };
-    let mut login = auth::Login::begin(degree, device_visitor(app)?).await?;
+    let ctx = state.login();
+    let _flight = ctx.flight("main").await;
+    if already_renewed(ctx, "main", seen) {
+        return Ok(SessionRefresh::Refreshed);
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds.password.as_ref().ok_or("此账号未保存密码")?;
+    let mut login = auth::Login::begin(creds.degree.clone(), device_visitor(app)?).await?;
     login
         .act(auth::Action::Credentials {
-            username,
-            password,
+            username: creds.username.clone(),
+            password: password.as_str().to_owned(),
             remember_password: true,
             captcha: String::new(),
             // An unattended renewal must not change the device-trust choice.
@@ -71,10 +200,9 @@ pub(crate) async fn refresh_saved_session(
         // A captcha, MFA or identity step still needs the login dialog.
         return Ok(SessionRefresh::NeedsManual);
     };
-    let _guard = state.auth_lock.lock().await;
-    let mut book = accounts::load(&path)?;
-    let previous = match book.active() {
-        Some(active) if active.id == account_id => active.clone(),
+    // The account may have been removed or switched while the login ran.
+    let previous = match ctx.snapshot().await {
+        Ok(snapshot) if snapshot.account.id == creds.account_id => snapshot.account,
         _ => return Ok(SessionRefresh::NeedsManual),
     };
     // A CAS login response carries no per-service sessions and may omit the
@@ -91,13 +219,24 @@ pub(crate) async fn refresh_saved_session(
     if account.password.is_none() {
         account.password = previous.password;
     }
-    book.upsert(account)?;
-    accounts::save(&path, &book)?;
-    drop(_guard);
-    state.generation.fetch_add(1, Ordering::SeqCst);
-    campus_browser::close_all(app)?;
-    account_changed(app, "校园会话已刷新");
+    ctx.upsert(account).await?;
+    ctx.note_refresh("main");
+    if close_windows {
+        campus_browser::close_all(app)?;
+    }
+    if announce {
+        account_changed(app, "校园会话已刷新");
+    }
     Ok(SessionRefresh::Refreshed)
+}
+
+/// Re-run the saved account's login with its stored password. Kept for the
+/// sidebar self-check, which treats a captcha/MFA step as "needs manual".
+pub(crate) async fn refresh_saved_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+) -> Result<SessionRefresh, String> {
+    renew_main_session(app, state, None, true, true).await
 }
 
 /// Signs in to a service in the account's current mode. In WebVPN mode the
@@ -131,6 +270,48 @@ async fn service_login_renewing_portal(
 
 /// One 网通办 keeps its own id token. Log in with the saved password, read the
 /// JWT from the CAS ticket, and store only the token under `sites.portal`.
+pub(crate) async fn renew_portal_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("portal").await;
+    if already_renewed(ctx, "portal", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录一网通办")?;
+    let visitor = device_visitor(app)?;
+    let seed = (creds.mode == network::AccessMode::Webvpn).then_some(creds.cookies.as_str());
+    let (_, page) = auth::service_login_landing(
+        auth::YWTB,
+        creds.mode,
+        seed,
+        &creds.username,
+        password.as_str(),
+        &visitor,
+    )
+    .await?;
+    let token =
+        crate::school::inbox::token_from_ticket(&page.url).ok_or("一网通办登录未返回令牌")?;
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "portal",
+        accounts::SiteSession {
+            cookies: None,
+            token: Some(token),
+            system_type: Some("ywtb".into()),
+        },
+        None,
+    )
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_portal_session(
     app: tauri::AppHandle,
@@ -138,56 +319,49 @@ pub(crate) async fn refresh_portal_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, username, password, mode, cookies) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录一网通办")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-            record.mode,
-            record.cookies.clone(),
-        )
-    };
-    let visitor = device_visitor(&app)?;
-    let seed = (mode == network::AccessMode::Webvpn).then_some(cookies.as_str());
-    let (_, page) = auth::service_login_landing(
-        auth::YWTB,
-        mode,
-        seed,
-        &username,
-        &password,
-        &visitor,
-    )
-    .await?;
-    let token = crate::school::inbox::token_from_ticket(&page.url)
-        .ok_or("一网通办登录未返回令牌")?;
-    let _guard = state.auth_lock.lock().await;
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|account| account.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.sites.insert(
-        "portal".into(),
-        accounts::SiteSession {
-            cookies: None,
-            token: Some(token),
-            system_type: Some("ywtb".into()),
-        },
-    );
-    accounts::save(&path, &book)?;
+    renew_portal_session(&app, &state, None).await?;
     Ok(true)
 }
 
 /// Refresh the textbook (超星) session with the account's CAS cookie.
+pub(crate) async fn renew_textbook_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("textbook").await;
+    if already_renewed(ctx, "textbook", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let Some(mut account) = ctx.account(&creds.account_id).await else {
+        return Err("校园账号不存在".into());
+    };
+    let mut generation = creds.generation;
+    let visitor = device_visitor(app)?;
+    let session = match crate::school::textbook::login(&account, &visitor).await {
+        Ok(session) => session,
+        Err(error) if error.contains("重新登录") || error.contains("会话同步") => {
+            match renew_main_session(app, state, None, false, false).await? {
+                SessionRefresh::Refreshed => {
+                    let snapshot = ctx.snapshot().await?;
+                    if snapshot.account.id != creds.account_id {
+                        return Err("账号已切换，请重新打开".into());
+                    }
+                    account = snapshot.account;
+                    generation = snapshot.generation;
+                    crate::school::textbook::login(&account, &visitor).await?
+                }
+                SessionRefresh::NeedsManual => return Err(error),
+            }
+        }
+        Err(error) => return Err(error),
+    };
+    ctx.set_site(&creds.account_id, generation, "textbook", session, None)
+        .await
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_textbook_session(
     app: tauri::AppHandle,
@@ -195,45 +369,49 @@ pub(crate) async fn refresh_textbook_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, account) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?.clone();
-        (record.id.clone(), record)
+    renew_textbook_session(&app, &state, None).await?;
+    Ok(true)
+}
+
+/// Refresh the 加餐券 (egc) session with the account's CAS cookie.
+pub(crate) async fn renew_coupon_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("coupon").await;
+    if already_renewed(ctx, "coupon", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let Some(mut account) = ctx.account(&creds.account_id).await else {
+        return Err("校园账号不存在".into());
     };
-    let generation = state.generation.load(Ordering::SeqCst);
-    let visitor = device_visitor(&app)?;
-    let session = match crate::school::textbook::login(&account, &visitor).await {
+    let mut generation = creds.generation;
+    let visitor = device_visitor(app)?;
+    let session = match crate::school::coupon::login(&account, &visitor).await {
         Ok(session) => session,
-        Err(error) if error.contains("重新登录") || error.contains("会话同步") => {
-            match refresh_saved_session(&app, &state).await? {
+        Err(error) if error.contains("重新登录") => {
+            match renew_main_session(app, state, None, false, false).await? {
                 SessionRefresh::Refreshed => {
-                    let book = accounts::load(&path)?;
-                    let record = book.active().ok_or("请先登录校园账号")?;
-                    crate::school::textbook::login(record, &visitor).await?
+                    let snapshot = ctx.snapshot().await?;
+                    if snapshot.account.id != creds.account_id {
+                        return Err("账号已切换，请重新打开".into());
+                    }
+                    account = snapshot.account;
+                    generation = snapshot.generation;
+                    crate::school::coupon::login(&account, &visitor).await?
                 }
                 SessionRefresh::NeedsManual => return Err(error),
             }
         }
         Err(error) => return Err(error),
     };
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let record = book
-        .accounts
-        .iter_mut()
-        .find(|account| account.id == account_id)
-        .ok_or("校园账号不存在")?;
-    record.sites.insert("textbook".into(), session);
-    accounts::save(&path, &book)?;
-    Ok(true)
+    ctx.set_site(&creds.account_id, generation, "coupon", session, None)
+        .await
 }
 
-/// Refresh the 加餐券 (egc) session with the account's CAS cookie.
 #[tauri::command]
 pub(crate) async fn refresh_coupon_session(
     app: tauri::AppHandle,
@@ -241,104 +419,62 @@ pub(crate) async fn refresh_coupon_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, account) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?.clone();
-        (record.id.clone(), record)
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
-    let visitor = device_visitor(&app)?;
-    let session = match crate::school::coupon::login(&account, &visitor).await {
-        Ok(session) => session,
-        Err(error) if error.contains("重新登录") => {
-            match refresh_saved_session(&app, &state).await? {
-                SessionRefresh::Refreshed => {
-                    let book = accounts::load(&path)?;
-                    let record = book.active().ok_or("请先登录校园账号")?;
-                    crate::school::coupon::login(record, &visitor).await?
-                }
-                SessionRefresh::NeedsManual => return Err(error),
-            }
-        }
-        Err(error) => return Err(error),
-    };
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let record = book
-        .accounts
-        .iter_mut()
-        .find(|account| account.id == account_id)
-        .ok_or("校园账号不存在")?;
-    record.sites.insert("coupon".into(), session);
-    accounts::save(&path, &book)?;
+    renew_coupon_session(&app, &state, None).await?;
     Ok(true)
 }
 
 /// Renew the LMS's own CAS cookie session with the saved password. The main
 /// CAS session can still be valid when only the LMS one expired, so this is a
-/// service login rather than a full account refresh. Saving the account must
-/// not drop its other site sessions; `Book::upsert` preserves them.
+/// service login rather than a full account refresh.
 pub(crate) async fn renew_lms_session(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
 ) -> Result<(), String> {
-    let path = accounts_path(app)?;
-    let (account_id, username, password, mode, portal) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录思源学堂")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-            record.mode,
-            record.cookies.clone(),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
+    let ctx = state.login();
+    let _flight = ctx.flight("lms").await;
+    if already_renewed(ctx, "lms", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录思源学堂")?;
     let visitor = device_visitor(app)?;
     let (transport, _, refreshed) = service_login_renewing_portal(
         school::LMS_LOGIN,
-        mode,
-        &portal,
-        &username,
-        &password,
+        creds.mode,
+        &creds.cookies,
+        &creds.username,
+        password.as_str(),
         &visitor,
     )
     .await?;
     let cookies = transport.snapshot()?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    if let Some(portal) = refreshed {
-        account.cookies = portal;
-    }
-    account.sites.insert(
-        "lms".into(),
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "lms",
         accounts::SiteSession {
             cookies: Some(cookies),
             token: None,
             system_type: None,
         },
-    );
-    accounts::save(&path, &book)?;
-    Ok(())
+        refreshed,
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn refresh_lms_session(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    renew_lms_session(&app, &state, None).await?;
+    Ok(true)
 }
 
 /// Services such as the campus card refuse WebVPN sessions, so they get a CAS
@@ -346,6 +482,43 @@ pub(crate) async fn renew_lms_session(
 /// the self-check and the first direct-only tool also call it as a fallback.
 /// A captcha or phone step falls back to the "VPN 下不可用" label. `force`
 /// bypasses the "already prepared" shortcut when a stored session has expired.
+pub(crate) async fn renew_direct_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+    force: bool,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("direct").await;
+    if already_renewed(ctx, "direct", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    // Another call may have finished the same warm-up while this one waited.
+    if !force && creds.direct_cookies.is_some() {
+        return Ok(());
+    }
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动直连")?;
+    let visitor = device_visitor(app)?;
+    let cookies = auth::direct_login(
+        school::CARD_LOGIN,
+        &creds.username,
+        password.as_str(),
+        &visitor,
+    )
+    .await?;
+    ctx.patch_account(&creds.account_id, Some(creds.generation), |account| {
+        account.direct_cookies = Some(cookies);
+        Ok(())
+    })
+    .await?;
+    ctx.note_refresh("direct");
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_direct_session(
     app: tauri::AppHandle,
@@ -354,92 +527,36 @@ pub(crate) async fn refresh_direct_session(
     force: bool,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    renew_direct_session(&app, &state, force).await?;
+    renew_direct_session(&app, &state, None, force).await?;
     Ok(true)
-}
-
-/// Shared by the command above, the startup warm-up and the self-check.
-pub(crate) async fn renew_direct_session(
-    app: &tauri::AppHandle,
-    state: &tauri::State<'_, AppState>,
-    force: bool,
-) -> Result<(), String> {
-    let _flight = state.direct_lock.lock().await;
-    let path = accounts_path(app)?;
-    let (account_id, username, password) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        // Another call may have finished the same warm-up while this one waited.
-        if !force && record.direct_cookies.is_some() {
-            return Ok(());
-        }
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动直连")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
-    let visitor = device_visitor(app)?;
-    let cookies = auth::direct_login(school::CARD_LOGIN, &username, &password, &visitor).await?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    book.accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?
-        .direct_cookies = Some(cookies);
-    accounts::save(&path, &book)
 }
 
 /// The fitness platform keeps its own H5 session, which the shared direct jar
 /// cannot satisfy on its own. Log in through CAS, capture the launch tokens
 /// from the callback fragment and exchange them for the legacy PHP session.
-#[tauri::command]
-pub(crate) async fn refresh_fitness_session(
-    app: tauri::AppHandle,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<bool, String> {
-    main_only(&window)?;
-    renew_fitness_session(&app, &state).await?;
-    Ok(true)
-}
-
-/// Shared by the command above and the query retry: the launch-token exchange
-/// is read-only, so an expired stored session can be renewed without asking
-/// the user again.
 pub(crate) async fn renew_fitness_session(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
 ) -> Result<(), String> {
-    let path = accounts_path(app)?;
-    let (account_id, username, password) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录体测系统")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
+    let ctx = state.login();
+    let _flight = ctx.flight("fitness").await;
+    if already_renewed(ctx, "fitness", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录体测系统")?;
     let visitor = device_visitor(app)?;
-    let (transport, mut page) =
-        auth::direct_login_landing(school::FITNESS_LOGIN, &username, &password, &visitor).await?;
+    let (transport, mut page) = auth::direct_login_landing(
+        school::FITNESS_LOGIN,
+        &creds.username,
+        password.as_str(),
+        &visitor,
+    )
+    .await?;
     // The callback carries the launch tokens in its URL fragment. If the first
     // pass stopped on an intermediate page, ask again now that CAS cookies are
     // in the jar.
@@ -459,30 +576,65 @@ pub(crate) async fn renew_fitness_session(
     })?;
     school::sports::check_login(&transport.client, &launch).await?;
     let cookies = transport.snapshot()?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.sites.insert(
-        "fitness".into(),
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "fitness",
         accounts::SiteSession {
             cookies: Some(cookies),
             token: Some(launch.encode()),
             system_type: None,
         },
-    );
-    accounts::save(&path, &book)?;
-    Ok(())
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn refresh_fitness_session(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    renew_fitness_session(&app, &state, None).await?;
+    Ok(true)
 }
 
 /// The profile system keeps its own OAuth login and JWT, so it cannot reuse the
 /// card session. A captcha or phone step reports an error instead of guessing.
+pub(crate) async fn renew_profile_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("profile").await;
+    if already_renewed(ctx, "profile", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
+    let visitor = device_visitor(app)?;
+    let (cookies, token, system_type) =
+        auth::hello_login(&creds.username, password.as_str(), &visitor).await?;
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "profile",
+        accounts::SiteSession {
+            cookies: Some(cookies),
+            token: Some(token),
+            system_type: Some(system_type),
+        },
+        None,
+    )
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_profile_session(
     app: tauri::AppHandle,
@@ -490,60 +642,52 @@ pub(crate) async fn refresh_profile_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, username, password) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
-    let visitor = device_visitor(&app)?;
-    let (cookies, token, system_type) = auth::hello_login(&username, &password, &visitor).await?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.sites.insert(
-        "profile".into(),
-        accounts::SiteSession {
-            cookies: Some(cookies),
-            token: Some(token),
-            system_type: Some(system_type),
-        },
-    );
-    accounts::save(&path, &book)?;
-    Ok(true)
-}
-
-/// 思源学堂 keeps a separate CAS cookie session of its own.
-#[tauri::command]
-pub(crate) async fn refresh_lms_session(
-    app: tauri::AppHandle,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<bool, String> {
-    main_only(&window)?;
-    renew_lms_session(&app, &state).await?;
+    renew_profile_session(&app, &state, None).await?;
     Ok(true)
 }
 
 /// The library seat system is plain HTTP on the campus network; WebVPN reaches
 /// it through the port-aware `http-8086` mapping, so both modes can log in.
+pub(crate) async fn renew_library_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("library").await;
+    if already_renewed(ctx, "library", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录图书馆")?;
+    let visitor = device_visitor(app)?;
+    let seed = (creds.mode == network::AccessMode::Webvpn).then_some(creds.cookies.as_str());
+    let cookies = auth::service_login(
+        school::LIBRARY_LOGIN,
+        creds.mode,
+        seed,
+        &creds.username,
+        password.as_str(),
+        &visitor,
+    )
+    .await?;
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "library",
+        accounts::SiteSession {
+            cookies: Some(cookies),
+            token: None,
+            system_type: None,
+        },
+        None,
+    )
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_library_session(
     app: tauri::AppHandle,
@@ -551,103 +695,35 @@ pub(crate) async fn refresh_library_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    let path = accounts_path(&app)?;
-    let (account_id, username, password, mode, portal) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录图书馆")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-            record.mode,
-            record.cookies.clone(),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
-    let visitor = device_visitor(&app)?;
-    let seed = (mode == network::AccessMode::Webvpn).then_some(portal.as_str());
-    let cookies = auth::service_login(
-        school::LIBRARY_LOGIN,
-        mode,
-        seed,
-        &username,
-        &password,
-        &visitor,
-    )
-    .await?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.sites.insert(
-        "library".into(),
-        accounts::SiteSession {
-            cookies: Some(cookies),
-            token: None,
-            system_type: None,
-        },
-    );
-    accounts::save(&path, &book)?;
+    renew_library_session(&app, &state, None).await?;
     Ok(true)
 }
 
 /// The venue system is public plain HTTP with its own OAuth login. Off campus
 /// it is reached through the WebVPN `http-8080` mapping, so the account's mode
 /// decides both the login and the query addressing.
-#[tauri::command]
-pub(crate) async fn refresh_venue_session(
-    app: tauri::AppHandle,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<bool, String> {
-    main_only(&window)?;
-    renew_venue_session(&app, &state).await?;
-    Ok(true)
-}
-
-/// Shared by the command above and the query retry. The venue login is a
-/// read-only OAuth flow, so a query that finds the stored session expired can
-/// rebuild it instead of making the user reopen the page after a restart.
 pub(crate) async fn renew_venue_session(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
 ) -> Result<(), String> {
-    let path = accounts_path(app)?;
-    let (account_id, username, password, mode, portal) = {
-        let _guard = state.auth_lock.lock().await;
-        let book = accounts::load(&path)?;
-        let record = book.active().ok_or("请先登录校园账号")?;
-        let saved = record
-            .password
-            .as_ref()
-            .ok_or("此账号未保存密码，无法自动登录场馆系统")?;
-        (
-            record.id.clone(),
-            record.username.clone(),
-            zeroize::Zeroizing::new(saved.0.clone()),
-            record.mode,
-            record.cookies.clone(),
-        )
-    };
-    let generation = state.generation.load(Ordering::SeqCst);
+    let ctx = state.login();
+    let _flight = ctx.flight("venue").await;
+    if already_renewed(ctx, "venue", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let password = creds
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录场馆系统")?;
     let visitor = device_visitor(app)?;
     let (transport, mut page, refreshed) = service_login_renewing_portal(
         school::VENUE_LOGIN,
-        mode,
-        &portal,
-        &username,
-        &password,
+        creds.mode,
+        &creds.cookies,
+        &creds.username,
+        password.as_str(),
         &visitor,
     )
     .await?;
@@ -656,13 +732,15 @@ pub(crate) async fn renew_venue_session(
     // are in this jar, asking once more usually lands on the venue.
     if page.url.host_str() != Some("202.117.17.144") {
         let service = url::Url::parse(school::VENUE_LOGIN).map_err(|_| "场馆登录地址无效")?;
-        transport.page(&service, mode, "undergraduate").await?;
+        transport
+            .page(&service, creds.mode, "undergraduate")
+            .await?;
     }
     // Always load the home page: it is where the venue confirms the OAuth
     // result and fills `userno`. A venue cookie can come from the anonymous
     // landing page, so the cookie jar alone cannot tell a login from a bounce.
     let home = url::Url::parse(school::VENUE_HOME).map_err(|_| "场馆首页地址无效")?;
-    page = transport.page(&home, mode, "undergraduate").await?;
+    page = transport.page(&home, creds.mode, "undergraduate").await?;
     if page.url.host_str() != Some("202.117.17.144") || !school::venue_index_logged_in(&page.html) {
         // Never save a jar that looks logged in but cannot query the venue;
         // the next page load would repeat the same silent failure.
@@ -672,27 +750,141 @@ pub(crate) async fn renew_venue_session(
         ));
     }
     let cookies = transport.snapshot()?;
-    let _guard = state.auth_lock.lock().await;
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Err("账号已切换，请重新打开".into());
-    }
-    let mut book = accounts::load(&path)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    if let Some(portal) = refreshed {
-        account.cookies = portal;
-    }
-    account.sites.insert(
-        "venue".into(),
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "venue",
         accounts::SiteSession {
             cookies: Some(cookies),
             token: None,
             system_type: None,
         },
-    );
-    accounts::save(&path, &book)?;
-    Ok(())
+        refreshed,
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn refresh_venue_session(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    renew_venue_session(&app, &state, None).await?;
+    Ok(true)
+}
+
+/// 研究生评教 keeps a CAS cookie jar of its own. Reuse the adapter's login so
+/// the degree/password rules stay in one place, then store the jar under
+/// `sites.gste`.
+pub(crate) async fn renew_gste_session(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    let ctx = state.login();
+    let _flight = ctx.flight("gste").await;
+    if already_renewed(ctx, "gste", seen) {
+        return Ok(());
+    }
+    let creds = ctx.credentials().await?;
+    let account = ctx
+        .account(&creds.account_id)
+        .await
+        .ok_or("校园账号不存在")?;
+    let visitor = device_visitor(app)?;
+    let cookies = school::gste::login(&account, &visitor).await?;
+    ctx.set_site(
+        &creds.account_id,
+        creds.generation,
+        "gste",
+        accounts::SiteSession {
+            cookies: Some(cookies),
+            token: None,
+            system_type: None,
+        },
+        None,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_keys_are_unique() {
+        let services = [
+            Service::Main,
+            Service::Direct,
+            Service::Profile,
+            Service::Lms,
+            Service::Fitness,
+            Service::Venue,
+            Service::Library,
+            Service::Textbook,
+            Service::Coupon,
+            Service::Portal,
+            Service::Gste,
+        ];
+        let mut keys: Vec<_> = services.iter().map(|service| service.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), services.len());
+    }
+
+    #[test]
+    fn only_expired_sessions_trigger_renewal() {
+        assert!(is_login_error(Service::Lms, school::lms::LOGIN_EXPIRED));
+        assert!(is_login_error(
+            Service::Fitness,
+            "体测登录态已失效，请重新登录校园账号"
+        ));
+        assert!(is_login_error(Service::Venue, "场馆登录已失效，请重新登录"));
+        assert!(is_login_error(
+            Service::Library,
+            "图书馆登录已失效，请刷新后重试"
+        ));
+        assert!(is_login_error(
+            Service::Textbook,
+            "教材中心登录已失效，请重新登录"
+        ));
+        assert!(is_login_error(
+            Service::Coupon,
+            school::coupon::LOGIN_EXPIRED
+        ));
+        assert!(is_login_error(Service::Portal, school::inbox::IDLE));
+        assert!(is_login_error(
+            Service::Profile,
+            "学籍登录已失效，请刷新学籍档案后重试"
+        ));
+        assert!(is_login_error(
+            Service::Main,
+            "校园会话已失效，请重新登录校园账号"
+        ));
+        assert!(is_login_error(
+            Service::Main,
+            "研究生系统登录态已失效，请在校园账号中重新登录后再试"
+        ));
+    }
+
+    #[test]
+    fn parse_and_network_errors_never_renew() {
+        assert!(!is_login_error(Service::Coupon, "加餐券列表格式已变化"));
+        assert!(!is_login_error(
+            Service::Coupon,
+            "加餐券请求被拒绝：活动已结束"
+        ));
+        assert!(!is_login_error(Service::Lms, "课程列表格式已变化"));
+        assert!(!is_login_error(
+            Service::Venue,
+            "场馆系统未完成登录（停留在 202.117.17.144），请稍后重试"
+        ));
+        assert!(!is_login_error(
+            Service::Main,
+            "无法连接考勤服务，请检查网络"
+        ));
+        assert!(!is_login_error(Service::Library, "图书馆座位已满"));
+    }
 }
