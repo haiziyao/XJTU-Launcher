@@ -43,6 +43,9 @@ pub struct RequestInput {
     /// Store `accessToken` from the response in memory.
     #[serde(default)]
     pub capture_token: bool,
+    /// Keep a 3xx response visible instead of following it.
+    #[serde(default)]
+    pub follow_redirects: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -547,6 +550,16 @@ pub(crate) async fn http_panel_request(
                     .and_then(|site| site.token.clone())
             }),
         ),
+        (
+            "{{lmsCookie}}",
+            "思源学堂会话",
+            account.as_ref().and_then(|account| {
+                account
+                    .sites
+                    .get("lms")
+                    .and_then(|site| site.cookies.clone())
+            }),
+        ),
     ];
     let used_flags: Vec<bool> = marker_tokens
         .iter()
@@ -640,9 +653,15 @@ pub(crate) async fn http_panel_request(
         return Err("请求体过大".into());
     }
 
+    let redirect = if input.follow_redirects.unwrap_or(true) {
+        reqwest::redirect::Policy::limited(10)
+    } else {
+        reqwest::redirect::Policy::none()
+    };
     let client = Client::builder()
         .timeout(TIMEOUT)
         .user_agent(crate::network::USER_AGENT)
+        .redirect(redirect)
         .build()
         .map_err(|_| "无法创建请求".to_string())?;
     let mut request = client.request(method, url);

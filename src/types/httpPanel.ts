@@ -16,6 +16,7 @@ export interface HttpPanelRequestInput {
   body?: string;
   headers?: [string, string][];
   captureToken?: boolean;
+  followRedirects?: boolean;
 }
 
 export interface HttpPanelRefreshedProfile {
@@ -49,16 +50,28 @@ export interface PanelRequest {
   headers: PanelHeader[];
   body: string;
   captureToken: boolean;
+  /** Defaults to true. 302/301 APIs set false so the Location stays visible. */
+  followRedirects?: boolean;
+}
+
+export interface PanelFolder {
+  id: string;
+  name: string;
+  requests: PanelRequest[];
+  folders: PanelFolder[];
 }
 
 export interface PanelCollection {
   id: string;
   name: string;
   requests: PanelRequest[];
+  folders: PanelFolder[];
   /** Local OpenAPI / Postman JSON file this collection was parsed from. */
   source?: string;
 }
 
 export interface PanelSettings {
   collections: PanelCollection[];
+  /** The built-in LMS request collection was already offered once. */
+  lmsSeeded?: boolean;
 }

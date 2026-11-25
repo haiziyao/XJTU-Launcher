@@ -1,4 +1,4 @@
-import type { PanelHeader, PanelRequest } from '../../types';
+import type { PanelFolder, PanelHeader, PanelRequest } from '../../types';
 
 export const DEFAULT_BASE = 'https://api.xjtu-launcher.cn';
 export const CAMPUS_MARKER = '{{campusCredential}}';
@@ -71,17 +71,22 @@ export function bodyFromSchema(doc: Record<string, unknown>, schema: unknown): s
  * Turn an OpenAPI 3 document into debuggable requests. Runtime parsing keeps the
  * panel in sync with a doc file without rebuilding the app.
  */
-export function openApiRequests(
+interface ParsedOperation {
+  request: PanelRequest;
+  tag: string;
+}
+
+function parseOperations(
   doc: Record<string, unknown>,
   fallbackBase = DEFAULT_BASE,
-): PanelRequest[] {
+): ParsedOperation[] {
   const paths = doc.paths;
   if (!paths || typeof paths !== 'object') return [];
   const servers = Array.isArray(doc.servers) ? doc.servers : [];
   const first = servers[0] as Record<string, unknown> | undefined;
   const base = (typeof first?.url === 'string' ? first.url : fallbackBase).replace(/\/+$/, '');
   const globalSecurity = Array.isArray(doc.security) ? doc.security : [];
-  const result: PanelRequest[] = [];
+  const result: ParsedOperation[] = [];
   for (const [path, rawItem] of Object.entries(paths as Record<string, unknown>)) {
     if (!rawItem || typeof rawItem !== 'object') continue;
     const item = rawItem as Record<string, unknown>;
@@ -138,16 +143,59 @@ export function openApiRequests(
         payload.campusCredential = CAMPUS_MARKER;
         body = JSON.stringify(payload, null, 2);
       }
+      const tags = Array.isArray(op.tags) ? op.tags : [];
       result.push({
-        id: `openapi:${method}:${path}`,
-        name: String(op.summary ?? op.operationId ?? `${method.toUpperCase()} ${path}`),
-        method: method.toUpperCase(),
-        url: `${base}${path}`,
-        headers,
-        body,
-        captureToken: login && !test,
+        request: {
+          id: `openapi:${method}:${path}`,
+          name: String(op.summary ?? op.operationId ?? `${method.toUpperCase()} ${path}`),
+          method: method.toUpperCase(),
+          url: `${base}${path}`,
+          headers,
+          body,
+          captureToken: login && !test,
+        },
+        tag: typeof tags[0] === 'string' ? tags[0] : '',
       });
     }
   }
   return result;
+}
+
+export function openApiRequests(
+  doc: Record<string, unknown>,
+  fallbackBase = DEFAULT_BASE,
+): PanelRequest[] {
+  return parseOperations(doc, fallbackBase).map((operation) => operation.request);
+}
+
+/** Groups operations by their first OpenAPI tag so imported docs keep folders. */
+export function openApiDocument(
+  doc: Record<string, unknown>,
+  fallbackName = DEFAULT_BASE,
+): { name: string; requests: PanelRequest[]; folders: PanelFolder[] } {
+  const info = doc.info as Record<string, unknown> | undefined;
+  const folders = new Map<string, PanelFolder>();
+  const requests: PanelRequest[] = [];
+  for (const operation of parseOperations(doc)) {
+    if (!operation.tag) {
+      requests.push(operation.request);
+      continue;
+    }
+    let folder = folders.get(operation.tag);
+    if (!folder) {
+      folder = {
+        id: `tag:${operation.tag}`,
+        name: operation.tag,
+        requests: [],
+        folders: [],
+      };
+      folders.set(operation.tag, folder);
+    }
+    folder.requests.push(operation.request);
+  }
+  return {
+    name: `OpenAPI · ${String(info?.title ?? fallbackName)}`,
+    requests,
+    folders: [...folders.values()],
+  };
 }

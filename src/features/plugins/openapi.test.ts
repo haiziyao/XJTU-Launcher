@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPUS_MARKER, openApiRequests } from './openapi';
+import { CAMPUS_MARKER, openApiDocument, openApiRequests } from './openapi';
 
 const doc = {
   openapi: '3.1.0',
@@ -125,6 +125,16 @@ describe('openApiRequests', () => {
     expect(requests.find((item) => item.url.endsWith('/api-test/auth/login'))?.captureToken).toBe(
       false,
     );
+  });
+
+  it('groups tagged operations into folders', () => {
+    const tagged = structuredClone(doc) as any;
+    tagged.paths['/api/auth/login'].post.tags = ['认证'];
+    const parsed = openApiDocument(tagged, 'fallback');
+    expect(parsed.folders).toHaveLength(1);
+    expect(parsed.folders[0].name).toBe('认证');
+    expect(parsed.folders[0].requests).toHaveLength(1);
+    expect(parsed.requests).toHaveLength(6);
   });
 
   it('keeps ids stable so a doc refresh preserves the selection', () => {

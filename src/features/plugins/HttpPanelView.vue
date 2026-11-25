@@ -1,22 +1,37 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { FolderPlus, Plus, RefreshCw, Send, Trash2, Upload } from 'lucide-vue-next';
+import {
+  ChevronRight,
+  Folder,
+  FileJson,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+  Upload,
+} from 'lucide-vue-next';
 import { open } from '@tauri-apps/plugin-dialog';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
 import { bridge } from '../../shared/bridge';
-import { ACCESS_MARKER, CAMPUS_MARKER, DEFAULT_BASE, openApiRequests } from './openapi';
+import { ACCESS_MARKER, CAMPUS_MARKER, DEFAULT_BASE, openApiDocument } from './openapi';
 import type {
   HttpPanelResponse,
   HttpPanelStatus,
   PanelCollection,
+  PanelFolder,
   PanelHeader,
   PanelRequest,
   PanelSettings,
 } from '../../types';
 
 const PLUGIN_ID = 'cn.xjtu.http-panel';
+const LMS_BASE = 'https://lms.xjtu.edu.cn';
+const LMS_COOKIE_MARKER = '{{lmsCookie}}';
 
 const settings = ref<PanelSettings>({ collections: [] });
 const selected = ref<{ collection: string; request: string } | null>(null);
@@ -28,6 +43,11 @@ const refreshing = ref(false);
 const error = ref('');
 const profileExpiry = ref<number | null>(null);
 const refreshingDocs = ref(false);
+const collapsedFolders = ref<string[]>([]);
+const collapsedCollections = ref<string[]>([]);
+const activeFolder = ref<{ collection: string; folder: string | null } | null>(null);
+const editingFolder = ref<string | null>(null);
+const folderNameDraft = ref('');
 
 const currentCollection = computed(() =>
   settings.value.collections.find((item) => item.id === selected.value?.collection),
@@ -58,12 +78,47 @@ function makeRequest(name: string, method = 'POST', url = '', body = ''): PanelR
   return { id: uid('req'), name, method, url, headers: [], body, captureToken: false };
 }
 
+function lmsRequest(
+  name: string,
+  method: string,
+  path: string,
+  body = '',
+  followRedirects = true,
+): PanelRequest {
+  return {
+    ...makeRequest(name, method, `${LMS_BASE}${path}`, body),
+    headers: [{ key: 'Cookie', value: LMS_COOKIE_MARKER }],
+    followRedirects,
+  };
+}
+
+function lmsCollection(): PanelCollection {
+  return {
+    id: uid('col'),
+    name: '思源学堂',
+    requests: [],
+    folders: [
+      {
+        id: uid('folder'),
+        name: '附件与资料库',
+        requests: [
+          lmsRequest('附件直链（302）', 'GET', '/api/uploads/{{uploadId}}/blob', '', false),
+          lmsRequest('附件元数据', 'GET', '/api/uploads/{{uploadId}}?preview=true'),
+          lmsRequest('课程资料概览', 'POST', '/api/my-courses'),
+        ],
+        folders: [],
+      },
+    ],
+  };
+}
+
 function seed(): PanelSettings {
   return {
     collections: [
       {
         id: uid('col'),
         name: '登录示例',
+        folders: [],
         requests: [
           makeRequest(
             '注册前查询昵称',
@@ -125,14 +180,107 @@ function seed(): PanelSettings {
           },
         ],
       },
+      lmsCollection(),
     ],
+    lmsSeeded: true,
   };
+}
+
+function walkFolders(folders: PanelFolder[], visit: (folder: PanelFolder) => void) {
+  for (const folder of folders) {
+    visit(folder);
+    walkFolders(folder.folders, visit);
+  }
+}
+
+function folderRequests(folders: PanelFolder[]): PanelRequest[] {
+  const result: PanelRequest[] = [];
+  walkFolders(folders, (folder) => result.push(...folder.requests));
+  return result;
+}
+
+function allRequests(collection: PanelCollection): PanelRequest[] {
+  return [...collection.requests, ...folderRequests(collection.folders)];
+}
+
+function normalizeFolders(collection: PanelCollection) {
+  if (!Array.isArray(collection.folders)) collection.folders = [];
+  if (!Array.isArray(collection.requests)) collection.requests = [];
+  walkFolders(collection.folders, (folder) => {
+    if (!Array.isArray(folder.requests)) folder.requests = [];
+    if (!Array.isArray(folder.folders)) folder.folders = [];
+  });
+}
+
+function findRequestInFolders(folders: PanelFolder[], id: string): PanelRequest | undefined {
+  for (const folder of folders) {
+    const request = folder.requests.find((item) => item.id === id);
+    if (request) return request;
+    const nested = findRequestInFolders(folder.folders, id);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function findRequest(collection: PanelCollection, id: string): PanelRequest | undefined {
+  return (
+    collection.requests.find((item) => item.id === id) ??
+    findRequestInFolders(collection.folders, id)
+  );
+}
+
+function findFolderInFolders(folders: PanelFolder[], id: string): PanelFolder | undefined {
+  for (const folder of folders) {
+    if (folder.id === id) return folder;
+    const nested = findFolderInFolders(folder.folders, id);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function findFolder(collection: PanelCollection, id: string): PanelFolder | undefined {
+  return findFolderInFolders(collection.folders, id);
+}
+
+function folderOfRequestIn(folders: PanelFolder[], requestId: string): PanelFolder | null {
+  for (const folder of folders) {
+    if (folder.requests.some((item) => item.id === requestId)) return folder;
+    const nested = folderOfRequestIn(folder.folders, requestId);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function folderOfRequest(collection: PanelCollection, requestId: string): PanelFolder | null {
+  return folderOfRequestIn(collection.folders, requestId);
+}
+
+function removeRequestFromFolders(folders: PanelFolder[], requestId: string): boolean {
+  for (const folder of folders) {
+    const index = folder.requests.findIndex((item) => item.id === requestId);
+    if (index >= 0) {
+      folder.requests.splice(index, 1);
+      return true;
+    }
+    if (removeRequestFromFolders(folder.folders, requestId)) return true;
+  }
+  return false;
+}
+
+function removeRequestById(collection: PanelCollection, requestId: string): boolean {
+  const index = collection.requests.findIndex((item) => item.id === requestId);
+  if (index >= 0) {
+    collection.requests.splice(index, 1);
+    return true;
+  }
+  return removeRequestFromFolders(collection.folders, requestId);
 }
 
 function cloneRequest(request: PanelRequest): PanelRequest {
   return {
     ...request,
     headers: request.headers.map((header) => ({ ...header })),
+    followRedirects: request.followRedirects !== false,
   };
 }
 
@@ -141,7 +289,12 @@ function selectRequest(collectionId: string, request: PanelRequest) {
     saveDraft();
     void persist();
   }
+  const collection = settings.value.collections.find((item) => item.id === collectionId);
   selected.value = { collection: collectionId, request: request.id };
+  activeFolder.value = {
+    collection: collectionId,
+    folder: collection ? (folderOfRequest(collection, request.id)?.id ?? null) : null,
+  };
   draft.value = cloneRequest(request);
   response.value = null;
   error.value = '';
@@ -152,9 +305,10 @@ function saveDraft() {
   const value = draft.value;
   if (!position || !value) return;
   const collection = settings.value.collections.find((item) => item.id === position.collection);
-  const index = collection?.requests.findIndex((item) => item.id === position.request) ?? -1;
-  if (!collection || index < 0) return;
-  collection.requests[index] = cloneRequest(value);
+  if (!collection) return;
+  const request = findRequest(collection, position.request);
+  if (!request) return;
+  Object.assign(request, cloneRequest(value));
 }
 
 async function persist() {
@@ -168,8 +322,24 @@ async function persist() {
 
 function migrate(settings: PanelSettings): boolean {
   let changed = false;
+  if (!settings.lmsSeeded) {
+    settings.collections.push(lmsCollection());
+    settings.lmsSeeded = true;
+    changed = true;
+  }
   for (const collection of settings.collections) {
-    for (const request of collection.requests) {
+    normalizeFolders(collection);
+    if (
+      collection.source &&
+      (collection.name.startsWith('OpenAPI ·') || collection.name.startsWith('Postman'))
+    ) {
+      const name = fileStem(collection.source);
+      if (name && name !== collection.name) {
+        collection.name = name;
+        changed = true;
+      }
+    }
+    for (const request of allRequests(collection)) {
       const local = request.url.match(/^http:\/\/(127\.0\.0\.1|localhost):8080/);
       if (local) {
         request.url = request.url.replace(local[0], DEFAULT_BASE);
@@ -218,9 +388,10 @@ function migrate(settings: PanelSettings): boolean {
     }
     if (
       collection.name === '登录示例' &&
-      !collection.requests.some((request) => request.url.endsWith('/api/auth/register'))
+      !allRequests(collection).some((request) => request.url.endsWith('/api/auth/register'))
     ) {
-      const origin = collection.requests[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
+      const existing = allRequests(collection);
+      const origin = existing[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
       const index = collection.requests.findIndex((request) =>
         request.url.endsWith('/api/auth/register/lookup'),
       );
@@ -235,9 +406,10 @@ function migrate(settings: PanelSettings): boolean {
     }
     if (
       collection.name === '登录示例' &&
-      !collection.requests.some((request) => request.url.endsWith('/api/index'))
+      !allRequests(collection).some((request) => request.url.endsWith('/api/index'))
     ) {
-      const origin = collection.requests[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
+      const existing = allRequests(collection);
+      const origin = existing[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
       const index = collection.requests.findIndex((request) => request.url.endsWith('/api/me'));
       const requests = [
         {
@@ -265,12 +437,14 @@ async function load() {
     const stored = await bridge.pluginSettings<PanelSettings>(PLUGIN_ID);
     settings.value =
       stored && Array.isArray(stored.collections) && stored.collections.length ? stored : seed();
+    for (const collection of settings.value.collections) normalizeFolders(collection);
     if (migrate(settings.value)) await bridge.savePluginSettings(PLUGIN_ID, settings.value);
   } catch {
     settings.value = seed();
   }
   const first = settings.value.collections[0];
-  if (first?.requests[0]) selectRequest(first.id, first.requests[0]);
+  const request = first ? allRequests(first)[0] : undefined;
+  if (first && request) selectRequest(first.id, request);
 }
 
 async function loadStatus() {
@@ -326,6 +500,7 @@ async function send() {
         .filter((header) => header.key.trim())
         .map((header) => [header.key.trim(), header.value]),
       captureToken: draft.value.captureToken,
+      followRedirects: draft.value.followRedirects !== false,
     });
     await loadStatus();
     await persist();
@@ -356,22 +531,34 @@ async function refreshCampusToken() {
 }
 
 function newRequest() {
-  const collection = currentCollection.value ?? settings.value.collections[0];
+  const preferred = activeFolder.value?.collection ?? currentCollection.value?.id;
+  const collection =
+    settings.value.collections.find((item) => item.id === preferred) ??
+    settings.value.collections[0];
   if (!collection) return;
   const request = makeRequest('新请求', 'GET', '', '');
-  collection.requests.push(request);
+  const target =
+    activeFolder.value?.collection === collection.id && activeFolder.value.folder
+      ? findFolder(collection, activeFolder.value.folder)
+      : null;
+  (target ? target.requests : collection.requests).push(request);
+  if (target && collapsedFolders.value.includes(target.id)) {
+    collapsedFolders.value = collapsedFolders.value.filter((id) => id !== target.id);
+  }
   selectRequest(collection.id, request);
   void persist();
 }
 
 function newCollection() {
+  const request = makeRequest('新请求', 'GET', '', '');
   const collection: PanelCollection = {
     id: uid('col'),
     name: '新集合',
-    requests: [makeRequest('新请求', 'GET', '', '')],
+    requests: [request],
+    folders: [],
   };
   settings.value.collections.push(collection);
-  selectRequest(collection.id, collection.requests[0]);
+  selectRequest(collection.id, request);
   void persist();
 }
 
@@ -380,14 +567,124 @@ async function removeCurrent() {
   if (!position) return;
   const collection = settings.value.collections.find((item) => item.id === position.collection);
   if (!collection) return;
-  collection.requests = collection.requests.filter((item) => item.id !== position.request);
-  const nextCollection = settings.value.collections.find((item) => item.requests.length);
-  if (nextCollection) selectRequest(nextCollection.id, nextCollection.requests[0]);
+  removeRequestById(collection, position.request);
+  const nextCollection = settings.value.collections.find((item) => allRequests(item).length > 0);
+  const nextRequest = nextCollection ? allRequests(nextCollection)[0] : undefined;
+  if (nextCollection && nextRequest) selectRequest(nextCollection.id, nextRequest);
   else {
     selected.value = null;
     draft.value = null;
   }
   await persist();
+}
+
+type TreeRow =
+  | { kind: 'folder'; folder: PanelFolder; depth: number }
+  | { kind: 'request'; request: PanelRequest; depth: number; folderId: string | null };
+
+function treeRows(collection: PanelCollection): TreeRow[] {
+  const rows: TreeRow[] = [];
+  const walk = (
+    requests: PanelRequest[],
+    folders: PanelFolder[],
+    depth: number,
+    folderId: string | null,
+  ) => {
+    for (const folder of folders) {
+      rows.push({ kind: 'folder', folder, depth });
+      if (!collapsedFolders.value.includes(folder.id)) {
+        walk(folder.requests, folder.folders, depth + 1, folder.id);
+      }
+    }
+    for (const request of requests) {
+      rows.push({ kind: 'request', request, depth, folderId });
+    }
+  };
+  walk(collection.requests, collection.folders, 0, null);
+  return rows;
+}
+
+function rowKey(row: TreeRow): string {
+  return row.kind === 'folder' ? row.folder.id : row.request.id;
+}
+
+function toggleCollection(id: string) {
+  collapsedCollections.value = collapsedCollections.value.includes(id)
+    ? collapsedCollections.value.filter((item) => item !== id)
+    : [...collapsedCollections.value, id];
+}
+
+function selectCollection(collection: PanelCollection) {
+  activeFolder.value = { collection: collection.id, folder: null };
+}
+
+function toggleFolder(id: string) {
+  collapsedFolders.value = collapsedFolders.value.includes(id)
+    ? collapsedFolders.value.filter((item) => item !== id)
+    : [...collapsedFolders.value, id];
+}
+
+function selectFolder(collection: PanelCollection, folder: PanelFolder) {
+  activeFolder.value = { collection: collection.id, folder: folder.id };
+}
+
+function beginRename(folder: PanelFolder) {
+  editingFolder.value = folder.id;
+  folderNameDraft.value = folder.name;
+}
+
+function commitRename() {
+  const id = editingFolder.value;
+  const name = folderNameDraft.value.trim();
+  editingFolder.value = null;
+  if (!id || !name) return;
+  for (const collection of settings.value.collections) {
+    const folder = findFolder(collection, id);
+    if (folder) {
+      folder.name = name;
+      void persist();
+      return;
+    }
+  }
+}
+
+function newFolder() {
+  const preferred = activeFolder.value?.collection ?? currentCollection.value?.id;
+  const collection =
+    settings.value.collections.find((item) => item.id === preferred) ??
+    settings.value.collections[0];
+  if (!collection) return;
+  const folder: PanelFolder = {
+    id: uid('folder'),
+    name: '新文件夹',
+    requests: [],
+    folders: [],
+  };
+  collection.folders.push(folder);
+  activeFolder.value = { collection: collection.id, folder: folder.id };
+  beginRename(folder);
+  void persist();
+}
+
+function detachFolder(folders: PanelFolder[], id: string): PanelFolder | null {
+  for (let index = 0; index < folders.length; index += 1) {
+    if (folders[index].id === id) return folders.splice(index, 1)[0];
+    const nested = detachFolder(folders[index].folders, id);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function removeFolder(collection: PanelCollection, folder: PanelFolder) {
+  const removed = detachFolder(collection.folders, folder.id);
+  if (!removed) return;
+  collection.requests.push(...removed.requests);
+  collection.folders.push(...removed.folders);
+  if (activeFolder.value?.folder === folder.id) {
+    activeFolder.value = { collection: collection.id, folder: null };
+  }
+  collapsedFolders.value = collapsedFolders.value.filter((id) => id !== folder.id);
+  void persist();
 }
 
 function parsePostmanUrl(url: unknown): string {
@@ -432,44 +729,57 @@ function fromPostmanItem(item: Record<string, unknown>, fallback: string): Panel
   };
 }
 
-function flattenPostman(items: unknown[], prefix: string): PanelRequest[] {
-  const result: PanelRequest[] = [];
-  for (const raw of items) {
-    if (!raw || typeof raw !== 'object') continue;
+function postmanTree(
+  items: unknown[],
+  prefix: string,
+  path = '',
+): { requests: PanelRequest[]; folders: PanelFolder[] } {
+  const requests: PanelRequest[] = [];
+  const folders: PanelFolder[] = [];
+  items.forEach((raw, index) => {
+    if (!raw || typeof raw !== 'object') return;
     const item = raw as Record<string, unknown>;
+    const name = String(item.name ?? prefix);
+    const itemPath = `${path}/${index}`;
     if (Array.isArray(item.item)) {
-      result.push(...flattenPostman(item.item, String(item.name ?? prefix)));
+      const children = postmanTree(item.item, name, itemPath);
+      folders.push({
+        id: `postman:${itemPath}`,
+        name,
+        requests: children.requests,
+        folders: children.folders,
+      });
     } else {
       const request = fromPostmanItem(item, prefix);
-      if (request) result.push(request);
+      if (request) requests.push(request);
     }
-  }
-  return result;
+  });
+  return { requests, folders };
 }
 
 function parseDocument(
   text: string,
   fallbackName: string,
-): { name: string; requests: PanelRequest[] } {
+): { name: string; requests: PanelRequest[]; folders: PanelFolder[] } {
   const doc = JSON.parse(text) as Record<string, unknown>;
   const info = doc.info as Record<string, unknown> | undefined;
   if (typeof doc.openapi === 'string' || typeof doc.swagger === 'string') {
-    return {
-      name: `OpenAPI · ${String(info?.title ?? fallbackName)}`,
-      requests: openApiRequests(doc),
-    };
+    const parsed = openApiDocument(doc, fallbackName);
+    return { ...parsed, name: fileStem(fallbackName) };
   }
   if (Array.isArray(doc.item)) {
-    return {
-      name: String(info?.name ?? fallbackName),
-      requests: flattenPostman(doc.item, String(info?.name ?? fallbackName)),
-    };
+    const tree = postmanTree(doc.item, String(info?.name ?? fallbackName));
+    return { name: fileStem(fallbackName), ...tree };
   }
   throw new Error('只支持 Postman Collection v2.1 或 OpenAPI JSON');
 }
 
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
+}
+
+function fileStem(path: string): string {
+  return baseName(path).replace(/\.json$/i, '');
 }
 
 async function pickDoc() {
@@ -488,7 +798,8 @@ async function pickDoc() {
   if (!picked || Array.isArray(picked)) return;
   try {
     const parsed = parseDocument(await bridge.httpPanelReadDoc(picked), baseName(picked));
-    if (!parsed.requests.length) {
+    const first = [...parsed.requests, ...folderRequests(parsed.folders)][0];
+    if (!first) {
       error.value = '导入的文档里没有可用的请求';
       return;
     }
@@ -496,10 +807,11 @@ async function pickDoc() {
       id: uid('col'),
       name: parsed.name,
       requests: parsed.requests,
+      folders: parsed.folders,
       source: picked,
     };
     settings.value.collections.push(collection);
-    selectRequest(collection.id, collection.requests[0]);
+    selectRequest(collection.id, first);
     await persist();
   } catch (e) {
     error.value = `导入失败：${e instanceof Error ? e.message : String(e)}`;
@@ -517,9 +829,10 @@ async function refreshDocs(silent = false) {
         await bridge.httpPanelReadDoc(collection.source as string),
         baseName(collection.source as string),
       );
-      if (!parsed.requests.length) continue;
+      if (!parsed.requests.length && !folderRequests(parsed.folders).length) continue;
       collection.name = parsed.name;
       collection.requests = parsed.requests;
+      collection.folders = parsed.folders;
       updated += 1;
     } catch (e) {
       if (!silent) {
@@ -533,12 +846,13 @@ async function refreshDocs(silent = false) {
   }
   const collection = currentCollection.value;
   if (collection) {
-    const request = collection.requests.find((item) => item.id === selected.value?.request);
+    const request = selected.value ? findRequest(collection, selected.value.request) : undefined;
+    const first = allRequests(collection)[0];
     if (request) {
       // The document is the source of truth after a refresh.
       draft.value = cloneRequest(request);
-    } else {
-      selectRequest(collection.id, collection.requests[0]);
+    } else if (first) {
+      selectRequest(collection.id, first);
     }
   }
   await persist();
@@ -585,6 +899,15 @@ onBeforeUnmount(() => {
             <FolderPlus :size="15" />
           </button>
           <button
+            v-if="settings.collections.length"
+            type="button"
+            class="icon-btn"
+            title="新建文件夹"
+            @click="newFolder"
+          >
+            <Folder :size="15" />
+          </button>
+          <button
             type="button"
             class="icon-btn"
             title="选择 Postman Collection / OpenAPI JSON 文件"
@@ -604,20 +927,91 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div v-for="collection in settings.collections" :key="collection.id" class="collection">
-          <div class="collection-name" :title="collection.source ?? collection.name">
-            {{ collection.name }}
-          </div>
-          <button
-            v-for="request in collection.requests"
-            :key="request.id"
-            type="button"
-            class="request-item"
-            :class="{ on: selected?.request === request.id }"
-            @click="selectRequest(collection.id, request)"
+          <div
+            class="folder-row collection-row"
+            :class="{
+              on: activeFolder?.collection === collection.id && activeFolder.folder === null,
+            }"
+            :title="collection.source ?? collection.name"
+            @click="selectCollection(collection)"
           >
-            <span class="method">{{ request.method }}</span>
-            <span class="request-name">{{ request.name }}</span>
-          </button>
+            <button
+              type="button"
+              class="chevron"
+              :title="collapsedCollections.includes(collection.id) ? '展开' : '收起'"
+              @click.stop="toggleCollection(collection.id)"
+            >
+              <ChevronRight
+                :size="13"
+                :class="{ open: !collapsedCollections.includes(collection.id) }"
+              />
+            </button>
+            <FileJson v-if="collection.source" :size="13" />
+            <FolderOpen v-else-if="!collapsedCollections.includes(collection.id)" :size="13" />
+            <Folder v-else :size="13" />
+            <span class="folder-name">{{ collection.name }}</span>
+          </div>
+          <template v-if="!collapsedCollections.includes(collection.id)">
+            <template v-for="row in treeRows(collection)" :key="rowKey(row)">
+              <div
+                v-if="row.kind === 'folder'"
+                class="folder-row"
+                :class="{
+                  on:
+                    activeFolder?.collection === collection.id &&
+                    activeFolder.folder === row.folder.id,
+                }"
+                :style="{ paddingLeft: `${16 + row.depth * 12}px` }"
+                :title="'双击重命名：' + row.folder.name"
+                @click="selectFolder(collection, row.folder)"
+                @dblclick.stop="beginRename(row.folder)"
+              >
+                <button
+                  type="button"
+                  class="chevron"
+                  :title="collapsedFolders.includes(row.folder.id) ? '展开' : '收起'"
+                  @click.stop="toggleFolder(row.folder.id)"
+                >
+                  <ChevronRight
+                    :size="13"
+                    :class="{ open: !collapsedFolders.includes(row.folder.id) }"
+                  />
+                </button>
+                <FolderOpen v-if="!collapsedFolders.includes(row.folder.id)" :size="13" />
+                <Folder v-else :size="13" />
+                <input
+                  v-if="editingFolder === row.folder.id"
+                  v-model="folderNameDraft"
+                  class="folder-name-input"
+                  spellcheck="false"
+                  @click.stop
+                  @keydown.enter.prevent="commitRename"
+                  @keydown.esc.prevent="editingFolder = null"
+                  @blur="commitRename"
+                />
+                <span v-else class="folder-name">{{ row.folder.name }}</span>
+                <button
+                  type="button"
+                  class="folder-remove"
+                  title="删除文件夹（接口移到集合根）"
+                  @click.stop="removeFolder(collection, row.folder)"
+                >
+                  <Trash2 :size="12" />
+                </button>
+              </div>
+              <button
+                v-else
+                type="button"
+                class="request-item"
+                :class="{ on: selected?.request === row.request.id }"
+                :style="{ paddingLeft: `${20 + row.depth * 12}px` }"
+                @click="selectRequest(collection.id, row.request)"
+              >
+                <span class="method">{{ row.request.method }}</span>
+                <span class="request-name">{{ row.request.name }}</span>
+              </button>
+            </template>
+          </template>
         </div>
         <div class="collections-actions">
           <UiButton variant="ghost" size="sm" @click="newRequest"
@@ -650,7 +1044,7 @@ onBeforeUnmount(() => {
           </UiButton>
         </div>
 
-        <div class="section">
+        <div class="section headers-section">
           <div class="section-head">
             <b>请求头</b>
             <button type="button" class="chip" @click="addHeader()">添加请求头</button>
@@ -684,7 +1078,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="section">
+        <div class="section body-section">
           <div class="section-head">
             <b>JSON 请求体</b>
             <button type="button" class="chip" @click="injectCampusBody">
@@ -693,29 +1087,35 @@ onBeforeUnmount(() => {
             <label class="check">
               <input v-model="draft.captureToken" type="checkbox" />保存返回的 accessToken
             </label>
+            <label class="check">
+              <input v-model="draft.followRedirects" type="checkbox" />跟随重定向
+            </label>
           </div>
           <textarea v-model="draft.body" spellcheck="false" rows="10" placeholder="{}" />
         </div>
 
-        <div v-if="response" class="section response">
-          <div class="response-head">
-            <span class="status" :class="statusTone">{{ response.status }}</span>
-            <span class="meta">{{ response.durationMs }} ms</span>
-            <span class="meta">{{ response.contentType || '未知类型' }}</span>
-            <span v-if="response.autoLogin" class="meta">已自动登录</span>
-          </div>
-          <details class="headers">
-            <summary>响应头（{{ response.headers.length }}）</summary>
-            <table>
-              <tbody>
-                <tr v-for="[name, value] in response.headers" :key="name + value">
-                  <th>{{ name }}</th>
-                  <td>{{ value }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </details>
-          <pre class="body">{{ prettyBody }}</pre>
+        <div class="section response-pane">
+          <template v-if="response">
+            <div class="response-head">
+              <span class="status" :class="statusTone">{{ response.status }}</span>
+              <span class="meta">{{ response.durationMs }} ms</span>
+              <span class="meta">{{ response.contentType || '未知类型' }}</span>
+              <span v-if="response.autoLogin" class="meta">已自动登录</span>
+            </div>
+            <details class="headers">
+              <summary>响应头（{{ response.headers.length }}）</summary>
+              <table>
+                <tbody>
+                  <tr v-for="[name, value] in response.headers" :key="name + value">
+                    <th>{{ name }}</th>
+                    <td>{{ value }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </details>
+            <pre class="body">{{ prettyBody }}</pre>
+          </template>
+          <div v-else class="empty response-empty">发送请求后在这里查看响应</div>
         </div>
       </div>
       <div v-else class="editor empty">选择左侧请求，或新建一个请求。</div>
@@ -739,7 +1139,7 @@ onBeforeUnmount(() => {
 }
 .panel-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 12px;
   min-height: 0;
 }
@@ -789,6 +1189,81 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary);
   font-size: 11px;
 }
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.folder-row:hover {
+  background: var(--surface-hover);
+}
+.folder-row.on {
+  color: var(--accent);
+  background: var(--accent-soft, var(--surface-subtle));
+}
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.folder-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  padding: 0 5px;
+  font: inherit;
+}
+.chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+.chevron svg {
+  transition: transform 0.15s var(--ease-out, ease);
+}
+.chevron svg.open {
+  transform: rotate(90deg);
+}
+.folder-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  opacity: 0;
+}
+.folder-row:hover .folder-remove {
+  opacity: 1;
+}
+.folder-remove:hover {
+  color: var(--danger);
+  background: var(--danger-soft, #fdefed);
+}
 .request-item {
   display: flex;
   align-items: center;
@@ -831,7 +1306,44 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+.headers-section {
+  flex: 0 0 auto;
+  height: 170px;
+  overflow: auto;
+}
+.body-section {
+  flex: 0 0 auto;
+  height: 180px;
+}
+.body-section textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+.response-pane {
+  flex: 0 0 auto;
+  height: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.response-pane .headers {
+  flex: 0 1 auto;
+  max-height: 170px;
+  overflow: auto;
+}
+.response-pane .body {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.response-empty {
+  display: grid;
+  place-items: center;
+  flex: 1;
 }
 .url-row {
   display: flex;
@@ -1010,7 +1522,7 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
   .collections {
-    max-height: 220px;
+    max-height: 240px;
   }
 }
 </style>
