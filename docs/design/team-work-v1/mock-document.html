@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · Team Work 实验文档</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .doc-top { display: flex; align-items: center; gap: 12px; padding: 18px 28px 0; }
+  .back { color: var(--text-secondary); font-size: 12.5px; }
+  .view-switch { margin-left: auto; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+  .view-switch span { display: flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 6px; color: var(--text-secondary); font-size: 12px; }
+  .view-switch span.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .page { padding-top: 16px; }
+  .doc-layout { max-width: 980px; margin: 0 auto; }
+  .doc-body h2 { font-size: 18px; }
+  .doc-body p { font-size: 13.5px; }
+  .doc-body li { font-size: 13.5px; }
+  .doc-body table { font-size: 12.5px; }
+  .doc-body .formula { margin: 12px 0; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-secondary); font-family: var(--font-mono); font-size: 12.5px; }
+  .supplement { margin-top: 14px; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>XJTU Launcher</div>
+  <a>主页</a><a>Agent</a><a>社区</a><a>畅行校园</a><a>工作台</a><a>课表</a>
+  <a>预约中心</a><a>个人画像</a><a>资料库</a><div class="gap"></div>
+  <a class="on">Team Work</a>
+</aside>
+<main class="main">
+  <div class="doc-top">
+    <span class="back">← 实验记录</span>
+    <div class="view-switch"><span class="on">阅读</span><span>编辑</span></div>
+    <button class="btn">导出 .md</button>
+  </div>
+  <div class="page">
+    <div class="doc-layout">
+      <div>
+        <article class="sheet">
+          <header class="doc-head">
+            <div class="eyebrow"><span>实验笔记 · Markdown</span><span class="saved">已同步</span></div>
+            <h1>第 3 组样片直流老化实验记录</h1>
+            <div class="doc-meta"><span>2026-11-18</span><span>林清</span><span>2,846 字符</span></div>
+            <p class="doc-summary">在 85℃、1 mA 恒流条件下记录第三组样片的电压漂移，并与第二批样片对比。重点观察 24 h 后的加速老化趋势。</p>
+            <div style="display:flex;gap:6px;margin-top:12px"><span class="tag blue">测试</span><span class="tag">老化</span></div>
+          </header>
+          <div class="doc-body">
+            <h2>一、实验目的</h2>
+            <p>验证第三组配方样片在持续直流负载下的稳定性，比较不同烧结温度对电压漂移的影响，为后续高温高湿实验筛选工艺窗口。</p>
+            <h2>二、实验条件</h2>
+            <table>
+              <thead><tr><th>项目</th><th>参数</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td>环境温度</td><td>85 ± 1 ℃</td><td>恒温箱，样片独立放置</td></tr>
+                <tr><td>负载电流</td><td>1 mA DC</td><td>恒流源，连续 72 h</td></tr>
+                <tr><td>样片数量</td><td>6 片</td><td>1100 / 1150 / 1200℃ 各 2 片</td></tr>
+              </tbody>
+            </table>
+            <h2>三、测量与结果</h2>
+            <p>每 6 h 记录一次端电压，按下式计算电压漂移率：</p>
+            <div class="formula">ΔU / U₀ = (Uₜ − U₀) / U₀ × 100%</div>
+            <p>前三组样片的平均漂移率如下。1150℃ 烧结样片在 24 h 后仍保持较低漂移，1200℃ 组出现明显上升。</p>
+            <table>
+              <thead><tr><th>烧结温度</th><th>0 h 电压 / V</th><th>24 h 漂移</th><th>72 h 漂移</th></tr></thead>
+              <tbody>
+                <tr><td>1100℃</td><td>412</td><td>+1.8%</td><td>+4.6%</td></tr>
+                <tr><td>1150℃</td><td>438</td><td>+1.1%</td><td>+2.9%</td></tr>
+                <tr><td>1200℃</td><td>421</td><td>+3.4%</td><td>+7.2%</td></tr>
+              </tbody>
+            </table>
+            <h2>四、结论</h2>
+            <ul>
+              <li>1150℃ 组在 72 h 内漂移最小，暂定为本轮优选工艺。</li>
+              <li>1200℃ 组晶粒粗化，泄漏电流上升，需降低保温时间。</li>
+              <li>下一步补做 1150℃ 组的高温高湿加速实验，并补充 SEM 图片。</li>
+            </ul>
+            <div class="note">备注：第 4 片样片在 48 h 时夹具接触不良，数据已标记为异常，未计入平均值。</div>
+          </div>
+        </article>
+
+        <section class="supplement card">
+          <div class="card-head"><h3>补充笔记</h3><span class="meta">1 条</span></div>
+          <div class="note-row"><small>2026-11-20 · 陈默</small><p style="margin:4px 0 0">复测了 1200℃ 组的漏电流，确认不是夹具问题；下周补做 1150℃ 组的湿热实验。</p></div>
+        </section>
+        <section class="supplement card">
+          <div class="card-head"><h3>实验图片</h3><span class="meta">3 张</span></div>
+          <div style="display:flex;gap:10px">
+            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">SEM 形貌</div>
+            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">样片夹具</div>
+            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">漂移曲线</div>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <div class="side-card">
+          <h4>本文目录</h4>
+          <div class="toc">
+            <a>一、实验目的</a>
+            <a>二、实验条件</a>
+            <a>三、测量与结果</a>
+            <a>四、结论</a>
+          </div>
+          <div class="side-actions">
+            <button class="btn" style="width:100%;justify-content:center">编辑这篇记录</button>
+            <button class="btn" style="width:100%;justify-content:center">导出 Markdown</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+</body>
+</html>

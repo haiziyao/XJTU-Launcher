@@ -1,0 +1,5 @@
+[
+  { "id": "e12", "title": "第 3 组样片直流老化实验记录", "recorder": "林清", "date": "2026-11-18", "summary": "85℃、1 mA 恒流条件下记录 72 h 电压漂移。", "tags": [{ "id": "t3", "name": "测试", "color": "#1f6fe5" }, { "id": "t4", "name": "老化", "color": "#7a8fb8" }] },
+  { "id": "e11", "title": "不同烧结温度下的晶粒生长对比", "recorder": "周远", "date": "2026-11-12", "summary": "三组样片的 SEM 形貌与平均粒径对比。", "tags": [{ "id": "t2", "name": "制备", "color": "#2c8653" }, { "id": "t5", "name": "分析", "color": "#a66a12" }] },
+  { "id": "e10", "title": "第二批样片电性能复测", "recorder": "陈默", "date": "2026-11-04", "summary": "复测压敏电压、非线性系数与漏电流。", "tags": [{ "id": "t3", "name": "测试", "color": "#1f6fe5" }] }
+]

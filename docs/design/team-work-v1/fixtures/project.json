@@ -1,0 +1,19 @@
+{
+  "id": "proj_demo",
+  "name": "高性能压敏电阻的配方与老化特性研究",
+  "intro": "围绕高电位梯度压敏电阻，记录配方设计、样片制备、电性能测试与直流老化实验。",
+  "progressSteps": ["配方设计", "样片制备", "电性能测试", "直流老化", "湿热老化", "结题报告"],
+  "currentStep": 3,
+  "stats": { "experiments": 12, "addedThisWeek": 2, "pendingTodos": 3, "members": 5, "attachments": 2 },
+  "people": {
+    "members": [
+      { "id": "m1", "name": "林清", "className": "电气 2022", "studentNo": "0000001", "phone": "000-0000-0001", "role": "owner" },
+      { "id": "m2", "name": "周远", "className": "材料 2022", "studentNo": "0000002", "phone": "000-0000-0002", "role": "editor" }
+    ],
+    "advisors": [{ "id": "a1", "name": "王教授", "contact": "000-0000-0100" }]
+  },
+  "attachments": [
+    { "id": "at1", "fileId": "f1", "name": "压敏电阻实验方案_v3.pdf", "size": 2457600 },
+    { "id": "at2", "fileId": "f2", "name": "2026-11-18_第三组样片原始数据.xlsx", "size": 880640 }
+  ]
+}

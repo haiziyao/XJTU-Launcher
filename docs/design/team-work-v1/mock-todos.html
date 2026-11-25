@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · Team Work 待办</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>XJTU Launcher</div>
+  <a>主页</a><a>Agent</a><a>社区</a><a>畅行校园</a><a>工作台</a><a>课表</a>
+  <a>预约中心</a><a>个人画像</a><a>资料库</a><div class="gap"></div>
+  <a class="on">Team Work</a>
+</aside>
+<main class="main">
+  <div class="top">
+    <div class="title-wrap">
+      <h1 class="title">待办</h1>
+      <p class="subtitle">意见与 TODO · 3 项待处理 · 删除后可在历史中恢复</p>
+    </div>
+    <div class="top-actions"><button class="btn primary">＋ 创建 TODO</button></div>
+  </div>
+  <div class="ptabs"><div class="ptab">概览</div><div class="ptab">实验记录</div><div class="ptab on">待办</div></div>
+  <div class="page">
+    <div class="grid-2" style="grid-template-columns:minmax(0,1fr) 400px">
+      <section class="card">
+        <div class="card-head"><h3>新建 TODO</h3><span class="meta">标题、截止日期与详情为必填</span></div>
+        <div class="form-grid">
+          <label class="field wide">标题<input value="完成第三组样片直流老化测试"></label>
+          <label class="field">紧急程度<select><option>红色（紧急）</option><option>橙色（较高）</option><option>黄色（普通）</option><option>绿色（低）</option></select></label>
+          <label class="field">截止日期<input type="date" value="2026-11-25"></label>
+          <label class="field wide">详情<textarea rows="6">恒流源已预热，今天下班前记录 72 h 数据；异常样片单独标注。</textarea></label>
+        </div>
+        <div class="form-actions"><button class="btn">取消</button><button class="btn primary">创建 TODO</button></div>
+      </section>
+
+      <div>
+        <section class="card">
+          <div class="card-head"><h3>当前 TODO</h3><span class="meta">待处理 3 项</span></div>
+          <div class="todo-list">
+            <div class="todo-item"><span class="dot critical"></span><div class="body"><div class="row"><b>完成第三组样片直流老化测试</b></div><p>恒流源已预热，今天下班前记录 72 h 数据；异常样片单独标注。</p></div><div class="foot"><span class="due overdue">今天</span></div></div>
+            <div class="todo-item"><span class="dot high"></span><div class="body"><div class="row"><b>整理 SEM 图片并标注粒径</b></div><p>把 1100/1150/1200℃ 三组图片统一比例尺，导出 PNG 后放进实验记录。</p></div><div class="foot"><span class="due">明天</span></div></div>
+            <div class="todo-item"><span class="dot medium"></span><div class="body"><div class="row"><b>更新本周项目周报</b></div><p>汇总本周实验进展、异常数据与下周计划。</p></div><div class="foot"><span>周五</span></div></div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+          <div class="card-head"><h3>历史 TODO</h3><span class="meta">逻辑删除 · 1 条</span></div>
+          <div class="todo-list">
+            <div class="todo-item history"><span class="check"></span><div class="body"><div class="row"><b>补齐第二批样片尺寸记录</b></div><p>已补录到 2026-10-27 实验记录。</p></div><div class="foot"><span>恢复</span></div></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+</body>
+</html>
