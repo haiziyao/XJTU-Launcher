@@ -1,7 +1,7 @@
 //! Shared application state and helpers used by every Tauri command module.
 
 use std::path::PathBuf;
-use std::sync::{atomic::AtomicU64, Mutex};
+use std::sync::{atomic::AtomicU64, Arc, Mutex, OnceLock};
 use tauri::WebviewWindow;
 
 #[derive(Default)]
@@ -14,6 +14,8 @@ pub(crate) struct AppState {
     /// direct-only tool cannot sign in twice at the same time.
     pub(crate) direct_lock: tokio::sync::Mutex<()>,
     pub(crate) generation: AtomicU64,
+    /// Loaded once in `setup`; every campus read goes through it.
+    pub(crate) auth_context: OnceLock<Arc<crate::context::LoginContext>>,
     pub(crate) auth: crate::auth::Manager,
     pub(crate) school_lock: tokio::sync::Mutex<()>,
     pub(crate) evaluations: crate::school::evaluation::Manager,
@@ -28,6 +30,15 @@ pub(crate) struct AppState {
     pub(crate) storage_lock: tokio::sync::Mutex<()>,
     /// App-only font files, downloads and their index.
     pub(crate) fonts: crate::fonts::Manager,
+}
+
+impl AppState {
+    pub(crate) fn login(&self) -> &crate::context::LoginContext {
+        self.auth_context
+            .get()
+            .expect("login context initialized in setup")
+            .as_ref()
+    }
 }
 
 pub(crate) fn accounts_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {

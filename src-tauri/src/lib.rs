@@ -18,7 +18,7 @@ pub(crate) use features::{
     community, community_pack, fonts, icons, library, personal_image, pet_desktop, resources,
     updates,
 };
-pub(crate) use identity::{accounts, auth};
+pub(crate) use identity::{accounts, auth, context};
 pub(crate) use plugins::{capture as capture_store, settings as plugin_settings};
 
 use tauri::Manager;
@@ -44,6 +44,12 @@ pub fn run() {
         .manage(features::http_panel::State::default())
         .setup(|app| {
             vault::initialize(storage::home(app.handle())?)?;
+            // One login runtime for every page. Loading here means the first
+            // query does not have to read and decrypt auth.json again.
+            let login = std::sync::Arc::new(context::LoginContext::bootstrap(accounts_path(app.handle())?));
+            if app.state::<AppState>().auth_context.set(login).is_err() {
+                return Err("登录上下文重复初始化".into());
+            }
             // Moves the agent data and MCP config older builds wrote to
             // ~/.xjtu-launcher into the single data folder; the credentials
             // file next to them stays where the convention says it lives.

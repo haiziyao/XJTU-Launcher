@@ -87,7 +87,7 @@ impl From<&Account> for Profile {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Book {
     pub active_id: Option<String>,
