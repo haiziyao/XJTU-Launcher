@@ -11,13 +11,17 @@
   .view-switch span { display: flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 6px; color: var(--text-secondary); font-size: 12px; }
   .view-switch span.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
   .page { padding-top: 16px; }
-  .doc-layout { max-width: 980px; margin: 0 auto; }
-  .doc-body h2 { font-size: 18px; }
-  .doc-body p { font-size: 13.5px; }
-  .doc-body li { font-size: 13.5px; }
-  .doc-body table { font-size: 12.5px; }
-  .doc-body .formula { margin: 12px 0; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-secondary); font-family: var(--font-mono); font-size: 12.5px; }
-  .supplement { margin-top: 14px; }
+  .doc-layout { max-width: 880px; margin: 0 auto; }
+  .doc-body h1, .doc-body h2 { display: none; }
+  .doc-body p, .doc-body li { font-size: 13.5px; }
+  .doc-body ol { margin: 10px 0; padding-left: 22px; line-height: 1.9; color: #3e4c61; }
+  .image-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
+  .image-grid figure { margin: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-subtle); }
+  .image-grid .ph { height: 150px; display: grid; place-items: center; background: linear-gradient(135deg,#f4f6f9,#e8edf5); color: var(--text-tertiary); font-size: 11.5px; }
+  .image-grid figcaption { padding: 6px 9px; color: var(--text-tertiary); font-size: 11px; border-top: 1px solid var(--divider); }
+  .inline-note { margin: 16px 0; padding: 10px 12px; border-left: 3px solid var(--accent-soft); background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; line-height: 1.8; }
+  .doc-footer { display: flex; align-items: center; gap: 10px; padding: 12px 34px; border-top: 1px solid var(--divider); color: var(--text-tertiary); font-size: 11.5px; }
+  .doc-footer .grow { flex: 1; }
 </style>
 </head>
 <body>
@@ -35,77 +39,33 @@
   </div>
   <div class="page">
     <div class="doc-layout">
-      <div>
-        <article class="sheet">
-          <header class="doc-head">
-            <div class="eyebrow"><span>实验笔记 · Markdown</span><span class="saved">已同步</span></div>
-            <h1>第 3 组样片直流老化实验记录</h1>
-            <div class="doc-meta"><span>2026-11-18</span><span>林清</span><span>2,846 字符</span></div>
-            <p class="doc-summary">在 85℃、1 mA 恒流条件下记录第三组样片的电压漂移，并与第二批样片对比。重点观察 24 h 后的加速老化趋势。</p>
-            <div style="display:flex;gap:6px;margin-top:12px"><span class="tag blue">测试</span><span class="tag">老化</span></div>
-          </header>
-          <div class="doc-body">
-            <h2>一、实验目的</h2>
-            <p>验证第三组配方样片在持续直流负载下的稳定性，比较不同烧结温度对电压漂移的影响，为后续高温高湿实验筛选工艺窗口。</p>
-            <h2>二、实验条件</h2>
-            <table>
-              <thead><tr><th>项目</th><th>参数</th><th>说明</th></tr></thead>
-              <tbody>
-                <tr><td>环境温度</td><td>85 ± 1 ℃</td><td>恒温箱，样片独立放置</td></tr>
-                <tr><td>负载电流</td><td>1 mA DC</td><td>恒流源，连续 72 h</td></tr>
-                <tr><td>样片数量</td><td>6 片</td><td>1100 / 1150 / 1200℃ 各 2 片</td></tr>
-              </tbody>
-            </table>
-            <h2>三、测量与结果</h2>
-            <p>每 6 h 记录一次端电压，按下式计算电压漂移率：</p>
-            <div class="formula">ΔU / U₀ = (Uₜ − U₀) / U₀ × 100%</div>
-            <p>前三组样片的平均漂移率如下。1150℃ 烧结样片在 24 h 后仍保持较低漂移，1200℃ 组出现明显上升。</p>
-            <table>
-              <thead><tr><th>烧结温度</th><th>0 h 电压 / V</th><th>24 h 漂移</th><th>72 h 漂移</th></tr></thead>
-              <tbody>
-                <tr><td>1100℃</td><td>412</td><td>+1.8%</td><td>+4.6%</td></tr>
-                <tr><td>1150℃</td><td>438</td><td>+1.1%</td><td>+2.9%</td></tr>
-                <tr><td>1200℃</td><td>421</td><td>+3.4%</td><td>+7.2%</td></tr>
-              </tbody>
-            </table>
-            <h2>四、结论</h2>
-            <ul>
-              <li>1150℃ 组在 72 h 内漂移最小，暂定为本轮优选工艺。</li>
-              <li>1200℃ 组晶粒粗化，泄漏电流上升，需降低保温时间。</li>
-              <li>下一步补做 1150℃ 组的高温高湿加速实验，并补充 SEM 图片。</li>
-            </ul>
-            <div class="note">备注：第 4 片样片在 48 h 时夹具接触不良，数据已标记为异常，未计入平均值。</div>
+      <article class="sheet">
+        <header class="doc-head">
+          <div class="eyebrow"><span>实验笔记 · Markdown</span><span class="saved">已同步</span></div>
+          <h1>实验1--配料</h1>
+          <div class="doc-meta"><span>2026-04-17</span><span>记录人</span><span>1,095 字符</span></div>
+          <p class="doc-summary">本组记录四种配方（微米/纳米 ZnO 主相与不同添加剂比例）的配料过程、球磨参数和装料情况。</p>
+        </header>
+        <div class="doc-body">
+          <p>0. 配方详情：</p>
+          <ol>
+            <li>97 mol% ZnO（微米级）、1.5 mol% Bi₂O₃、0.5 mol% MnO₂、0.5 mol% Sb₂O₃、0.5 mol% Co₂O₃；</li>
+            <li>97 mol% ZnO（纳米级），添加剂比例同上；</li>
+            <li>在配方 1 基础上调整 Bi₂O₃ 与 Sb₂O₃ 比例；</li>
+            <li>在配方 2 基础上调整球磨时间。</li>
+          </ol>
+          <p>按编号称量后加入球磨罐，加入无水乙醇，球磨 8 h。球磨完成后转移至烧杯，覆盖锡纸并扎孔，准备烘干。</p>
+          <div class="image-grid">
+            <figure><div class="ph">实验图片 · 1</div><figcaption>称量后的粉体与球磨罐</figcaption></figure>
+            <figure><div class="ph">实验图片 · 2</div><figcaption>四组配方装料</figcaption></figure>
+            <figure><div class="ph">实验图片 · 3</div><figcaption>球磨机运行参数</figcaption></figure>
+            <figure><div class="ph">实验图片 · 4</div><figcaption>球磨后的浆料</figcaption></figure>
           </div>
-        </article>
-
-        <section class="supplement card">
-          <div class="card-head"><h3>补充笔记</h3><span class="meta">1 条</span></div>
-          <div class="note-row"><small>2026-11-20 · 陈默</small><p style="margin:4px 0 0">复测了 1200℃ 组的漏电流，确认不是夹具问题；下周补做 1150℃ 组的湿热实验。</p></div>
-        </section>
-        <section class="supplement card">
-          <div class="card-head"><h3>实验图片</h3><span class="meta">3 张</span></div>
-          <div style="display:flex;gap:10px">
-            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">SEM 形貌</div>
-            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">样片夹具</div>
-            <div style="width:120px;height:78px;border:1px solid var(--border);border-radius:8px;background:linear-gradient(135deg,#f4f6f9,#e8edf5);display:grid;place-items:center;color:var(--text-tertiary);font-size:11px">漂移曲线</div>
-          </div>
-        </section>
-      </div>
-      <aside>
-        <div class="side-card">
-          <h4>本文目录</h4>
-          <div class="toc">
-            <a>一、实验目的</a>
-            <a>二、实验条件</a>
-            <a>三、测量与结果</a>
-            <a>四、结论</a>
-          </div>
-          <div class="side-actions">
-            <button class="btn" style="width:100%;justify-content:center">编辑这篇记录</button>
-            <button class="btn" style="width:100%;justify-content:center">导出 Markdown</button>
-          </div>
+          <div class="inline-note">正文中的图片直接嵌在 Markdown 里；没有标题时右侧目录自动隐藏，不再显示空目录卡片。</div>
+          <p>下一步：将浆料移入烘干箱，记录烘干温度与时间；烘干后进行研磨、过筛和装瓶。</p>
         </div>
-      </aside>
+        <div class="doc-footer"><span>Markdown 文档</span><span class="grow"></span><span>4 张内联图片</span><button class="btn" style="height:28px">导出 .md</button></div>
+      </article>
     </div>
   </div>
 </main>

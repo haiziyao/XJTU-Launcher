@@ -11,6 +11,28 @@
 - 时间：ISO 8601；日期字段用 `YYYY-MM-DD`。
 - 分页暂不做：单团队实验量小，先一次返回；以后可加 `cursor`。
 
+## 0. 组织
+
+```http
+GET /organizations
+```
+
+```json
+[{
+  "id": "org_jxt",
+  "name": "JXT 实验组",
+  "role": "leader",
+  "memberCount": 5,
+  "experimentCount": 16,
+  "fileCount": 51,
+  "storage": { "kind": "syxt-media", "leaderToken": "active", "lastSyncAt": "2026-11-25T10:00:00+08:00" }
+}]
+```
+
+- 用户没有组织时返回 `[]`，前端显示空状态。
+- 只有一个组织时前端仍显示确认页。
+- 角色：`leader | editor | viewer`；成员管理暂不在本插件做。
+
 ## 1. 项目
 
 ```http
@@ -130,7 +152,37 @@ PATCH /projects/current/todos/{id}       { done?, deletedAt?, title?, level?, du
 
 `level`: `critical | high | medium | low`。删除写 `deletedAt`，恢复传 `deletedAt: null`；服务端保留历史。
 
-## 8. 文件
+## 8. 文件（思源 media）
+
+```http
+GET   /organizations/{orgId}/files?q=&type=
+POST  /organizations/{orgId}/files        multipart/form-data: file
+PATCH /organizations/{orgId}/files/{fileId}   { name }
+DELETE/organizations/{orgId}/files/{fileId}
+GET   /organizations/{orgId}/files/{fileId}/download
+```
+
+返回：
+
+```json
+{
+  "id": "f1", "name": "申请书.pdf", "size": 610732,
+  "contentType": "application/pdf", "uploader": "m1",
+  "createdAt": "2026-04-12T10:00:00+08:00",
+  "source": "syxt-media"
+}
+```
+
+- 上传、改名、删除：后端用**组织的组长令牌**调用思源 `/api/uploads`、`DELETE /api/uploads/{id}`；令牌加密托管，客户端拿不到。
+- 下载：后端解析 `/api/uploads/{id}/blob` 的一次性 media 直链，返回给客户端直接下载；文件流量不经过云端。
+- 令牌过期：返回 `409 leader_token_expired`，组长需要重新授权；其他成员只能读或等待。
+- 审计：每次写操作记录操作者、组织、文件、时间、结果；学校侧仍显示为组长的操作。
+- 单文件 20MB；类型白名单沿用原项目。
+- `GET /organizations/{orgId}/storage` 返回令牌状态与最近同步时间，前端显示但不返回令牌。
+
+## 9. 文件（历史草案）
+
+> 下面保留早期对象存储方案，供以后比较；当前选择思源 media + 组长令牌。
 
 ```http
 POST /files                        multipart/form-data: file
@@ -140,11 +192,10 @@ GET  /files/{id}                   -> 文件流（预览）
 GET  /files/{id}?download=1&name=方案.pdf -> 附件下载
 ```
 
-- 单文件 20MB；图片只接受 png/jpeg/webp/gif；其他附件按原项目白名单。
 - 服务端代理对象存储，客户端不接触密钥/预签名 URL。
 - 上传成功后才创建附件/图片记录；记录删除不自动删对象（由服务端清理策略决定）。
 
-## 9. Mock 数据
+## 10. Mock 数据
 
 前端先用固定 fixtures 渲染参考图：
 
@@ -155,9 +206,9 @@ GET  /files/{id}?download=1&name=方案.pdf -> 附件下载
 
 等接口确定后再换成真实请求；当前不做本地持久化，也不写数据库。
 
-## 10. 待定
+## 11. 待定
 
-- 团队/项目是多租户还是单项目？当前按 `/projects/current` 单项目写。
+- 组织是多租户还是单项目？当前按 `/organizations/{orgId}` 写；一个组织可有多个项目还是只有一个，需要定。
 - 角色：owner/editor/viewer 的权限矩阵；谁可以删除实验和附件。
 - 实验正文的存储形态：直接 `bodyMarkdown`，还是保留原项目「正文 note + 补充笔记」的拆分；建议 ApiHub 直接存 Markdown 字段，补充笔记单独表。
 - 文件去重、配额、病毒扫描、版权投诉。
