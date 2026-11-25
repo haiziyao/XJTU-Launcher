@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Component, Path, PathBuf},
+    sync::OnceLock,
 };
 use tauri::{AppHandle, Manager as _};
 
@@ -45,6 +46,9 @@ const HOME_DIR: &str = match option_env!("XJTU_LAUNCHER_HOME_DIR") {
 const FILE_DIR: &str = "xjtu-launcher-file";
 const STORE: &str = "storage.json";
 const STORE_VERSION: u32 = 2;
+/// A named runtime profile keeps a second app instance (another campus
+/// account, or a test run) away from the default credentials and settings.
+static PROFILE: OnceLock<Option<String>> = OnceLock::new();
 /// Staging folder created inside the target while a migration runs.
 const STAGING_PREFIX: &str = ".xjtu-migrate-";
 
@@ -143,15 +147,69 @@ pub struct Report {
     pub warnings: Vec<String>,
 }
 
-/// `~/.xjtu-launcher`. Created on demand; the credentials module tightens its
-/// permissions to 0700 at startup.
+/// Parses `XJTU_LAUNCHER_PROFILE` or `--profile <name>` once at startup.
+/// Profiles are deliberately restricted to a simple folder suffix.
+pub fn init_profile() -> Result<(), String> {
+    let from_env = std::env::var("XJTU_LAUNCHER_PROFILE").ok();
+    let profile = match from_env.filter(|value| !value.trim().is_empty()) {
+        Some(value) => Some(value),
+        None => {
+            let mut args = std::env::args().skip(1);
+            let mut found = None;
+            while let Some(arg) = args.next() {
+                if arg == "--profile" {
+                    found = args.next();
+                    break;
+                }
+                if let Some(value) = arg.strip_prefix("--profile=") {
+                    found = Some(value.to_string());
+                    break;
+                }
+            }
+            found
+        }
+    };
+    let profile = profile.map(|value| valid_profile(&value)).transpose()?;
+    PROFILE
+        .set(profile)
+        .map_err(|_| "运行配置已初始化".to_string())
+}
+
+fn valid_profile(value: &str) -> Result<String, String> {
+    let value = value.trim().to_ascii_lowercase();
+    if value.is_empty()
+        || value.len() > 32
+        || !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(
+            "profile 只能包含 1–32 个字母、数字、短横线或下划线，例如 --profile alice".into(),
+        );
+    }
+    Ok(value)
+}
+
+pub fn profile() -> Option<&'static str> {
+    PROFILE.get().and_then(|value| value.as_deref())
+}
+
+fn dir_name(base: &str) -> String {
+    match profile() {
+        Some(name) => format!("{base}-{name}"),
+        None => base.to_string(),
+    }
+}
+
+/// `~/.xjtu-launcher`, or `~/.xjtu-launcher-<profile>` for an isolated run.
+/// Created on demand; the credentials module tightens permissions at startup.
 pub fn home(app: &AppHandle) -> Result<PathBuf, String> {
     let home = app
         .path()
         .home_dir()
         .map_err(|_| "无法定位用户主目录")?
-        .join(HOME_DIR);
-    fs::create_dir_all(&home).map_err(|_| "无法创建 ~/.xjtu-launcher 目录")?;
+        .join(dir_name(HOME_DIR));
+    fs::create_dir_all(&home).map_err(|_| "无法创建应用数据目录")?;
     Ok(home)
 }
 
@@ -217,14 +275,15 @@ fn save_store(app: &AppHandle, file_dir: Option<&Path>) -> Result<(), String> {
 /// `~/Documents/xjtu-launcher-file`, or a visible folder in the home
 /// directory when the system has no Documents folder.
 pub fn default_file_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let folder = dir_name(FILE_DIR);
     if let Ok(documents) = app.path().document_dir() {
-        return Ok(documents.join(FILE_DIR));
+        return Ok(documents.join(folder));
     }
     Ok(app
         .path()
         .home_dir()
         .map_err(|_| "无法定位用户主目录")?
-        .join(FILE_DIR))
+        .join(folder))
 }
 
 /// The folder holding the user's own files. A value that is not an absolute
@@ -836,6 +895,16 @@ mod tests {
         assert!(home.join("cache/a.json").is_file());
         assert!(!old.join("device-id").exists());
         assert!(!old.join("cache").exists());
+    }
+
+    #[test]
+    fn profile_names_are_safe_folder_suffixes() {
+        assert_eq!(valid_profile(" Alice ").unwrap(), "alice");
+        assert_eq!(valid_profile("test_2").unwrap(), "test_2");
+        assert!(valid_profile("").is_err());
+        assert!(valid_profile("../alice").is_err());
+        assert!(valid_profile("alice/bob").is_err());
+        assert!(valid_profile(&"a".repeat(33)).is_err());
     }
 
     #[test]

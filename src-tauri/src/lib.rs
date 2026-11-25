@@ -36,6 +36,10 @@ pub(crate) use commands::{
 pub(crate) use state::{accounts_path, config_path, device_visitor, main_only, AppState};
 
 pub fn run() {
+    if let Err(error) = storage::init_profile() {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
     tauri::Builder::default()
         .manage(AppState::default())
         .manage(pet_desktop::State::default())
@@ -69,6 +73,11 @@ pub fn run() {
                 let _ = std::fs::create_dir_all(dir);
             }
             campus_browser::install_menu(app.handle())?;
+            if let Some(profile) = storage::profile() {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(&format!("XJTU Launcher · {profile}"));
+                }
+            }
             pet_desktop::initialize(app.handle())?;
             // Resume the endpoint only if the user left it on; a bind failure is
             // kept in the shared state so the personal page can show the reason.

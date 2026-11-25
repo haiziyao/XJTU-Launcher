@@ -65,6 +65,15 @@ open "src-tauri/target/release/bundle/macos/XJTU Launcher.app"
 
 2026-11-25 起，账号会话在进程内由 `LoginContext` 统一持有：启动加载一次，查询取快照，刷新函数经 `set_site`/`patch_account` 写回并校验账号代次；读查询会话失效时自动续登并重试一次，写操作不自动重试。实现与边界见 [校园登录运行时](architecture/AUTH.md)。
 
+### 多实例 / 多账号测试（2026-11-25）
+
+默认运行仍使用 `~/.xjtu-launcher` 与 `~/Documents/xjtu-launcher-file`。给启动参数 `--profile <name>`（或环境变量 `XJTU_LAUNCHER_PROFILE=<name>`）后，该实例改用 `~/.xjtu-launcher-<name>`、`~/Documents/xjtu-launcher-file-<name>`，凭据、设置、缓存、插件、Agent 与可见文件全部隔离；窗口标题会带上 profile。两个实例可以各登录一个校园账号，互不覆盖 `auth.json`。
+
+- macOS：`"/Applications/XJTU Launcher.app/Contents/MacOS/xjtu-launcher" --profile alice`
+- Windows：`xjtu-launcher.exe --profile alice`
+- 名字只允许 1–32 个字母、数字、`-`、`_`，会转小写；默认不加参数行为不变。
+- 两个实例默认都监听同一个 MCP 端口，测试时要错开端口或只开一个；插件设置与缓存已按 profile 分开。
+
 应用数据分两处，布局照 Codex 的 `~/.codex`：
 
 - `~/.xjtu-launcher`（隐藏，位置固定）：`config.json`、`auth.json`、`storage.json` 三个文件直接放在顶层；`cache/`、`plugins/`、`agent/` 与放零散小文件的 `state/`（`campus-accounts.enc`、`model-profiles.enc`、`device-id`、`pet-seen.json`、`timetable-custom.json`、`mcp.json`）在子文件夹。这一处不迁移。
