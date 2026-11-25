@@ -462,6 +462,10 @@ export const bridge = {
     requireNative();
     return invoke('fitness_cancel', input);
   },
+  async httpPanelReadDoc(path: string): Promise<string> {
+    requireNative();
+    return invoke('http_panel_read_doc', { path });
+  },
   async httpPanelStatus(): Promise<HttpPanelStatus> {
     requireNative();
     return invoke('http_panel_status');

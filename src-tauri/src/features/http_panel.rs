@@ -430,6 +430,30 @@ pub(crate) async fn http_panel_refresh_profile(
     })
 }
 
+/// Read an API document the user picked with the native dialog. Parsing happens
+/// in the frontend so API changes need neither a rebuild nor a restart.
+#[tauri::command]
+pub(crate) fn http_panel_read_doc(window: WebviewWindow, path: String) -> Result<String, String> {
+    crate::main_only(&window)?;
+    let file = std::path::PathBuf::from(path);
+    let extension = file
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if extension != "json" {
+        return Err("只支持 JSON 格式的 API 文档".into());
+    }
+    let metadata = std::fs::metadata(&file).map_err(|_| "读取文档失败：文件不存在".to_string())?;
+    if !metadata.is_file() {
+        return Err("请选择一个 API 文档文件".into());
+    }
+    if metadata.len() > 4 * 1024 * 1024 {
+        return Err("API 文档超过 4 MB".into());
+    }
+    std::fs::read_to_string(&file).map_err(|_| "读取文档失败，请确认文件为 UTF-8 编码".to_string())
+}
+
 #[tauri::command]
 pub(crate) fn http_panel_status(
     window: WebviewWindow,

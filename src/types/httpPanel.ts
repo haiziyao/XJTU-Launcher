@@ -55,6 +55,8 @@ export interface PanelCollection {
   id: string;
   name: string;
   requests: PanelRequest[];
+  /** Local OpenAPI / Postman JSON file this collection was parsed from. */
+  source?: string;
 }
 
 export interface PanelSettings {

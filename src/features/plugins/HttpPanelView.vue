@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { FolderPlus, Plus, RefreshCw, Send, Trash2, Upload } from 'lucide-vue-next';
+import { open } from '@tauri-apps/plugin-dialog';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
 import { bridge } from '../../shared/bridge';
+import { ACCESS_MARKER, CAMPUS_MARKER, DEFAULT_BASE, openApiRequests } from './openapi';
 import type {
   HttpPanelResponse,
   HttpPanelStatus,
@@ -15,9 +17,6 @@ import type {
 } from '../../types';
 
 const PLUGIN_ID = 'cn.xjtu.http-panel';
-const DEFAULT_BASE = 'https://api.xjtu-launcher.cn';
-const CAMPUS_MARKER = '{{campusCredential}}';
-const ACCESS_MARKER = '{{accessToken}}';
 
 const settings = ref<PanelSettings>({ collections: [] });
 const selected = ref<{ collection: string; request: string } | null>(null);
@@ -28,10 +27,13 @@ const loading = ref(false);
 const refreshing = ref(false);
 const error = ref('');
 const profileExpiry = ref<number | null>(null);
-const importInput = ref<HTMLInputElement | null>(null);
+const refreshingDocs = ref(false);
 
 const currentCollection = computed(() =>
   settings.value.collections.find((item) => item.id === selected.value?.collection),
+);
+const hasDocSources = computed(() =>
+  settings.value.collections.some((item) => Boolean(item.source)),
 );
 const prettyBody = computed(() => {
   const value = response.value?.body ?? '';
@@ -107,6 +109,18 @@ function seed(): PanelSettings {
           },
           {
             ...makeRequest('鉴权接口示例（/api/me）', 'GET', `${DEFAULT_BASE}/api/me`),
+            headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
+          },
+          {
+            ...makeRequest('首页接口（/api/index）', 'GET', `${DEFAULT_BASE}/api/index`),
+            headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
+          },
+          {
+            ...makeRequest(
+              '测试 · 首页接口（/api-test/index）',
+              'GET',
+              `${DEFAULT_BASE}/api-test/index`,
+            ),
             headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
           },
         ],
@@ -185,7 +199,8 @@ function migrate(settings: PanelSettings): boolean {
         request.url = `${request.url.replace(/\/api\/$/, '')}/api/me`;
         changed = true;
       }
-      const login = request.url.endsWith('/api/auth/login') || request.url.endsWith('/api-test/auth/login');
+      const login =
+        request.url.endsWith('/api/auth/login') || request.url.endsWith('/api-test/auth/login');
       if (login) {
         let studentNo = '';
         try {
@@ -193,11 +208,7 @@ function migrate(settings: PanelSettings): boolean {
         } catch {
           // Keep an invalid body irrelevant; the login contract needs a studentNo.
         }
-        const next = JSON.stringify(
-          { studentNo, campusCredential: CAMPUS_MARKER },
-          null,
-          2,
-        );
+        const next = JSON.stringify({ studentNo, campusCredential: CAMPUS_MARKER }, null, 2);
         if (request.body !== next) {
           request.body = next;
           request.captureToken = true;
@@ -220,6 +231,29 @@ function migrate(settings: PanelSettings): boolean {
         `{\n  "studentNo": "",\n  "campusCredential": "${CAMPUS_MARKER}",\n  "privacyAccepted": true,\n  "nickname": ""\n}`,
       );
       collection.requests.splice(index >= 0 ? index + 1 : collection.requests.length, 0, register);
+      changed = true;
+    }
+    if (
+      collection.name === '登录示例' &&
+      !collection.requests.some((request) => request.url.endsWith('/api/index'))
+    ) {
+      const origin = collection.requests[0]?.url.match(/^https?:\/\/[^/]+/)?.[0] ?? DEFAULT_BASE;
+      const index = collection.requests.findIndex((request) => request.url.endsWith('/api/me'));
+      const requests = [
+        {
+          ...makeRequest('首页接口（/api/index）', 'GET', `${origin}/api/index`),
+          headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
+        },
+        {
+          ...makeRequest('测试 · 首页接口（/api-test/index）', 'GET', `${origin}/api-test/index`),
+          headers: [{ key: 'Authorization', value: `Bearer ${ACCESS_MARKER}` }],
+        },
+      ];
+      collection.requests.splice(
+        index >= 0 ? index + 1 : collection.requests.length,
+        0,
+        ...requests,
+      );
       changed = true;
     }
   }
@@ -356,10 +390,6 @@ async function removeCurrent() {
   await persist();
 }
 
-function requestId(value: unknown): string {
-  return typeof value === 'string' && value ? value : uid('req');
-}
-
 function parsePostmanUrl(url: unknown): string {
   if (typeof url === 'string') return url;
   const value = url as Record<string, unknown> | null;
@@ -385,11 +415,17 @@ function fromPostmanItem(item: Record<string, unknown>, fallback: string): Panel
     : [];
   const bodyValue = request.body as Record<string, unknown> | undefined;
   const body = typeof bodyValue?.raw === 'string' ? bodyValue.raw : '';
+  const url = parsePostmanUrl(request.url);
   return {
-    id: requestId(item.id ?? request.id),
+    id:
+      typeof item.id === 'string' && item.id
+        ? item.id
+        : typeof request.id === 'string' && request.id
+          ? request.id
+          : `postman:${String(request.method ?? 'GET').toUpperCase()}:${url}`,
     name: String(item.name ?? request.name ?? fallback),
     method: String(request.method ?? 'GET').toUpperCase(),
-    url: parsePostmanUrl(request.url),
+    url,
     headers,
     body,
     captureToken: false,
@@ -411,40 +447,109 @@ function flattenPostman(items: unknown[], prefix: string): PanelRequest[] {
   return result;
 }
 
-async function importFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
+function parseDocument(
+  text: string,
+  fallbackName: string,
+): { name: string; requests: PanelRequest[] } {
+  const doc = JSON.parse(text) as Record<string, unknown>;
+  const info = doc.info as Record<string, unknown> | undefined;
+  if (typeof doc.openapi === 'string' || typeof doc.swagger === 'string') {
+    return {
+      name: `OpenAPI · ${String(info?.title ?? fallbackName)}`,
+      requests: openApiRequests(doc),
+    };
+  }
+  if (Array.isArray(doc.item)) {
+    return {
+      name: String(info?.name ?? fallbackName),
+      requests: flattenPostman(doc.item, String(info?.name ?? fallbackName)),
+    };
+  }
+  throw new Error('只支持 Postman Collection v2.1 或 OpenAPI JSON');
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+async function pickDoc() {
+  let picked: string | string[] | null = null;
   try {
-    const text = await file.text();
-    const doc = JSON.parse(text) as Record<string, unknown>;
-    if (!Array.isArray(doc.item)) {
-      error.value = '只支持 Postman Collection v2.1（JSON）';
-      return;
-    }
-    const requests = flattenPostman(doc.item, String((doc.info as Record<string, unknown>)?.name ?? file.name));
-    if (!requests.length) {
+    picked = await open({
+      multiple: false,
+      directories: false,
+      title: '选择 API 文档',
+      filters: [{ name: 'API 文档', extensions: ['json'] }],
+    });
+  } catch (e) {
+    error.value = `打开文件选择器失败：${e instanceof Error ? e.message : String(e)}`;
+    return;
+  }
+  if (!picked || Array.isArray(picked)) return;
+  try {
+    const parsed = parseDocument(await bridge.httpPanelReadDoc(picked), baseName(picked));
+    if (!parsed.requests.length) {
       error.value = '导入的文档里没有可用的请求';
       return;
     }
-    const info = doc.info as Record<string, unknown> | undefined;
     const collection: PanelCollection = {
       id: uid('col'),
-      name: String(info?.name ?? file.name.replace(/\.json$/i, '')),
-      requests,
+      name: parsed.name,
+      requests: parsed.requests,
+      source: picked,
     };
     settings.value.collections.push(collection);
-    selectRequest(collection.id, requests[0]);
+    selectRequest(collection.id, collection.requests[0]);
     await persist();
   } catch (e) {
     error.value = `导入失败：${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
+async function refreshDocs(silent = false) {
+  const collections = settings.value.collections.filter((item) => item.source);
+  if (!collections.length || refreshingDocs.value) return;
+  refreshingDocs.value = true;
+  let updated = 0;
+  for (const collection of collections) {
+    try {
+      const parsed = parseDocument(
+        await bridge.httpPanelReadDoc(collection.source as string),
+        baseName(collection.source as string),
+      );
+      if (!parsed.requests.length) continue;
+      collection.name = parsed.name;
+      collection.requests = parsed.requests;
+      updated += 1;
+    } catch (e) {
+      if (!silent) {
+        error.value = `刷新 ${collection.name} 失败：${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+  }
+  if (!updated) {
+    refreshingDocs.value = false;
+    return;
+  }
+  const collection = currentCollection.value;
+  if (collection) {
+    const request = collection.requests.find((item) => item.id === selected.value?.request);
+    if (request) {
+      // The document is the source of truth after a refresh.
+      draft.value = cloneRequest(request);
+    } else {
+      selectRequest(collection.id, collection.requests[0]);
+    }
+  }
+  await persist();
+  refreshingDocs.value = false;
+}
+
 onMounted(async () => {
   await load();
   await loadStatus();
+  // Re-parse any imported document so doc edits show up without rebuilding.
+  await refreshDocs(true);
 });
 onBeforeUnmount(() => {
   saveDraft();
@@ -456,7 +561,10 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="desktop-page http-panel">
-    <PageHeader title="接口调试" description="Postman 式请求；系统 token 由后台注入，首次 Bearer 请求会自动登录获取 accessToken">
+    <PageHeader
+      title="接口调试"
+      description="Postman 式请求；系统 token 由后台注入，首次 Bearer 请求会自动登录获取 accessToken"
+    >
       <template #actions>
         <UiButton variant="ghost" :disabled="refreshing" @click="refreshCampusToken">
           <RefreshCw :size="14" :class="{ spin: refreshing }" />刷新学籍 token
@@ -479,21 +587,26 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="icon-btn"
-            title="导入 Postman Collection"
-            @click="importInput?.click()"
+            title="选择 Postman Collection / OpenAPI JSON 文件"
+            @click="pickDoc"
           >
             <Upload :size="15" />
           </button>
-          <input
-            ref="importInput"
-            type="file"
-            accept="application/json,.json"
-            hidden
-            @change="importFile"
-          />
+          <button
+            v-if="hasDocSources"
+            type="button"
+            class="icon-btn"
+            title="重新解析本地文档"
+            :disabled="refreshingDocs"
+            @click="refreshDocs()"
+          >
+            <RefreshCw :size="15" :class="{ spin: refreshingDocs }" />
+          </button>
         </div>
         <div v-for="collection in settings.collections" :key="collection.id" class="collection">
-          <div class="collection-name">{{ collection.name }}</div>
+          <div class="collection-name" :title="collection.source ?? collection.name">
+            {{ collection.name }}
+          </div>
           <button
             v-for="request in collection.requests"
             :key="request.id"
@@ -507,14 +620,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="collections-actions">
-          <UiButton variant="ghost" size="sm" @click="newRequest"><Plus :size="13" />新建请求</UiButton>
-          <UiButton
-            v-if="draft"
-            variant="ghost"
-            size="sm"
-            danger
-            @click="removeCurrent"
+          <UiButton variant="ghost" size="sm" @click="newRequest"
+            ><Plus :size="13" />新建请求</UiButton
           >
+          <UiButton v-if="draft" variant="ghost" size="sm" danger @click="removeCurrent">
             <Trash2 :size="13" />删除
           </UiButton>
         </div>
@@ -523,10 +632,19 @@ onBeforeUnmount(() => {
       <div v-if="draft" class="editor">
         <div class="url-row">
           <select v-model="draft.method" class="method-select">
-            <option>GET</option><option>POST</option><option>PUT</option>
-            <option>PATCH</option><option>DELETE</option>
+            <option>GET</option>
+            <option>POST</option>
+            <option>PUT</option>
+            <option>PATCH</option>
+            <option>DELETE</option>
           </select>
-          <input v-model="draft.url" class="url-input" type="url" placeholder="请求地址" spellcheck="false" />
+          <input
+            v-model="draft.url"
+            class="url-input"
+            type="url"
+            placeholder="请求地址"
+            spellcheck="false"
+          />
           <UiButton variant="primary" :disabled="loading || !draft.url" @click="send">
             <Send :size="14" />{{ loading ? '请求中' : '发送' }}
           </UiButton>
@@ -548,7 +666,9 @@ onBeforeUnmount(() => {
               type="button"
               class="chip"
               :disabled="!token.masked"
-              :title="token.masked ? `Authorization: Bearer {{${token.id}}}` : '当前账号没有这个 token'"
+              :title="
+                token.masked ? `Authorization: Bearer {{${token.id}}}` : '当前账号没有这个 token'
+              "
               @click="addTokenHeader(token.id)"
             >
               {{ token.label }} {{ token.masked ?? '不可用' }}
@@ -589,7 +709,8 @@ onBeforeUnmount(() => {
             <table>
               <tbody>
                 <tr v-for="[name, value] in response.headers" :key="name + value">
-                  <th>{{ name }}</th><td>{{ value }}</td>
+                  <th>{{ name }}</th>
+                  <td>{{ value }}</td>
                 </tr>
               </tbody>
             </table>
@@ -603,49 +724,293 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.http-panel { display: flex; flex-direction: column; gap: 12px; }
-.spin { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.panel-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 12px; min-height: 0; }
-.collections { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
-.collections-head { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
-.collections-head b { flex: 1; color: var(--text); font-size: 13px; }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); }
-.icon-btn:hover { background: var(--surface-hover); }
-.collection { display: flex; flex-direction: column; gap: 2px; }
-.collection-name { padding: 6px 4px 2px; color: var(--text-tertiary); font-size: 11px; }
-.request-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); text-align: left; }
-.request-item:hover { background: var(--surface-hover); }
-.request-item.on { background: var(--accent-soft, var(--surface-subtle)); color: var(--accent); }
-.method { width: 42px; flex-shrink: 0; color: var(--text-tertiary); font-size: 10.5px; font-weight: 600; }
-.request-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-.collections-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
-.editor { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.url-row { display: flex; gap: 8px; }
-.method-select { width: 92px; height: 36px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 8px; }
-.url-input { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 10px; font-family: var(--font-mono); font-size: 12.5px; }
-.section { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel, var(--surface)); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.section-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.section-head b { flex: 1; font-size: 13px; }
-.chip { height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11.5px; }
-.chip:hover { border-color: var(--accent); color: var(--accent); }
-.check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
-.header-row { display: flex; gap: 6px; }
-.header-row input { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 0 8px; font-family: var(--font-mono); font-size: 12px; }
-.token-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.token-chips-label { color: var(--text-tertiary); font-size: 11.5px; }
-.empty { color: var(--text-tertiary); font-size: 12px; }
-textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--control-bg, #fff); color: var(--text); padding: 10px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; resize: vertical; }
-.response-head { display: flex; align-items: center; gap: 10px; }
-.status { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.status.ok { background: var(--success-soft, #ebf6ef); color: var(--success, #2c8653); }
-.status.danger { background: var(--danger-soft, #fdefed); color: var(--danger, #c23a2f); }
-.status.muted { background: var(--surface-sunken); color: var(--text-secondary); }
-.meta { color: var(--text-tertiary); font-size: 12px; }
-.headers summary { color: var(--text-secondary); font-size: 12.5px; cursor: pointer; }
-.headers table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
-.headers th, .headers td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--divider, var(--border)); vertical-align: top; word-break: break-all; }
-.headers th { color: var(--text-tertiary); font-weight: 500; width: 180px; }
-.body { margin: 0; padding: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
-@media (max-width: 900px) { .panel-layout { grid-template-columns: minmax(0, 1fr); } .collections { max-height: 220px; } }
+.http-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.panel-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+.collections {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel, var(--surface));
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+}
+.collections-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.collections-head b {
+  flex: 1;
+  color: var(--text);
+  font-size: 13px;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.icon-btn:hover {
+  background: var(--surface-hover);
+}
+.collection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.collection-name {
+  padding: 6px 4px 2px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.request-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+}
+.request-item:hover {
+  background: var(--surface-hover);
+}
+.request-item.on {
+  background: var(--accent-soft, var(--surface-subtle));
+  color: var(--accent);
+}
+.method {
+  width: 42px;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.request-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.collections-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.editor {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.url-row {
+  display: flex;
+  gap: 8px;
+}
+.method-select {
+  width: 92px;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  padding: 0 8px;
+}
+.url-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.section {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel, var(--surface));
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.section-head b {
+  flex: 1;
+  font-size: 13px;
+}
+.chip {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.header-row {
+  display: flex;
+  gap: 6px;
+}
+.header-row input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.token-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.token-chips-label {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+.empty {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+textarea {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  padding: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.response-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.status.ok {
+  background: var(--success-soft, #ebf6ef);
+  color: var(--success, #2c8653);
+}
+.status.danger {
+  background: var(--danger-soft, #fdefed);
+  color: var(--danger, #c23a2f);
+}
+.status.muted {
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.meta {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.headers summary {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.headers table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.headers th,
+.headers td {
+  text-align: left;
+  padding: 4px 8px;
+  border-top: 1px solid var(--divider, var(--border));
+  vertical-align: top;
+  word-break: break-all;
+}
+.headers th {
+  color: var(--text-tertiary);
+  font-weight: 500;
+  width: 180px;
+}
+.body {
+  margin: 0;
+  padding: 12px;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (max-width: 900px) {
+  .panel-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .collections {
+    max-height: 220px;
+  }
+}
 </style>
