@@ -182,7 +182,11 @@ h1 {
 
 .stage {
   position: relative;
-  height: clamp(250px, 40vh, 380px);
+  /* The screenshots are 1280×869. The frame keeps that ratio (minus the 28px
+     titlebar) so `cover` never has to crop them. */
+  --stage-h: clamp(250px, 40vh, 380px);
+  --shot-w: min(calc((var(--stage-h) - 28px) * 1.4729), 86vw);
+  height: var(--stage-h);
   perspective: 1500px;
   perspective-origin: 50% 45%;
 }
@@ -207,8 +211,9 @@ h1 {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 19%;
-  right: 19%;
+  left: calc(50% - var(--shot-w) / 2);
+  right: auto;
+  width: var(--shot-w);
   margin: 0;
   opacity: 0;
   transform: translate3d(0, 0, -260px) scale(.6);
@@ -272,18 +277,6 @@ h1 {
   transition: box-shadow .6s ease;
 }
 
-/* Soften where the tall screenshot is clipped by the card. */
-.window::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 64px;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 90%);
-  pointer-events: none;
-}
-
 .slide.is-prev .window,
 .slide.is-next .window {
   border-color: rgba(16, 18, 24, .16);
@@ -312,7 +305,7 @@ h1 {
 .titlebar i { width: 8px; height: 8px; border-radius: 50%; background: #e2e3e9; }
 .titlebar span { margin-left: 7px; font-size: 10.5px; color: #9aa0ad; letter-spacing: .04em; }
 
-.window img { width: 100%; height: calc(100% - 28px); object-fit: cover; object-position: top center; }
+.window img { width: 100%; height: calc(100% - 28px); object-fit: contain; object-position: center; }
 
 .arrow {
   position: absolute;
@@ -907,7 +900,7 @@ footer a:hover { border-bottom-color: var(--ink); }
   h1 { font-size: 40px; }
   .lede { margin-top: 8px; font-size: 14px; }
   .carousel { margin-top: 18px; }
-  .stage { height: clamp(230px, 38vh, 330px); }
+  .stage { --stage-h: clamp(230px, 38vh, 330px); }
   .carousel-foot { margin-top: 22px; gap: 8px; }
   .download { margin-top: 16px; }
 }
@@ -917,7 +910,7 @@ footer a:hover { border-bottom-color: var(--ink); }
   h1 { font-size: 34px; }
   .lede { display: none; }
   .carousel { margin-top: 14px; }
-  .stage { height: clamp(210px, 34vh, 290px); }
+  .stage { --stage-h: clamp(210px, 34vh, 290px); }
   .carousel-foot { margin-top: 18px; }
 }
 
@@ -961,8 +954,8 @@ footer a:hover { border-bottom-color: var(--ink); }
   .hero-stat { position: static; display: flex; width: max-content; margin: 0 0 14px auto; }
   h1 { font-size: 30px; }
   .lede { font-size: 14px; }
-  .stage { height: 220px; }
-  .slide { left: 6%; right: 6%; }
+  .stage { --stage-h: 220px; }
+  
   .slide.is-prev { opacity: .4; transform: translate3d(-58%, 0, -140px) scale(.84) rotateY(14deg); }
   .slide.is-next { opacity: .4; transform: translate3d(58%, 0, -140px) scale(.84) rotateY(-14deg); }
   .arrow { display: none; }
