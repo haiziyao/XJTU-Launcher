@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.xjtu.team-work",
+  "name": "Team Work",
+  "version": "0.1.0",
+  "category": "invention",
+  "author": "haiziyao",
+  "license": "MIT",
+  "description": "课题组的实验记录、待办与共享文件",
+  "details": "按项目组织实验记录：左索引右正文，读写在同一页；待办支持完成、删除与恢复；文件来自思源学堂网盘，由组长令牌读写。接口尚未上线，当前页面显示示例数据。",
+  "enabledByDefault": false,
+  "icon": "flask-conical",
+  "page": { "type": "teamWork" },
+  "widget": false
+}

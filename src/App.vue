@@ -65,6 +65,7 @@ import HttpPanelView from './features/plugins/HttpPanelView.vue';
 import DesktopPetView from './features/appearance/DesktopPetView.vue';
 import FontBeautifyView from './features/appearance/FontBeautifyView.vue';
 import LibraryView from './features/library/LibraryView.vue';
+import TeamWorkView from './features/teamwork/TeamWorkView.vue';
 import type { CaptureTarget } from './features/plugins/capture/target';
 import EmptyState from './components/ui/EmptyState.vue';
 import EntryIcon from './components/ui/EntryIcon.vue';
@@ -94,6 +95,7 @@ import './styles/campus-v2.css';
 import './styles/desktop-shell.css';
 import './styles/pet-toast.css';
 import './styles/pet-art.css';
+import './styles/teamwork.css';
 
 const route = ref('home');
 /** Set when 思源学堂 hands a lesson to the capture page; that page reads it on mount. */
@@ -1019,7 +1021,8 @@ onBeforeUnmount(() => {
               route === 'workbench' ||
               activePlugin?.page.type === 'campus' ||
               activePlugin?.page.type === 'pptCapture' ||
-              activePlugin?.page.type === 'library',
+              activePlugin?.page.type === 'library' ||
+              activePlugin?.page.type === 'teamWork',
           }"
         >
           <Transition name="drop">
@@ -1140,6 +1143,7 @@ onBeforeUnmount(() => {
                 @update="fontSettings = $event"
               />
               <LibraryView v-else-if="activePlugin?.page.type === 'library'" />
+              <TeamWorkView v-else-if="activePlugin?.page.type === 'teamWork'" />
               <HttpPanelView
                 v-else-if="activePlugin?.page.type === 'httpPanel'"
                 :key="activePlugin.id"

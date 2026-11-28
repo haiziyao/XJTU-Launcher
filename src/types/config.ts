@@ -80,7 +80,8 @@ export interface Plugin {
     | { type: 'desktopPet' }
     | { type: 'fontBeautify' }
     | { type: 'library' }
-    | { type: 'httpPanel' };
+    | { type: 'httpPanel' }
+    | { type: 'teamWork' };
   widget: boolean;
   /** Sidebar entry; absent means true. Pages opened from a workflow set false. */
   sidebar?: boolean;

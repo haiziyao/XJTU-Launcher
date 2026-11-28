@@ -15,6 +15,14 @@
 
 ## 现在做
 
+- [ ] **Team Work 插件（2026-11-28 前端实现，示例数据，接口未上线）**
+  - 来源：用户自己的 JXT 实验资料平台（Next.js + Prisma/MySQL + MinIO）。插件把功能收进 Launcher，作为内置插件，默认关闭。
+  - 界面：概览（项目身份、记录时间线、右侧待办 / 附件）、实验记录（左索引 + 右正文，同页读写）、待办（待处理 / 已完成 / 已删除）、文件（思源 media 列表）。参考图与逐页说明见 [team-work-v2](../../docs/design/team-work-v2/README.md)。
+  - 已实现：`plugins/cn.xjtu.team-work/plugin.json`；`manifest.rs` 的 `teamWork` 页面类型与 `cn.xjtu.team-work` 内置 ID；`src/features/teamwork/` 四个分区、`demo.ts` 演示数据、`src/styles/teamwork.css` 的共享零件；`App.vue` 路由与 `is-wide`。
+  - 数据：`/api/team` 未上线，页面读 `demo.ts` 并在页头标注「示例数据」；契约见 [API.md](../../docs/design/team-work-v1/API.md)，规划是用 ApiHub 社区 JWT。
+  - 未做：接口接入与替换 `demo.ts`；新建待办 / 上传 / 下载 / 导出 `.md` 等写操作（按「先预览、用户要求、再确认」实现）；组织选择页；标签与筛选；社区登录态复用。
+  - 验证（2026-11-28）：`vue-tsc`、Vitest 134 项、`vite build`、`cargo test plugins::` 12 项通过；界面未真机验证，由用户在验收包里自测。
+
 - [ ] **社区广场 v1（2026-11-10 实现，2026-11-11 补收藏与资源站点，待真机验收）**
   - 定位：随应用分发的只读校园内容库，先内置离线可用，后续通过 OSS 更新内容包；不是论坛、P2P 或用户数据同步。
   - 板块：社团 / 课程攻略 / 校园生活 / 生涯分享 / 资源站点；侧栏「社区」改为「社区广场」。2026-11-11 起 `links` 卡面名由「资源导航」改为「资源站点」。

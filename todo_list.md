@@ -89,6 +89,12 @@
 
 ## 插件
 
+- [ ] **Team Work 插件（cn.xjtu.team-work）**（进行中）
+  - 2026-11-28 用户同意按 [v2 参考图](docs/design/team-work-v2/) 开始实现；默认关闭，在插件中心手动开启。
+  - 已实现：插件清单与 `teamWork` 页面类型；`src/features/teamwork/` 的概览、实验记录（左索引 + 右正文、同页读写）、待办（完成 / 删除 / 恢复）、文件（搜索 + 类型 chip）；数据来自 `demo.ts`，页头标注「示例数据」。
+  - 未实现：`/api/team` 接口（后端未上线，契约见 [API.md](docs/design/team-work-v1/API.md)）；把 `demo.ts` 换成 `bridge` 读取；新建待办、上传、下载、改名、删除、导出 `.md`；组织选择页；标签与筛选；社区登录态复用。
+  - 写操作接入时必须按「先预览、用户要求、再确认」处理，失败不自动重试。
+
 - [ ] **资料库插件（cn.xjtu.library）**（进行中）
   - 2026-11-18 用户决定：侧栏独立入口、内置插件、默认启用；插件内可配置多个资料源；索引要**动态更新**，不做构建期快照。
   - 已实现：`features/library.rs` 只请求 `https://zyxf.top/api/folders/tree`（约 88 KB 元信息），缓存到 `~/.xjtu-launcher/cache/library/zyxf.json`，超过 24 小时或手动「同步」时刷新，离线继续用缓存；命令 `library_overview` / `library_facets` / `library_search` / `library_refresh`；页面 `LibraryView.vue`；只读工具 `library_search` 同时供本地 Agent 与个人页 MCP 端点使用。

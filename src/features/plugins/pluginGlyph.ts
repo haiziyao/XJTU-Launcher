@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Cat,
   Compass,
+  FlaskConical,
   Library,
   Palette,
   Presentation,
@@ -37,6 +38,8 @@ export function pluginGlyph(plugin: Plugin) {
       return Library;
     case 'httpPanel':
       return Terminal;
+    case 'teamWork':
+      return FlaskConical;
     default:
       return Compass;
   }
