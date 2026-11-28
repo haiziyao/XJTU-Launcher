@@ -33,6 +33,8 @@ export interface ForumPost {
   lastActivityAt: string | null;
   lastPostedAt: string | null;
   fetchedAt: string;
+  /** 来源枚举码：xjtu_app / unknown。 */
+  sourceCode?: string;
   source: ForumPostSource;
 }
 

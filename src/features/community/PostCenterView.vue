@@ -56,6 +56,16 @@ const categoryTabs = computed(() => [
 ]);
 const tagChips = computed(() => (meta.value?.tags ?? []).slice(0, 12));
 
+/** 来源枚举 → 展示名；未知来源不显示徽标。 */
+function sourceLabel(code: string | undefined): string {
+  switch (code) {
+    case 'xjtu_app':
+      return '交大门';
+    default:
+      return '';
+  }
+}
+
 /** 数据来源：名称由服务端提供，缺失时回落到站点域名。 */
 const sourceName = computed(() => meta.value?.source?.name?.trim() || '交大门');
 const sourceSite = computed(() => meta.value?.source?.site || 'xjtu.app');
@@ -208,16 +218,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer));
     <UiButton variant="ghost" class="back-button" @click="emit('back')">
       <ArrowLeft :size="15" />返回社区广场
     </UiButton>
-    <PageHeader title="帖子中心">
-      <template #description>
-        <span class="post-origin">
-          来自{{ sourceName }}（{{ sourceSite }}）的经验帖与讨论 ·
-          <button type="button" class="post-source-link" @click="bridge.openUrl(sourceUrl)">
-            前往{{ sourceName }}
-          </button>
-        </span>
-      </template>
-    </PageHeader>
+    <PageHeader title="帖子中心" description="西交论坛的经验帖与讨论，摘要与全文链接" />
 
     <section class="post-block">
       <div class="section-search-row">
@@ -340,6 +341,9 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer));
                 </span>
                 <span v-if="post.summaryKind === 1" class="section-item-badge is-ai">AI 摘要</span>
                 <span v-else-if="post.excerptKind === 0" class="section-item-badge">仅链接</span>
+                <span v-if="sourceLabel(post.sourceCode)" class="section-item-badge is-source">
+                  {{ sourceLabel(post.sourceCode) }}
+                </span>
                 <span class="section-item-date">
                   {{ post.author ? `${post.author} · ` : '' }}{{ formatDate(post.lastActivityAt) }}
                 </span>
@@ -428,6 +432,10 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer));
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+}
+.section-item-badge.is-source {
+  color: var(--text-tertiary);
+  border-color: var(--border);
 }
 .post-source {
   margin: 14px 0 0;
