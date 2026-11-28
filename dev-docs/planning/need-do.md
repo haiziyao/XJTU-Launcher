@@ -31,6 +31,8 @@
   - Agent 可用性：没有 Agent 插件、未开启搜索服务 Agent、未配置模型服务或模型不可达时禁用 Agent 模式并说明原因；`agentSidebarVisible` 只影响侧栏，不单独决定可用性。Agent 设置「基础设置」第一页新增「开启搜索服务 Agent」开关，字段 `agentSearchEnabled`，默认关闭。
   - 其他已确认：v1 只读；课程板块支持关键词搜索与课程号匹配（完全一致优先）；首批及后续内容由用户提供，不自行编造；非图片内容全模块 ≤10 MB、单条 ≤2 MB，图片不计入，超限内容放 OSS、不默认进安装包。
   - 现状：`CommunityView.vue` 已实现默认导航页（3 + 2 板块卡、中下部分搜索框、普通 / Agent 模式切换、板块「待开发」占位）；2026-11-11 新增「我的收藏」（板块卡右上角星标、顶部 84×84 紧凑方块、悬停两侧让位的横向展开动画、本机 `localStorage`）与资源站点页（推荐 + 分类二级标签、图标 / 标题 / 描述 / 标签 / 复制地址 / 打开站点）。资源站点数据来自 `resources/community/sites.json` 与图标目录，由 Rust `resource_sites` 校验读取，支持 `~/.xjtu-launcher/resources/community/` 覆盖。2026-11-14 补内容包管线：`community/` 源目录（`sections.json` + `items/<板块>/<slug>.json` + `.md` 正文 + 图片）、`scripts/build-community.mjs` 校验并生成 `community/pack.json`、Rust `features/community_pack.rs` 运行期重新校验并通过 `community_pack` 命令返回内置包或用户覆盖包；**当前包里有 0 条内容**，首批内容仍等用户提供来源与授权。2026-11-18 板块页与详情页已实现（`CommunitySectionView.vue`：板块内搜索、标签筛选、置顶 / 更新时间排序、过期与可能过期提示、详情页 `facts` 与 Markdown 正文、返回恢复滚动位置），前端通过 `bridge.communityPack()` 读取内容包；用户当日用验收包里的临时示例内容确认了样式。内容包 OSS 更新与官网 `/community/` 仍未做。
+  - 2026-11-28 登录门禁：进入社区广场先显示左右分栏登录页（左侧预览五个板块）。打开时先用 `/api/auth/register/lookup` 按学号查昵称：已注册显示「已有绑定账号」、昵称与完整学号（本地应用不做脱敏）；未注册显示「未注册账号」、学号、昵称输入与隐私同意勾选，不再先尝试登录。ApiHub 用当前校园账号的学号加学籍 token 登录，昵称可留空（默认真实姓名），注册后自动登录。`accessToken` 存入 `auth.json` 的 `sites["community"]`，按校园账号隔离，不返回页面、不写日志；每次进入用 `GET /api/me` 校验，401 时清掉本地登录态；退出登录只清除社区 token 并重新查询昵称与注册状态。对接 `XJTU-ApiHub` 的 `/api/auth/register/lookup`、`/api/auth/login`、`/api/auth/register` 与 `/api/me`。学籍 token 只检查「有没有」会踩过期问题：保存的 token 过期后 ApiHub 返回 401；现在登录前读 JWT `exp`，过期或缺失时自动用保存的密码走 `hello_login` 续期，ApiHub 仍拒绝时再续期重试一次。续期还暴露出图书馆明文跳转修复的误伤：Hello OAuth 的 HTTP 回调 `redirect_uri` 绑定 http，升级成 HTTPS 会让登录在页面间循环；`secure_redirect` 现在排除 Hello 与研究生的 HTTP 回调。学籍凭证已收口到 `commands/session.rs` 的 `profile_credential()`，社区登录与接口调试插件不再直接读 `sites["profile"].token`。
+  - 2026-11-28 资源站点内容：按用户要求，目录只保留仲英学辅（`https://zyxf.top/`，电信学部共享学习资料），删除教务、思源、图书馆、一卡通等全校服务入口；站点记录带「电信学部」标签。
   - 排期（2026-11-18 用户决定）：下一步优先做完社区的各个页面，顺序为「板块页与详情页参考图 → 板块页 / 详情页实现 → 前端读取内容包 → 全局搜索与课程号排序 → 首批内容 → OSS 更新与官网同步」。清单见 [待办清单](../../todo_list.md)。
   - 验证（2026-11-11）：前端 `vue-tsc`、Vitest 103 项、Prettier 通过；Rust 187 项测试、Clippy、`cargo fmt --check` 通过；打包后资源目录尚未真机核对。真实模型可达性与 Agent 回答未用真实 Key 验证。
   - 验证（2026-11-14 内容包）：Rust 218 项、Vitest 111 项、`npm run build`（含 `pack.json` 一致性检查）、Clippy、`cargo fmt --check` 与 Prettier 通过；构建脚本用临时目录跑过有效条目、图片内嵌与 5 类错误条目的冒烟测试。没有真实内容，也没有新增界面。
@@ -97,6 +99,7 @@
   - 附带修复：WebVPN 模式下附件 302 指向 `media.xjtu.edu.cn`，旧代码只认直连地址而报错；现在按模式映射并保持精确来源校验。
 - [ ] **学籍档案、图书馆、场馆页面真实账号联调**
   - 页面已实现；图书馆与场馆只在校园网直连下可用，需在校园网环境逐个验证。
+  - 2026-11-28：图书馆登录与楼层 / 区域 / 座位查询已在校园网直连用真实账号验证；学籍档案与场馆仍待验证。
 - [ ] **Windows 实机验收**
   - 安装、启动、校园登录、课表、自动更新都还没有 Windows 实机记录。
 - [ ] **0.4.0 → 0.5.2 真实升级链路**

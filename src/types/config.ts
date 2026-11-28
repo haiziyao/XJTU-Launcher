@@ -21,6 +21,11 @@ export interface AppConfig {
   widgets: string[];
   pluginOrder: string[];
   disabledPlugins: string[];
+  /**
+   * Enabled plugins whose sidebar entry the user hid. Only for settings-style
+   * plugins (主页主题, 字体美化): their effect keeps running without an entry.
+   */
+  sidebarHiddenPlugins: string[];
   hiddenPlugins: string[];
   /** Plugin layout generation; 1 means the built-in plugin centre. */
   pluginLayout: number;
@@ -81,7 +86,8 @@ export interface Plugin {
     | { type: 'fontBeautify' }
     | { type: 'library' }
     | { type: 'httpPanel' }
-    | { type: 'teamWork' };
+    | { type: 'teamWork' }
+    | { type: 'admin' };
   widget: boolean;
   /** Sidebar entry; absent means true. Pages opened from a workflow set false. */
   sidebar?: boolean;

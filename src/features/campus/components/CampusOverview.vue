@@ -309,7 +309,7 @@ async function loadGrades() {
   }
 }
 
-async function readTransactions(): Promise<CardTransaction[]> {
+async function readTransactions(force = false): Promise<CardTransaction[]> {
   const end = campusDateKey(Date.now());
   const start = campusDateKey(campusTimestamp(`${end} 00:00`) - 29 * 86400000);
   const rows: CardTransaction[] = [];
@@ -320,6 +320,7 @@ async function readTransactions(): Promise<CardTransaction[]> {
     const value = await directQuery<CardTransactions>(
       { type: 'cardTransactions', ...params },
       cacheName('cardTransactions', params),
+      force,
     );
     const batch = value.rows ?? [];
     rows.push(...batch);
@@ -328,14 +329,14 @@ async function readTransactions(): Promise<CardTransaction[]> {
   return rows;
 }
 
-async function loadCard() {
+async function loadCard(force = false) {
   if (directBlocked.value) return;
   busy.value.card = true;
   errors.value.card = '';
   try {
     const [info, rows] = await Promise.all([
-      directQuery<CardInfo>({ type: 'card' }, 'card'),
-      readTransactions(),
+      directQuery<CardInfo>({ type: 'card' }, 'card', force),
+      readTransactions(force),
     ]);
     card.value = info;
     transactions.value = rows;
@@ -418,7 +419,9 @@ function refresh() {
   void loadProfile();
   void loadGrades();
   if (!directBlocked.value) {
-    void loadCard();
+    // The button must show spend made minutes ago; card answers are cached for
+    // 180 s, so a normal load would serve the stale list.
+    void loadCard(true);
     void loadFitness();
   }
 }

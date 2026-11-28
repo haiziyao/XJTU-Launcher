@@ -20,10 +20,11 @@ const MAX_ITEM_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BODY_CHARS: usize = 40_000;
 
 /// Section id and the only icon name it may use; the order is fixed.
-const SECTIONS: [(&str, &str); 5] = [
+const SECTIONS: [(&str, &str); 6] = [
     ("clubs", "users"),
     ("courses", "book-open"),
     ("life", "map-pin"),
+    ("food", "utensils-crossed"),
     ("career", "compass"),
     ("links", "link"),
 ];
@@ -531,6 +532,7 @@ mod tests {
                 {{ "id": "clubs", "name": "社团", "description": "社团介绍", "icon": "users" }},
                 {{ "id": "courses", "name": "课程攻略", "description": "课程经验", "icon": "book-open" }},
                 {{ "id": "life", "name": "校园生活", "description": "办事指南", "icon": "map-pin" }},
+                {{ "id": "food", "name": "吃货天堂", "description": "美食推荐", "icon": "utensils-crossed" }},
                 {{ "id": "career", "name": "生涯分享", "description": "成长经验", "icon": "compass" }},
                 {{ "id": "links", "name": "资源站点", "description": "常用网站", "icon": "link" }}
               ],
@@ -543,7 +545,7 @@ mod tests {
     fn shipped_pack_is_valid_even_without_content() {
         let result = parse(BUILTIN.as_bytes()).expect("built-in pack should validate");
         assert_eq!(result.schema_version, 1);
-        assert_eq!(result.sections.len(), 5);
+        assert_eq!(result.sections.len(), SECTIONS.len());
         assert!(result.items.is_empty(), "no fabricated content is shipped");
     }
 

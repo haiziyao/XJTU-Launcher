@@ -48,12 +48,12 @@ pub async fn extra_grades(account: &Account, visitor: &str) -> Result<Vec<Value>
         .await
         .map_err(|_| "移动教务成绩查询失败")?;
     if !response.status().is_success() {
-        return Err(format!("移动教务成绩查询失败（HTTP {}）", response.status().as_u16()));
+        return Err(format!(
+            "移动教务成绩查询失败（HTTP {}）",
+            response.status().as_u16()
+        ));
     }
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|_| "移动教务成绩格式无效")?;
+    let body: Value = response.json().await.map_err(|_| "移动教务成绩格式无效")?;
     if body["code"].as_i64() != Some(200) {
         return Err("移动教务没有返回成绩".into());
     }
@@ -156,7 +156,10 @@ mod tests {
             split_code(" 高等数学（MATH1001） "),
             ("高等数学".into(), "MATH1001".into())
         );
-        assert_eq!(split_code("大学物理(上)"), ("大学物理(上)".into(), String::new()));
+        assert_eq!(
+            split_code("大学物理(上)"),
+            ("大学物理(上)".into(), String::new())
+        );
         assert_eq!(split_code("数据结构"), ("数据结构".into(), String::new()));
     }
 

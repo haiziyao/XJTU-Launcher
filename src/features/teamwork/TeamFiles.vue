@@ -1,18 +1,42 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Search } from 'lucide-vue-next';
+import { ask, open } from '@tauri-apps/plugin-dialog';
+import { Download, LoaderCircle, Search, Trash2, Upload } from 'lucide-vue-next';
 import type { TeamFile, TeamStorage } from '../../types';
-import { fileKind, fileLabel, formatSize, type FileKind } from './format';
+import UiButton from '../../components/ui/UiButton.vue';
+import { bridge } from '../../shared/bridge';
+import {
+  canDownload,
+  errorText,
+  fileKind,
+  fileLabel,
+  formatSize,
+  uploadExtensionAllowed,
+  type FileKind,
+} from './format';
 
 /**
- * 文件：一行存储说明 + 搜索与类型 chip + 表格。上传、下载、改名、删除都依赖
- * 组长令牌与思源 media，接口未接入前这些操作不可用。
+ * 文件：一行存储说明 + 搜索与类型 chip + 表格。上传与下载都经 ApiHub 代理，
+ * 组员不需要自己的思源会话；组长可在页面顶部把思源网盘授权给服务端。
  */
 const files = defineModel<TeamFile[]>('files', { required: true });
-defineProps<{ storage: TeamStorage }>();
+const props = defineProps<{
+  storage: TeamStorage;
+  orgId: string;
+  canWrite: boolean;
+  isLeader: boolean;
+}>();
+const emit = defineEmits<{ refresh: []; error: [message: string]; notice: [message: string] }>();
 
 const query = ref('');
 const kind = ref<'all' | FileKind>('all');
+const uploading = ref(false);
+const binding = ref(false);
+const downloading = ref('');
+const deleting = ref('');
+const busy = computed(
+  () => uploading.value || binding.value || !!downloading.value || !!deleting.value,
+);
 
 const kinds: { id: 'all' | FileKind; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -39,8 +63,83 @@ const visible = computed(() => {
     .filter((item) => kind.value === 'all' || fileKind(item) === kind.value)
     .filter((item) => !keyword || item.name.toLowerCase().includes(keyword));
 });
-/** 图片与 PDF 可以在应用内预览，其余只提供下载。 */
-const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file));
+/** 选文件 → 上传 → 用接口返回的新文件项刷新列表。 */
+async function upload() {
+  if (!props.canWrite || busy.value || !props.orgId) return;
+  const path = await open({ multiple: false, directory: false, title: '上传到团队文件' });
+  if (!path) return;
+  const name = path.split(/[\\/]/).pop() ?? '';
+  // 大小在后端用文件的真实 metadata 校验，这里先拦掉明显的错误类型。
+  if (!uploadExtensionAllowed(name)) {
+    emit('error', `不支持上传此类型的文件：${name}`);
+    return;
+  }
+  uploading.value = true;
+  try {
+    const created = await bridge.teamworkUploadFile(props.orgId, path);
+    if (created?.id) {
+      files.value = [created, ...files.value.filter((item) => item.id !== created.id)];
+    }
+    emit('notice', `已上传 ${name}`);
+    emit('refresh');
+  } catch (value) {
+    emit('error', errorText(value));
+  } finally {
+    uploading.value = false;
+  }
+}
+
+async function download(item: TeamFile) {
+  if (!canDownload(item) || busy.value) return;
+  downloading.value = item.id;
+  try {
+    const result = await bridge.teamworkDownloadFile(props.orgId, item.id, item.name);
+    emit('notice', `已保存到 ${result.path}`);
+  } catch (value) {
+    emit('error', errorText(value));
+  } finally {
+    downloading.value = '';
+  }
+}
+
+async function remove(item: TeamFile) {
+  if (!props.canWrite || busy.value) return;
+  const confirmed = await ask(`删除「${item.name}」？文件索引会被移除，思源网盘中的原文件不会自动清理。`, {
+    title: '删除团队文件',
+    kind: 'warning',
+    okLabel: '删除',
+    cancelLabel: '取消',
+  });
+  if (!confirmed) return;
+  deleting.value = item.id;
+  try {
+    await bridge.teamworkDeleteFile(props.orgId, item.id);
+    files.value = files.value.filter((entry) => entry.id !== item.id);
+    emit('notice', `已删除 ${item.name}`);
+    emit('refresh');
+  } catch (value) {
+    emit('error', errorText(value));
+  } finally {
+    deleting.value = '';
+  }
+}
+
+/** 组长把当前账号保存的思源会话交给服务端；cookie 不经过页面。 */
+async function bindStorage() {
+  if (!props.isLeader || busy.value) return;
+  binding.value = true;
+  try {
+    await bridge.teamworkBindStorage(props.orgId);
+    emit('notice', '思源网盘授权已更新');
+    emit('refresh');
+  } catch (value) {
+    emit('error', errorText(value));
+  } finally {
+    binding.value = false;
+  }
+}
+
+defineExpose({ upload });
 </script>
 
 <template>
@@ -50,9 +149,16 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
       <span>{{ storage.fileCount }} 个文件 · {{ formatSize(storage.totalBytes) }}</span>
       <span class="sep"></span>
       <span v-if="storage.leaderToken === 'active'">
-        组长令牌有效，{{ storage.expiresAt }} 到期
+        组长令牌有效{{ storage.expiresAt ? `，${storage.expiresAt} 到期` : '' }}
       </span>
-      <span v-else class="expired">组长令牌已过期，需要组长重新授权</span>
+      <span v-else-if="storage.leaderToken === 'expired'" class="expired">
+        组长令牌已过期，需要组长重新授权
+      </span>
+      <span v-else class="expired">尚未授权思源网盘</span>
+      <UiButton v-if="isLeader" size="sm" class="tw-bind" :disabled="busy" @click="bindStorage">
+        <LoaderCircle v-if="binding" :size="13" class="spinning" />
+        <span>{{ binding ? '授权中…' : '授权思源网盘' }}</span>
+      </UiButton>
     </div>
 
     <div class="tw-tools">
@@ -73,6 +179,11 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
         </button>
       </div>
       <span class="tw-sort">按修改时间倒序</span>
+      <UiButton v-if="canWrite" size="sm" variant="primary" :disabled="busy" @click="upload">
+        <LoaderCircle v-if="uploading" :size="13" class="spinning" />
+        <Upload v-else :size="13" />
+        <span>{{ uploading ? '上传中…' : '上传' }}</span>
+      </UiButton>
     </div>
 
     <table class="tw-table">
@@ -95,8 +206,29 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
           <td class="num">{{ formatSize(item.size) }}</td>
           <td class="num">{{ item.modifiedAt.slice(5) }}</td>
           <td class="act">
-            <span>{{ canPreview(item) ? '预览' : '下载' }}</span>
-            <span>更多</span>
+            <button
+              type="button"
+              class="tw-act"
+              :disabled="!canDownload(item) || busy"
+              :title="canDownload(item) ? `下载 ${item.name}` : '该文件未托管在思源网盘'"
+              @click="download(item)"
+            >
+              <LoaderCircle v-if="downloading === item.id" :size="12" class="spinning" />
+              <Download v-else :size="12" />
+              <span>下载</span>
+            </button>
+            <button
+              v-if="canWrite"
+              type="button"
+              class="tw-act danger"
+              :disabled="busy"
+              :title="`删除 ${item.name}`"
+              @click="remove(item)"
+            >
+              <LoaderCircle v-if="deleting === item.id" :size="12" class="spinning" />
+              <Trash2 v-else :size="12" />
+              <span>删除</span>
+            </button>
           </td>
         </tr>
       </tbody>
@@ -105,7 +237,7 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
     <div class="tw-foot">
       <span>显示 {{ visible.length }} / {{ storage.fileCount }} 个文件</span>
       <span class="grow"></span>
-      <span>接口接入后这里会分页加载</span>
+      <span v-if="storage.lastSyncAt">最近同步 {{ storage.lastSyncAt.slice(5) }}</span>
     </div>
   </div>
 </template>
@@ -133,6 +265,9 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
 }
 .tw-storage .expired {
   color: var(--danger);
+}
+.tw-storage .tw-bind {
+  margin-left: auto;
 }
 .tw-tools {
   display: flex;
@@ -237,13 +372,37 @@ const canPreview = (file: TeamFile) => ['image', 'pdf'].includes(fileKind(file))
   white-space: nowrap;
 }
 .tw-table .act {
-  width: 110px;
+  width: 140px;
   color: var(--text-tertiary);
   text-align: right;
   white-space: nowrap;
 }
-.tw-table .act span + span {
+.tw-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.tw-act + .tw-act {
   margin-left: 10px;
+}
+.tw-act:hover:not(:disabled) {
+  color: var(--accent-text);
+}
+.tw-act.danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+.tw-act:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+}
+.tw-act:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .sr-only {
   position: absolute;

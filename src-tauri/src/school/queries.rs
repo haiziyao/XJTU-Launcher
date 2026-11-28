@@ -101,6 +101,10 @@ pub enum Query {
         channel: String,
         limit: u32,
     },
+    /// Body, title and attachment links of one notice article.
+    NoticeDetail {
+        url: String,
+    },
     LibraryFloors,
     LibraryAreas {
         floor: String,
@@ -184,7 +188,7 @@ impl Query {
             | Self::LmsSubmissions { .. }
             | Self::LmsOverview
             | Self::LmsTodos => "lms",
-            Self::NoticeChannels | Self::Notices { .. } => "notices",
+            Self::NoticeChannels | Self::Notices { .. } | Self::NoticeDetail { .. } => "notices",
             Self::LibraryFloors
             | Self::LibraryAreas { .. }
             | Self::LibrarySeats { .. }
@@ -227,6 +231,7 @@ impl Query {
             Self::LmsTodos => 60,
             Self::NoticeChannels => 86_400,
             Self::Notices { .. } => 300,
+            Self::NoticeDetail { .. } => 86_400,
             Self::LibraryFloors => 86_400,
             Self::LibraryAreas { .. } => 21_600,
             Self::LibrarySeats { .. } => 30,
@@ -322,6 +327,7 @@ impl Query {
                 return Err("活动编号无效".into());
             }
             Self::Notices { channel, limit } => super::notices::validate(channel, *limit)?,
+            Self::NoticeDetail { url } => super::notices::validate_detail(url)?,
             Self::LibraryAreas { floor } if !super::library::valid_floor(floor) => {
                 return Err("请选择有效的图书馆楼层".into());
             }
@@ -446,7 +452,10 @@ pub async fn query(
     if matches!(query, Query::LibraryFloors) {
         return Ok((super::library::floors(), None));
     }
-    if matches!(query, Query::Faculty { .. } | Query::YellowPage | Query::Bus { .. }) {
+    if matches!(
+        query,
+        Query::Faculty { .. } | Query::YellowPage | Query::Bus { .. }
+    ) {
         let value = match query {
             Query::Faculty { name, page } => super::public::faculty(&name, page).await?,
             Query::YellowPage => super::public::yellowpage().await?,
@@ -455,10 +464,14 @@ pub async fn query(
         };
         return Ok((value, None));
     }
-    if matches!(query, Query::NoticeChannels | Query::Notices { .. }) {
+    if matches!(
+        query,
+        Query::NoticeChannels | Query::Notices { .. } | Query::NoticeDetail { .. }
+    ) {
         let value = match query {
             Query::NoticeChannels => super::notices::channels(),
             Query::Notices { channel, limit } => super::notices::list(&channel, limit).await?,
+            Query::NoticeDetail { url } => super::notices::detail(&url).await?,
             _ => unreachable!(),
         };
         return Ok((value, None));
@@ -482,9 +495,7 @@ pub async fn query(
     ) {
         let account = account.ok_or("请先登录校园账号")?;
         let value = match query {
-            Query::LibraryReservations => {
-                super::library_booking::my_reservations(&account).await?
-            }
+            Query::LibraryReservations => super::library_booking::my_reservations(&account).await?,
             Query::LibraryBookingSeats { floor, area } => {
                 super::library_booking::seats(&account, &floor, &area).await?
             }
@@ -551,7 +562,12 @@ pub async fn query(
                 date,
                 plan,
                 location,
-            } => session.fitness().plan_by_date(&date, &plan, &location).await?,
+            } => {
+                session
+                    .fitness()
+                    .plan_by_date(&date, &plan, &location)
+                    .await?
+            }
             Query::FitnessTips { school } => session.fitness().appointment_tips(&school).await?,
             Query::RunRules => session.run().rule().await?,
             Query::RunTerms => session.run().terms().await?,
@@ -559,9 +575,7 @@ pub async fn query(
             Query::RunRecent => {
                 return Err("个人近 7 天乐跑接口尚未确认，请先查看本学期数据".into())
             }
-            Query::RunDetail { term } => {
-                session.run().term_detail(term.as_deref(), 1).await?
-            }
+            Query::RunDetail { term } => session.run().term_detail(term.as_deref(), 1).await?,
             Query::SportsCourse => session.course().gym_score().await?,
             Query::SportsCourseHomework { course } => session.course().homework(&course).await?,
             _ => unreachable!(),
@@ -608,7 +622,10 @@ pub async fn query(
         };
         return Ok((value, None));
     }
-    if matches!(query, Query::PortalTodos { .. } | Query::PortalMessages { .. }) {
+    if matches!(
+        query,
+        Query::PortalTodos { .. } | Query::PortalMessages { .. }
+    ) {
         let account = account.ok_or("请先登录校园账号")?;
         let client = super::inbox::Client::connect(&account)?;
         let value = match query {
@@ -637,9 +654,7 @@ pub async fn query(
         let account = account.ok_or("请先登录校园账号")?;
         let value = match query {
             Query::Coupons => super::coupon::list(&account).await?,
-            Query::CouponDetail { card_id } => {
-                super::coupon::detail(&account, &card_id).await?
-            }
+            Query::CouponDetail { card_id } => super::coupon::detail(&account, &card_id).await?,
             _ => unreachable!(),
         };
         return Ok((value, None));
@@ -814,6 +829,7 @@ pub async fn query(
         | Query::TextbookSearch { .. }
         | Query::Coupons
         | Query::CouponDetail { .. }
+        | Query::NoticeDetail { .. }
         | Query::Gste => unreachable!(),
     };
     Ok((value, Some(client.transport.snapshot()?)))

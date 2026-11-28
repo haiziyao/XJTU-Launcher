@@ -161,8 +161,45 @@ impl Client {
         }
         let value: Value =
             serde_json::from_slice(&bytes).map_err(|_| "门户返回了非预期数据".to_string())?;
+        // The gateway answers errors as `{code, message, timestamp, took}` with
+        // no data at all. Surface that message instead of "unknown structure".
+        if find_rows(&value).is_none() {
+            if let Some(error) = gateway_error(&value) {
+                return Err(error);
+            }
+        }
         Ok(normalise(&value, page, size, map))
     }
+}
+
+/// `None` when the envelope has no gateway status or reports success.
+fn gateway_error(value: &Value) -> Option<String> {
+    let code = value.get("code").and_then(|code| {
+        code.as_i64()
+            .or_else(|| code.as_str().and_then(|text| text.trim().parse().ok()))
+    })?;
+    if matches!(code, 0 | 200) {
+        return None;
+    }
+    let message = value
+        .get("message")
+        .or_else(|| value.get("msg"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let auth = matches!(code, 401 | 403)
+        || message.contains("登录")
+        || message.to_lowercase().contains("token")
+        || message.contains("认证");
+    if auth {
+        return Some(IDLE.into());
+    }
+    Some(if message.is_empty() {
+        format!("门户服务返回错误（{code}）")
+    } else {
+        format!("门户服务返回：{message}")
+    })
 }
 
 fn normalise(value: &Value, page: u32, size: u32, map: fn(&Value) -> Value) -> Value {
@@ -397,6 +434,26 @@ mod tests {
         let unknown = normalise(&json!({"result": {"weird": []}}), 1, 30, todo_row);
         assert_eq!(unknown["rows"].as_array().unwrap().len(), 0);
         assert!(unknown["unparsed"].is_object());
+    }
+
+    /// A gateway error envelope carries no rows; its message must reach the
+    /// page, and an auth code must read as an expired portal login.
+    #[test]
+    fn gateway_errors_are_surfaced_instead_of_unparsed() {
+        let auth = json!({"code": 401, "message": "未登录", "timestamp": 1, "took": 2});
+        assert_eq!(gateway_error(&auth).as_deref(), Some(IDLE));
+        let other = json!({"code": 1001, "message": "参数错误"});
+        assert_eq!(
+            gateway_error(&other).as_deref(),
+            Some("门户服务返回：参数错误")
+        );
+        let bare = json!({"code": 500});
+        assert_eq!(
+            gateway_error(&bare).as_deref(),
+            Some("门户服务返回错误（500）")
+        );
+        assert!(gateway_error(&json!({"code": 200, "data": {}})).is_none());
+        assert!(gateway_error(&json!({"data": []})).is_none());
     }
 
     #[test]

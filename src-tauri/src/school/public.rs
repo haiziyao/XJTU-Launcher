@@ -23,9 +23,15 @@ fn client() -> Result<Client, String> {
 }
 
 async fn get_json(request: reqwest::RequestBuilder) -> Result<Value, String> {
-    let response = request.send().await.map_err(|_| "校园请求失败，请检查网络")?;
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "校园请求失败，请检查网络")?;
     if !response.status().is_success() {
-        return Err(format!("校园请求失败（HTTP {}）", response.status().as_u16()));
+        return Err(format!(
+            "校园请求失败（HTTP {}）",
+            response.status().as_u16()
+        ));
     }
     if response
         .content_length()
@@ -162,7 +168,10 @@ pub async fn bus(date: &str) -> Result<Value, String> {
         ]);
     let body = get_json(request).await?;
     if body["success"].as_bool() != Some(true) && body["success"].as_str() != Some("true") {
-        return Err(body["msg"].as_str().unwrap_or("校车线路暂时不可用").to_string());
+        return Err(body["msg"]
+            .as_str()
+            .unwrap_or("校车线路暂时不可用")
+            .to_string());
     }
     let rows = body["data"]
         .as_array()
@@ -199,9 +208,6 @@ mod tests {
     #[test]
     fn bus_success_accepts_both_shapes() {
         assert_eq!(json!({"success": true})["success"].as_bool(), Some(true));
-        assert_eq!(
-            json!({"success": "true"})["success"].as_str(),
-            Some("true")
-        );
+        assert_eq!(json!({"success": "true"})["success"].as_str(), Some("true"));
     }
 }

@@ -635,6 +635,96 @@ pub(crate) async fn renew_profile_session(
     .await
 }
 
+/// Unix seconds from a JWT `exp` claim, without verifying the signature.
+pub(crate) fn jwt_exp(token: &str) -> Option<i64> {
+    let payload = token.split('.').nth(1)?;
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("exp").and_then(serde_json::Value::as_i64)
+}
+
+/// Treats a token as stale shortly before its actual `exp` so a slow request
+/// cannot cross the boundary mid-flight.
+pub(crate) fn jwt_expired(token: &str) -> bool {
+    const MARGIN_SECS: i64 = 120;
+    let Some(exp) = jwt_exp(token) else {
+        return false;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    exp - MARGIN_SECS <= now
+}
+
+/// A 学籍档案 credential that is present and not about to expire.
+///
+/// Consumers must go through this instead of reading `sites["profile"].token`
+/// directly: the stored JWT expires after a few hours, and treating presence as
+/// validity is how the community login sent an expired token to ApiHub.
+pub(crate) struct ProfileCredential {
+    pub(crate) account_id: String,
+    pub(crate) generation: u64,
+    pub(crate) student_no: String,
+    pub(crate) token: String,
+}
+
+pub(crate) async fn profile_credential(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+) -> Result<ProfileCredential, String> {
+    let mut snapshot = state
+        .login()
+        .snapshot()
+        .await
+        .map_err(|_| "请先添加并登录校园账号".to_string())?;
+    let stale = snapshot
+        .account
+        .sites
+        .get("profile")
+        .and_then(|site| site.token.as_deref())
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .is_none_or(jwt_expired);
+    if stale {
+        renew_profile_session(app, state, None).await?;
+        snapshot = state
+            .login()
+            .snapshot()
+            .await
+            .map_err(|_| "请先添加并登录校园账号".to_string())?;
+    }
+    let token = snapshot
+        .account
+        .sites
+        .get("profile")
+        .and_then(|site| site.token.as_deref())
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .ok_or("当前校园账号没有学籍 token，请先打开学籍档案")?
+        .to_string();
+    if jwt_expired(&token) {
+        return Err("学籍凭证已过期，自动续期后仍不可用，请先在账号设置重新登录校园账号".into());
+    }
+    let student_no = snapshot
+        .account
+        .student_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or("当前校园账号缺少学号，请重新登录校园账号")?
+        .to_string();
+    Ok(ProfileCredential {
+        account_id: snapshot.account.id,
+        generation: snapshot.generation,
+        student_no,
+        token,
+    })
+}
+
 #[tauri::command]
 pub(crate) async fn refresh_profile_session(
     app: tauri::AppHandle,
@@ -812,6 +902,29 @@ pub(crate) async fn renew_gste_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_profile_tokens_are_detected_without_verifying_the_signature() {
+        use base64::Engine;
+        let token = |exp: i64| {
+            let payload = serde_json::to_vec(&serde_json::json!({ "exp": exp })).unwrap();
+            format!(
+                "x.{}.y",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
+            )
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert!(jwt_expired(&token(now - 60)));
+        // The two-minute safety margin treats a nearly expired token as stale.
+        assert!(jwt_expired(&token(now + 60)));
+        assert!(!jwt_expired(&token(now + 3600)));
+        assert!(!jwt_expired("not-a-jwt"));
+        assert!(!jwt_expired("x.???.y"));
+        assert_eq!(jwt_exp(&token(1_795_523_892)), Some(1_795_523_892));
+    }
 
     #[test]
     fn service_keys_are_unique() {

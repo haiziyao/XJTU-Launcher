@@ -25,7 +25,18 @@ const SECTIONS = [
   { id: 'notices', name: '教务处通知', description: '教务处教学通知，可在主页上下滚动查看' },
   { id: 'plugins', name: '我的插件', description: '已安装插件的快捷入口' },
 ];
+const HOME_THEME_ID = 'cn.xjtu.home-theme';
 const visible = computed(() => new Set(props.config.homeSections));
+/** Hides only the sidebar entry; the theme keeps applying to 主页. */
+function toggleSidebar() {
+  const hidden = props.config.sidebarHiddenPlugins.includes(HOME_THEME_ID);
+  emit('update', {
+    ...props.config,
+    sidebarHiddenPlugins: hidden
+      ? props.config.sidebarHiddenPlugins.filter((id) => id !== HOME_THEME_ID)
+      : [...props.config.sidebarHiddenPlugins, HOME_THEME_ID],
+  });
+}
 function setClock(id: string) {
   if (id !== props.config.homeClock) emit('update', { ...props.config, homeClock: id });
 }
@@ -119,6 +130,16 @@ function moveSection(id: string, delta: number) {
             ><ArrowDown :size="14"
           /></UiIconButton>
         </div>
+      </SettingRow>
+    </SettingGroup>
+    <SettingGroup title="侧栏">
+      <SettingRow title="在侧栏显示" description="关闭后只是隐藏侧栏入口，主页主题仍然生效">
+        <UiSwitch
+          :checked="!config.sidebarHiddenPlugins.includes('cn.xjtu.home-theme')"
+          label="在侧栏显示主页主题"
+          :disabled="saving"
+          @toggle="toggleSidebar"
+        />
       </SettingRow>
     </SettingGroup>
     <p class="theme-footnote">

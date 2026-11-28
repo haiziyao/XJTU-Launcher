@@ -13,6 +13,12 @@ export interface CampusNoticeBoard {
   url: string;
   items: CampusNotice[];
 }
+/** One article's body, already reduced to inert HTML by the backend. */
+export interface NoticeDetail {
+  title: string;
+  html: string;
+  attachments: { name: string; url: string }[];
+}
 /** Closed query set for the campus plugin page. */
 export type SchoolQuery =
   | { type: 'card' }
@@ -56,6 +62,7 @@ export type SchoolQuery =
   | { type: 'lmsTodos' }
   | { type: 'noticeChannels' }
   | { type: 'notices'; channel: string; limit: number }
+  | { type: 'noticeDetail'; url: string }
   | { type: 'libraryFloors' }
   | { type: 'libraryAreas'; floor: string }
   | { type: 'librarySeats'; area: string }

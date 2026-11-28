@@ -118,7 +118,10 @@ impl SourceId {
         &[Self::Zyxf]
     }
     fn parse(value: &str) -> Option<Self> {
-        Self::all().iter().copied().find(|source| source.id() == value)
+        Self::all()
+            .iter()
+            .copied()
+            .find(|source| source.id() == value)
     }
 }
 
@@ -403,7 +406,11 @@ fn overview_all(app: &AppHandle) -> Overview {
         files: sources.iter().map(|source| source.files).sum(),
         folders: sources.iter().map(|source| source.folders).sum(),
         bytes: sources.iter().map(|source| source.bytes).sum(),
-        fetched_at: sources.iter().map(|source| source.fetched_at).max().unwrap_or(0),
+        fetched_at: sources
+            .iter()
+            .map(|source| source.fetched_at)
+            .max()
+            .unwrap_or(0),
         stale: sources.iter().any(|source| source.stale),
         sources,
     }
@@ -621,10 +628,7 @@ fn valid_file_id(file_id: i64) -> Result<i64, String> {
 /// `zyxf:123` → source + numeric id. Keeping the source in the id lets the
 /// page and tools work with results from more than one index.
 fn split_entry_id(entry_id: &str) -> Result<(SourceId, i64), String> {
-    let (source, file) = entry_id
-        .trim()
-        .split_once(':')
-        .ok_or("资料编号无效")?;
+    let (source, file) = entry_id.trim().split_once(':').ok_or("资料编号无效")?;
     let source = SourceId::parse(source).ok_or("资料来源不受支持")?;
     let file_id: i64 = file.parse().map_err(|_| "资料编号无效")?;
     valid_file_id(file_id)?;
@@ -669,8 +673,7 @@ async fn zyxf_file_link(file_id: i64) -> Result<FileLink, String> {
 }
 
 fn checked_link(raw: RawFileLink) -> Result<FileLink, String> {
-    let url = reqwest::Url::parse(raw.url.trim())
-        .map_err(|_| "资料地址格式无效".to_string())?;
+    let url = reqwest::Url::parse(raw.url.trim()).map_err(|_| "资料地址格式无效".to_string())?;
     if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() {
         return Err("资料地址不受支持".to_string());
     }
@@ -943,7 +946,10 @@ mod tests {
         assert_eq!(search(&list, "线性代数 期中", None, None, None).len(), 1);
         assert!(search(&list, "线性代数 期末", None, None, None).is_empty());
         assert_eq!(search(&list, "PDF", None, None, None).len(), 2);
-        assert_eq!(search(&list, "", Some(SOURCE_ID), Some("线性代数"), None).len(), 1);
+        assert_eq!(
+            search(&list, "", Some(SOURCE_ID), Some("线性代数"), None).len(),
+            1
+        );
         assert_eq!(search(&list, "", None, None, Some("docx"))[0].id, "zyxf:2");
         assert!(search(&list, "", None, None, Some("pptx")).is_empty());
         assert!(search(&list, "", Some("other"), None, None).is_empty());

@@ -17,7 +17,7 @@ community/
 └─ pack.json                  # 构建产物，提交到仓库
 ```
 
-板块固定为 `clubs` / `courses` / `life` / `career` / `links`，顺序与 `sections.json` 一致，不能新增。`slug` 只允许小写字母、数字和 `-`，首字符是字母或数字，最长 64 字符；同一条内容的 id 是 `<板块>/<slug>`，一旦发布就不能复用给别的内容。
+板块固定为 `clubs` / `courses` / `life` / `food` / `career` / `links`，顺序与 `sections.json` 一致，不能自行新增（`food` 是 2026-11-29 按产品决定随版本加入的）。`slug` 只允许小写字母、数字和 `-`，首字符是字母或数字，最长 64 字符；同一条内容的 id 是 `<板块>/<slug>`，一旦发布就不能复用给别的内容。
 
 ## 写一条内容
 

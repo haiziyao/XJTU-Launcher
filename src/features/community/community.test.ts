@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_REASON_TEXT,
+  loginGateNotice,
   parseFavoriteIds,
   resourceTabs,
   searchItems,
@@ -35,7 +36,7 @@ describe('community section search', () => {
   });
 
   it('matches keywords inside a section', () => {
-    expect(searchSections('食堂').map((section) => section.id)).toEqual(['life']);
+    expect(searchSections('食堂').map((section) => section.id)).toEqual(['life', 'food']);
     expect(searchSections('课程号').map((section) => section.id)).toEqual(['courses']);
     expect(searchSections('保研').map((section) => section.id)).toEqual(['career']);
   });
@@ -225,5 +226,28 @@ describe('staleness', () => {
     expect(
       staleness(item({ id: 'a', updatedAt: '2026-11-01', validUntil: '2027-06-30' }), today),
     ).toBe('fresh');
+  });
+});
+
+describe('community login gate notices', () => {
+  const gate = (seeded: boolean, needsPrivacyConsent: boolean) => ({
+    loggedIn: false,
+    seeded,
+    needsPrivacyConsent,
+  });
+
+  it('shows the prebuilt-account hint before the first login', () => {
+    expect(loginGateNotice(gate(true, false))).toBe('seeded');
+  });
+
+  it('asks for privacy consent after a 428, which outranks the hint', () => {
+    expect(loginGateNotice(gate(false, true))).toBe('privacy');
+    expect(loginGateNotice(gate(true, true))).toBe('privacy');
+  });
+
+  it('shows no notice for an ordinary signed-out account or once signed in', () => {
+    expect(loginGateNotice(gate(false, false))).toBeNull();
+    expect(loginGateNotice({ loggedIn: true, seeded: true, needsPrivacyConsent: true })).toBeNull();
+    expect(loginGateNotice(null)).toBeNull();
   });
 });

@@ -15,23 +15,34 @@ import {
   Quote,
   Search,
   Sigma,
+  Trash2,
   Underline,
 } from 'lucide-vue-next';
-import type { TeamExperiment } from '../../types';
+import type { TeamExperiment, TeamExperimentInput } from '../../types';
 import UiButton from '../../components/ui/UiButton.vue';
 import SplitView from '../../components/ui/SplitView.vue';
 import { renderMarkdown } from '../../shared/markdown';
+import { bridge } from '../../shared/bridge';
+import { errorText, localToday } from './format';
 
 /**
  * 实验记录：左索引 + 右正文。选一条即读，编辑在同页切态；没有标题的正文自动
- * 单栏，不显示目录。
+ * 单栏，不显示目录。列表接口不带正文，选中后再取详情。
  */
+const props = defineProps<{ orgId: string; canWrite: boolean }>();
+const emit = defineEmits<{ refresh: [] }>();
 const experiments = defineModel<TeamExperiment[]>('experiments', { required: true });
 
+const today = localToday();
 const query = ref('');
-const selectedId = ref(experiments.value[0]?.id ?? '');
+const selectedId = ref('');
 const editing = ref(false);
-const draft = ref({ title: '', date: '', summary: '', bodyMarkdown: '' });
+const creating = ref(false);
+const draft = ref({ title: '', date: today, summary: '', bodyMarkdown: '' });
+const body = ref('');
+const bodyLoading = ref(false);
+const saving = ref(false);
+const error = ref('');
 const listWidth = ref(300);
 
 const filtered = computed(() => {
@@ -63,86 +74,178 @@ const groups = computed(() => {
 const selected = computed(
   () => experiments.value.find((item) => item.id === selectedId.value) ?? null,
 );
-const bodyHtml = computed(() =>
-  selected.value?.bodyMarkdown ? renderMarkdown(selected.value.bodyMarkdown) : '',
-);
+const bodyHtml = computed(() => (body.value ? renderMarkdown(body.value) : ''));
 /** 目录取正文里的二级标题；没有标题时右侧目录整列不出现。 */
-const outline = computed(() => {
-  const text = selected.value?.bodyMarkdown ?? '';
-  return [...text.matchAll(/^##\s+(.+)$/gm)].map((match, index) => ({
+const outline = computed(() =>
+  [...body.value.matchAll(/^##\s+(.+)$/gm)].map((match, index) => ({
     id: `h-${index}`,
     title: match[1].trim(),
-  }));
-});
+  })),
+);
 const dirty = computed(() => {
+  if (creating.value) return draft.value.title.trim().length > 0;
   const item = selected.value;
   if (!item) return false;
   return (
     draft.value.title !== item.title ||
     draft.value.date !== item.date ||
     draft.value.summary !== item.summary ||
-    draft.value.bodyMarkdown !== (item.bodyMarkdown ?? '')
+    draft.value.bodyMarkdown !== body.value
   );
 });
 const index = computed(() => experiments.value.findIndex((item) => item.id === selectedId.value));
 
-watch(selected, (item) => {
-  if (!item || editing.value) return;
-  draft.value = {
-    title: item.title,
-    date: item.date,
-    summary: item.summary,
-    bodyMarkdown: item.bodyMarkdown ?? '',
-  };
+watch(
+  () => experiments.value,
+  (list) => {
+    if (creating.value) return;
+    if (!selectedId.value || !list.some((item) => item.id === selectedId.value)) {
+      selectedId.value = list[0]?.id ?? '';
+    }
+  },
+  { immediate: true },
+);
+
+watch(selectedId, async (id) => {
+  error.value = '';
+  if (!id) {
+    body.value = '';
+    bodyLoading.value = false;
+    return;
+  }
+  bodyLoading.value = true;
+  try {
+    const detail = await bridge.teamworkExperiment(props.orgId, id);
+    // 快速切换记录时，丢掉已经过期的响应。
+    if (selectedId.value !== id) return;
+    body.value = detail.bodyMarkdown ?? '';
+    // 详情还带回最新的标题、更新时间和图片数，顺手同步到索引。新建后列表
+    // 还没刷新时不要动数组，否则下面的「列表里没有就选第一条」会把新记录丢掉。
+    if (experiments.value.some((entry) => entry.id === id)) {
+      experiments.value = experiments.value.map((entry) =>
+        entry.id === id ? { ...entry, ...detail } : entry,
+      );
+    }
+  } catch (value) {
+    if (selectedId.value !== id) return;
+    body.value = '';
+    error.value = errorText(value);
+  } finally {
+    if (selectedId.value === id) bodyLoading.value = false;
+  }
 });
+
+function select(id: string) {
+  selectedId.value = id;
+  editing.value = false;
+  creating.value = false;
+}
+
+function closeDetail() {
+  selectedId.value = '';
+  creating.value = false;
+  editing.value = false;
+}
 
 function startEdit() {
   const item = selected.value;
-  if (!item) return;
+  if (!item || !props.canWrite) return;
   draft.value = {
     title: item.title,
     date: item.date,
     summary: item.summary,
-    bodyMarkdown: item.bodyMarkdown ?? '',
+    bodyMarkdown: body.value,
   };
+  creating.value = false;
   editing.value = true;
+}
+
+function startCreate() {
+  if (!props.canWrite) return;
+  creating.value = true;
+  editing.value = true;
+  error.value = '';
+  selectedId.value = '';
+  body.value = '';
+  draft.value = { title: '', date: today, summary: '', bodyMarkdown: '' };
 }
 
 function cancelEdit() {
   editing.value = false;
+  if (creating.value) {
+    creating.value = false;
+    selectedId.value = experiments.value[0]?.id ?? '';
+    return;
+  }
   if (selected.value) {
     draft.value = {
       title: selected.value.title,
       date: selected.value.date,
       summary: selected.value.summary,
-      bodyMarkdown: selected.value.bodyMarkdown ?? '',
+      bodyMarkdown: body.value,
     };
   }
 }
 
-/** 本地保存：只改当前这份内存数据，接口就绪后换成 PUT /experiments/{id}。 */
-function save() {
-  const item = selected.value;
-  if (!item) return;
+async function save() {
+  if (saving.value) return;
   const title = draft.value.title.trim() || '未命名实验记录';
-  experiments.value = experiments.value.map((entry) =>
-    entry.id === item.id
-      ? {
-          ...entry,
-          title,
-          date: draft.value.date,
-          summary: draft.value.summary,
-          bodyMarkdown: draft.value.bodyMarkdown,
-        }
-      : entry,
-  );
-  editing.value = false;
+  const input: TeamExperimentInput = {
+    orgId: props.orgId,
+    title,
+    date: draft.value.date || today,
+    summary: draft.value.summary,
+    bodyMarkdown: draft.value.bodyMarkdown,
+  };
+  saving.value = true;
+  error.value = '';
+  try {
+    if (creating.value) {
+      const created = await bridge.teamworkCreateExperiment(input);
+      creating.value = false;
+      editing.value = false;
+      body.value = draft.value.bodyMarkdown;
+      selectedId.value = created.id;
+      emit('refresh');
+    } else {
+      const item = selected.value;
+      if (!item) return;
+      await bridge.teamworkUpdateExperiment(item.id, input);
+      body.value = draft.value.bodyMarkdown;
+      editing.value = false;
+      emit('refresh');
+    }
+  } catch (value) {
+    error.value = errorText(value);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function remove() {
+  const item = selected.value;
+  if (!item || !props.canWrite || saving.value) return;
+  saving.value = true;
+  error.value = '';
+  try {
+    await bridge.teamworkDeleteExperiment(props.orgId, item.id);
+    selectedId.value = '';
+    body.value = '';
+    editing.value = false;
+    emit('refresh');
+  } catch (value) {
+    error.value = errorText(value);
+  } finally {
+    saving.value = false;
+  }
 }
 
 function step(offset: number) {
   const next = experiments.value[index.value + offset];
-  if (next) selectedId.value = next.id;
+  if (next) select(next.id);
 }
+
+defineExpose({ startCreate, select });
 
 const shortDate = (date: string) => date.slice(5);
 </script>
@@ -150,10 +253,10 @@ const shortDate = (date: string) => date.slice(5);
 <template>
   <SplitView
     v-model:width="listWidth"
-    :detail-open="!!selectedId"
+    :detail-open="!!selectedId || creating"
     list-label="实验记录索引"
     detail-label="实验记录正文"
-    @back="selectedId = ''"
+    @back="closeDetail"
   >
     <template #list>
       <div class="tw-search">
@@ -174,7 +277,7 @@ const shortDate = (date: string) => date.slice(5);
             class="tw-entry"
             :class="{ on: item.id === selectedId }"
             :aria-current="item.id === selectedId ? 'true' : undefined"
-            @click="((selectedId = item.id), (editing = false))"
+            @click="select(item.id)"
           >
             <span class="et">{{ item.title }}</span>
             <span class="ex">{{ item.summary }}</span>
@@ -190,17 +293,22 @@ const shortDate = (date: string) => date.slice(5);
     </template>
 
     <template #detail>
-      <div v-if="selected" class="tw-reader">
-        <div v-if="!editing" class="tw-reader-bar">
+      <div v-if="selected || creating" class="tw-reader">
+        <div v-if="selected && !editing" class="tw-reader-bar">
           <span>记录于 {{ selected.date }}</span
           ><span>·</span><span>{{ selected.recorder }}</span>
           <span class="grow"></span>
+          <UiButton v-if="canWrite" size="sm" variant="ghost" :disabled="saving" @click="remove"
+            ><Trash2 :size="13" /><span>删除</span></UiButton
+          >
           <UiButton size="sm" variant="ghost" disabled
             ><FileDown :size="13" /><span>导出 .md</span></UiButton
           >
-          <UiButton size="sm" @click="startEdit"><Pencil :size="13" /><span>编辑</span></UiButton>
+          <UiButton v-if="canWrite" size="sm" :disabled="bodyLoading || !!error" @click="startEdit"
+            ><Pencil :size="13" /><span>编辑</span></UiButton
+          >
         </div>
-        <div v-else class="tw-toolbar">
+        <div v-else-if="editing" class="tw-toolbar">
           <span class="tw-tool" title="标题"><Heading2 :size="15" /></span>
           <span class="tw-tool" title="粗体"><Bold :size="15" /></span>
           <span class="tw-tool" title="斜体"><Italic :size="15" /></span>
@@ -216,13 +324,16 @@ const shortDate = (date: string) => date.slice(5);
           <span class="hint">Markdown</span>
         </div>
 
+        <p v-if="error" class="tw-empty tw-error">{{ error }}</p>
+
         <div class="tw-reader-scroll">
           <!-- 阅读态：正文按纸排，右侧目录只在有标题时出现。 -->
-          <div v-if="!editing" class="tw-paper" :class="{ single: !outline.length }">
+          <div v-if="!editing && selected" class="tw-paper" :class="{ single: !outline.length }">
             <article class="tw-doc">
               <h2>{{ selected.title }}</h2>
               <p v-if="selected.summary" class="tw-summary">{{ selected.summary }}</p>
-              <div v-if="bodyHtml" class="tw-doc-body" v-html="bodyHtml"></div>
+              <p v-if="bodyLoading" class="tw-empty">正在读取正文…</p>
+              <div v-else-if="bodyHtml" class="tw-doc-body" v-html="bodyHtml"></div>
               <p v-else class="tw-empty">这条记录还没有正文。</p>
               <div class="tw-doc-end">
                 <span>更新于 {{ selected.updatedAt }}</span>
@@ -247,13 +358,13 @@ const shortDate = (date: string) => date.slice(5);
             </nav>
           </div>
 
-          <!-- 编辑态：同一栏切态，字段在上，正文在下。 -->
-          <div v-else class="tw-paper single">
+          <!-- 编辑态：同一栏切态，字段在上，正文在下；新建也从这里开始。 -->
+          <div v-else-if="editing" class="tw-paper single">
             <article class="tw-doc">
               <div class="tw-fields">
                 <label class="tw-field">
                   <span>标题</span>
-                  <input v-model="draft.title" class="text-field" />
+                  <input v-model="draft.title" class="text-field" maxlength="120" />
                 </label>
                 <label class="tw-field date">
                   <span>日期</span>
@@ -261,7 +372,7 @@ const shortDate = (date: string) => date.slice(5);
                 </label>
                 <label class="tw-field full">
                   <span>简介</span>
-                  <input v-model="draft.summary" class="text-field" />
+                  <input v-model="draft.summary" class="text-field" maxlength="500" />
                 </label>
               </div>
               <label class="tw-field full">
@@ -274,10 +385,12 @@ const shortDate = (date: string) => date.slice(5);
 
         <div v-if="editing" class="tw-editor-foot">
           <span v-if="dirty" class="tw-dirty"><i class="tw-dot high"></i>有未保存的改动</span>
-          <span v-else>没有改动</span>
+          <span v-else>{{ creating ? '填写标题后创建' : '没有改动' }}</span>
           <span class="grow"></span>
-          <UiButton size="sm" @click="cancelEdit">取消</UiButton>
-          <UiButton size="sm" variant="primary" :disabled="!dirty" @click="save">保存</UiButton>
+          <UiButton size="sm" :disabled="saving" @click="cancelEdit">取消</UiButton>
+          <UiButton size="sm" variant="primary" :disabled="!dirty || saving" @click="save">{{
+            saving ? '保存中…' : creating ? '创建' : '保存'
+          }}</UiButton>
         </div>
       </div>
       <p v-else class="tw-empty">从左侧选一条记录。</p>
@@ -548,5 +661,8 @@ const shortDate = (date: string) => date.slice(5);
   align-items: center;
   gap: 5px;
   color: var(--warning);
+}
+.tw-error {
+  color: var(--danger);
 }
 </style>

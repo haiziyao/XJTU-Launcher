@@ -531,10 +531,14 @@ mod tests {
         .await?;
         let mut launch = Launch::parse(&page.url).ok();
         if launch.is_none() {
-            let service = Url::parse(crate::school::FITNESS_LOGIN)
-                .map_err(|_| "体测登录地址无效")?;
+            let service =
+                Url::parse(crate::school::FITNESS_LOGIN).map_err(|_| "体测登录地址无效")?;
             page = transport
-                .page(&service, crate::network::AccessMode::Direct, "undergraduate")
+                .page(
+                    &service,
+                    crate::network::AccessMode::Direct,
+                    "undergraduate",
+                )
                 .await?;
             launch = Launch::parse(&page.url).ok();
         }
@@ -615,12 +619,49 @@ mod tests {
                     .map(|(value, _)| value)
                     .map_err(|error| error.to_string()),
             );
+            if let Some(password) = account.password.as_ref() {
+                match crate::identity::auth::hello_login(&account.username, &password.0, &visitor)
+                    .await
+                {
+                    Ok((cookies, token, system_type)) => {
+                        let path = directory.join("auth.json");
+                        if let Ok(mut book) = crate::identity::accounts::load(&path) {
+                            if let Some(active_id) = book.active_id.clone() {
+                                if let Some(record) = book
+                                    .accounts
+                                    .iter_mut()
+                                    .find(|account| account.id == active_id)
+                                {
+                                    record.sites.insert(
+                                        "profile".into(),
+                                        crate::identity::accounts::SiteSession {
+                                            cookies: Some(cookies),
+                                            token: Some(token.clone()),
+                                            system_type: Some(system_type),
+                                        },
+                                    );
+                                    let _ = crate::identity::accounts::save(&path, &book);
+                                }
+                            }
+                        }
+                        let exp = token
+                            .split('.')
+                            .nth(1)
+                            .and_then(|part| {
+                                use base64::Engine;
+                                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                    .decode(part)
+                                    .ok()
+                            })
+                            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                            .and_then(|value| value.get("exp").and_then(Value::as_i64));
+                        println!("hello token len={} exp={exp:?}", token.len());
+                    }
+                    Err(error) => println!("hello login failed: {error}"),
+                }
+            }
             match crate::school::jwapp::extra_grades(&account, &visitor).await {
-                Ok(rows) => println!(
-                    "jwapp extra rows: {} first={:?}",
-                    rows.len(),
-                    rows.first()
-                ),
+                Ok(rows) => println!("jwapp extra rows: {} first={:?}", rows.len(), rows.first()),
                 Err(error) => println!("jwapp extra failed: {error}"),
             }
             match Session::connect(&account).await {
@@ -715,7 +756,7 @@ mod tests {
                     dump("run.rule", session.run().rule().await);
                     dump("run.term", session.run().term(None).await);
                     dump("run.detail", session.run().term_detail(None, 1).await);
-                    
+
                     dump("sports.course", session.course().gym_score().await);
                     dump("venue.list", session.stadium().list().await);
                 }

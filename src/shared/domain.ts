@@ -16,7 +16,26 @@ export const defaultConfig = (): AppConfig => ({
   version: 1,
   sidebarCollapsed: false,
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
-  sidebarOrder: [],
+  // Mirror of `AppConfig::default().sidebar_order`; the backend is authoritative.
+  sidebarOrder: [
+    'home',
+    'agent',
+    'cn.xjtu.campus',
+    'community',
+    'cn.xjtu.campus-profile',
+    'workbench',
+    'cn.xjtu.library',
+    'cn.xjtu.team-work',
+    'cn.xjtu.campus-reservations',
+    'nav.divider',
+    'cn.xjtu.desktop-pet',
+    'cn.xjtu.timetable',
+    'cn.xjtu.agent-settings',
+    'cn.xjtu.home-theme',
+    'cn.xjtu.http-panel',
+    'cn.xjtu.font-beautify',
+    'cn.xjtu.admin',
+  ],
   agentSidebarVisible: true,
   agentSearchEnabled: false,
   nickname: '',
@@ -29,9 +48,17 @@ export const defaultConfig = (): AppConfig => ({
   greeting: '把校园，放在手边。',
   widgets: ['timetable', 'links', 'notices', 'plugins'],
   pluginOrder: [],
-  // Optional inventions; a fresh install starts with only these off. Keep in
-  // sync with `plugins/*/plugin.json` and `AppConfig::default()` in Rust.
-  disabledPlugins: ['cn.xjtu.desktop-pet', 'cn.xjtu.font-beautify'],
+  // Optional inventions plus the developer and admin tools; a fresh install
+  // starts with only these off. Keep in sync with `plugins/*/plugin.json` and
+  // `AppConfig::default()` in Rust — the Rust test enforces it.
+  disabledPlugins: [
+    'cn.xjtu.desktop-pet',
+    'cn.xjtu.font-beautify',
+    'cn.xjtu.team-work',
+    'cn.xjtu.http-panel',
+    'cn.xjtu.admin',
+  ],
+  sidebarHiddenPlugins: [],
   hiddenPlugins: [],
   pluginLayout: 2,
   checkAppUpdates: true,

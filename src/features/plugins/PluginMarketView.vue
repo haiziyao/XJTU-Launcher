@@ -2,10 +2,12 @@
 import { computed, ref } from 'vue';
 import { Search } from 'lucide-vue-next';
 import type { AppConfig, Plugin, PluginCategory } from '../../types';
-import { pluginGlyph } from './pluginGlyph';
+import { pluginGlyph, pluginTone } from './pluginGlyph';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import PageTabs from '../../components/ui/PageTabs.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
+import IconTile from '../../components/ui/IconTile.vue';
+import UiButton from '../../components/ui/UiButton.vue';
 import UiSwitch from '../../components/ui/UiSwitch.vue';
 
 const props = defineProps<{
@@ -15,6 +17,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   toggle: [id: string];
+  open: [id: string];
 }>();
 
 const tabs = [
@@ -75,9 +78,9 @@ function onRowKey(event: KeyboardEvent, id: string) {
           @click="expand(plugin.id)"
           @keydown="onRowKey($event, plugin.id)"
         >
-          <span class="plugin-icon" aria-hidden="true">
+          <IconTile :tone="pluginTone(plugin)" :size="38" class="plugin-icon">
             <component :is="pluginGlyph(plugin)" :size="19" />
-          </span>
+          </IconTile>
           <strong class="plugin-name">{{ plugin.name }}</strong>
           <small class="plugin-description">{{ plugin.description }}</small>
           <span class="plugin-switch" @click.stop>
@@ -104,6 +107,9 @@ function onRowKey(event: KeyboardEvent, id: string) {
             </div>
             <p>{{ plugin.details || plugin.description }}</p>
             <p v-if="plugin.credits" class="plugin-credits">素材与署名：{{ plugin.credits }}</p>
+            <div class="plugin-actions">
+              <UiButton size="sm" @click="emit('open', plugin.id)">打开</UiButton>
+            </div>
           </div>
         </Transition>
       </div>
@@ -154,14 +160,8 @@ function onRowKey(event: KeyboardEvent, id: string) {
   box-shadow: var(--focus-ring);
 }
 .plugin-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--accent-wash);
-  color: var(--accent-text);
-  box-shadow: inset 0 0 0 1px var(--accent-tint);
+  /* Colour and shape come from IconTile (toned per plugin). */
+  box-shadow: none;
 }
 .plugin-name {
   font-size: 15px;
@@ -198,6 +198,12 @@ function onRowKey(event: KeyboardEvent, id: string) {
 .plugin-details .plugin-credits {
   color: var(--text-tertiary);
   font-size: 11.5px;
+}
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 2px;
 }
 .plugin-chips {
   display: flex;

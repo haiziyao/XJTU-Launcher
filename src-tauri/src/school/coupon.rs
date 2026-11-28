@@ -295,7 +295,10 @@ impl Client {
                 "coupon post {} -> {}: {}",
                 url,
                 status.as_u16(),
-                String::from_utf8_lossy(&bytes).chars().take(300).collect::<String>()
+                String::from_utf8_lossy(&bytes)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
             );
         }
         if String::from_utf8_lossy(&bytes)
@@ -545,17 +548,13 @@ pub(crate) async fn login(account: &Account, visitor: &str) -> Result<SiteSessio
             Err(error) => last_error = Some(error),
         }
     }
-    let password = account
-        .password
-        .as_ref()
-        .ok_or_else(|| last_error.clone().unwrap_or_else(|| "需要重新登录校园账号".into()))?;
-    let (transport, page) = auth::direct_login_landing(
-        LOGIN_URL,
-        &account.username,
-        &password.0,
-        visitor,
-    )
-    .await?;
+    let password = account.password.as_ref().ok_or_else(|| {
+        last_error
+            .clone()
+            .unwrap_or_else(|| "需要重新登录校园账号".into())
+    })?;
+    let (transport, page) =
+        auth::direct_login_landing(LOGIN_URL, &account.username, &password.0, visitor).await?;
     // Fetching the receive page establishes the egc session cookie the SSO
     // exchange and the voucher API rely on.
     if page.url.host_str() == Some("egc.xjtu.edu.cn") {
@@ -616,8 +615,10 @@ fn find_param(text: &str, key: &str) -> Option<String> {
 }
 
 fn callback_params(url: &Url, html: &str) -> Option<Callback> {
-    let text = format!("{url}
-{html}");
+    let text = format!(
+        "{url}
+{html}"
+    );
     let code = find_param(&text, "code")?;
     Some(Callback {
         code,

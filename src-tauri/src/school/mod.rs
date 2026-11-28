@@ -2,15 +2,14 @@
 //! This module never submits passwords or sends evaluation answers during a query.
 mod attendance;
 mod card;
+pub(crate) mod coupon;
 mod direct;
 pub mod evaluation;
 mod graduate;
 pub(crate) mod gste;
-pub(crate) mod coupon;
 pub(crate) mod inbox;
 pub(crate) mod jwapp;
 pub(crate) mod leave;
-pub(crate) mod textbook;
 mod library;
 pub(crate) mod library_booking;
 pub(crate) mod lms;
@@ -22,6 +21,7 @@ pub(crate) mod public;
 mod queries;
 #[allow(dead_code)]
 pub(crate) mod sports;
+pub(crate) mod textbook;
 mod transport;
 pub(crate) mod venue;
 

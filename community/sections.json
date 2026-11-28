@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "revision": 1,
-  "contentVersion": "2026.11.0",
-  "updatedAt": "2026-11-14",
+  "revision": 2,
+  "contentVersion": "2026.11.1",
+  "updatedAt": "2026-11-29",
   "sections": [
     {
       "id": "clubs",
@@ -21,6 +21,12 @@
       "name": "校园生活",
       "description": "吃住行与办事指南",
       "icon": "map-pin"
+    },
+    {
+      "id": "food",
+      "name": "吃货天堂",
+      "description": "食堂档口、周边美食与探店推荐",
+      "icon": "utensils-crossed"
     },
     {
       "id": "career",

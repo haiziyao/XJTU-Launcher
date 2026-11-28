@@ -14,7 +14,9 @@ pub enum Kind {
     /// 资料库 index; read-only and never touches the network.
     Library,
     /// 资料库 one-file link or download; `download` writes to the download folder.
-    LibraryFile { download: bool },
+    LibraryFile {
+        download: bool,
+    },
     Mcp {
         server: mcp::Server,
         tool: String,
@@ -788,7 +790,13 @@ fn query_for(name: &str, args: &Value) -> Result<school::Query, String> {
             "homework" => school::Query::SportsCourseHomework {
                 course: required(args, "course")?,
             },
-            other => return Err(invalid_action("campus_sports_course", other, "score、homework")),
+            other => {
+                return Err(invalid_action(
+                    "campus_sports_course",
+                    other,
+                    "score、homework",
+                ))
+            }
         },
         "campus_classroom" => match action_of(args, "").as_str() {
             "options" => school::Query::RoomOptions,
@@ -991,7 +999,10 @@ impl ToolDef {
                     ))
                 }
                 "campus_leave_apply" => {
-                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let request = school::leave::Apply {
                         leave_type: required(&args, "leaveType")?,
                         start_time: required(&args, "startTime")?,
@@ -1006,7 +1017,10 @@ impl ToolDef {
                         .map(|value| truncate(value.to_string()))
                 }
                 "campus_leave_withdraw" | "campus_leave_cancel" => {
-                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let id = required(&args, "id")?;
                     if *name == "campus_leave_withdraw" {
                         crate::leave_withdraw_inner(app, id, confirm)
@@ -1019,7 +1033,10 @@ impl ToolDef {
                     }
                 }
                 "campus_library_book" | "campus_library_change" | "campus_library_action" => {
-                    let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let seat = text(&args, "seat").unwrap_or_default();
                     let area = text(&args, "area").unwrap_or_default();
                     let reserve = text(&args, "reserveId").unwrap_or_default();
@@ -1046,12 +1063,7 @@ impl ToolDef {
                     let stocks = args
                         .get("stocks")
                         .and_then(Value::as_array)
-                        .map(|items| {
-                            items
-                                .iter()
-                                .filter_map(Value::as_u64)
-                                .collect::<Vec<_>>()
-                        })
+                        .map(|items| items.iter().filter_map(Value::as_u64).collect::<Vec<_>>())
                         .unwrap_or_default();
                     let captcha = text(&args, "captcha").unwrap_or_default();
                     crate::venue_book_inner(app, venue, stocks, captcha, confirm)
@@ -1077,15 +1089,9 @@ impl ToolDef {
                         .await
                         .map(|value| truncate(value.to_string()))
                     } else {
-                        crate::fitness_cancel_inner(
-                            app,
-                            class_id,
-                            class_time,
-                            location_id,
-                            confirm,
-                        )
-                        .await
-                        .map(|value| truncate(value.to_string()))
+                        crate::fitness_cancel_inner(app, class_id, class_time, location_id, confirm)
+                            .await
+                            .map(|value| truncate(value.to_string()))
                     }
                 }
                 "campus_evaluation" => match action_of(&args, "list").as_str() {

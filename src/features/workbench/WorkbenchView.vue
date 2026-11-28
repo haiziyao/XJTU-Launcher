@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Search,
   Upload,
-  X,
 } from 'lucide-vue-next';
 import { bridge } from '../../shared/bridge';
 import { courseHue, displayCourseCode } from '../../shared/domain';
@@ -25,6 +24,10 @@ import type {
   WorkbenchOverview,
 } from '../../types';
 import InlineAlert from '../../components/ui/InlineAlert.vue';
+import PageHeader from '../../components/ui/PageHeader.vue';
+import SettingsDialog from '../../components/ui/SettingsDialog.vue';
+import UiButton from '../../components/ui/UiButton.vue';
+import UiIconButton from '../../components/ui/UiIconButton.vue';
 
 /**
  * 工作台 shows the user's own folders rather than a private file store: the
@@ -577,12 +580,12 @@ onMounted(load);
 </script>
 <template>
   <section class="campus-v2 workbench">
-    <header class="cv-top">
-      <h1 class="cv-title">
+    <PageHeader title="工作台">
+      <template #title>
         工作台
         <span class="wb-term">{{ overview?.currentTerm || '尚未同步学期' }}</span>
-      </h1>
-      <div class="cv-top-right">
+      </template>
+      <template #actions>
         <label class="cv-search">
           <Search :size="13" aria-hidden="true" />
           <input
@@ -593,8 +596,8 @@ onMounted(load);
             spellcheck="false"
           />
         </label>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <div class="cv-sub">
       <div class="cv-head-meta">
@@ -606,15 +609,15 @@ onMounted(load);
         <span>{{ syncedLabel }}</span>
       </div>
       <div class="cv-tools">
-        <button type="button" class="cv-btn" :disabled="busy" @click="openFolderModal">
+        <UiButton size="sm" :disabled="busy" @click="openFolderModal">
           <Plus :size="13" />新建文件夹
-        </button>
-        <button type="button" class="cv-btn" :disabled="busy" @click="addFiles">
+        </UiButton>
+        <UiButton size="sm" :disabled="busy" @click="addFiles">
           <Upload :size="13" />添加文件
-        </button>
-        <button type="button" class="cv-btn primary" :disabled="busy" @click="sync">
+        </UiButton>
+        <UiButton size="sm" variant="primary" :disabled="busy" @click="sync">
           <RefreshCw :size="13" :class="{ spinning: busy }" />同步
-        </button>
+        </UiButton>
       </div>
     </div>
 
@@ -630,15 +633,9 @@ onMounted(load);
         <aside class="cv-panel cv-list wb-tree" aria-label="文件树">
           <div class="tree-head">
             <span>文件夹</span>
-            <button
-              type="button"
-              class="icon"
-              title="新建文件夹"
-              aria-label="新建文件夹"
-              @click="openFolderModal"
-            >
+            <UiIconButton label="新建文件夹" size="sm" @click="openFolderModal">
               <Plus :size="13" />
-            </button>
+            </UiIconButton>
           </div>
           <div class="tree-body">
             <div v-for="item in visibleFolders" :key="item.folder.path">
@@ -704,9 +701,9 @@ onMounted(load);
                   {{ termCourses.length }} 门课程 · {{ selectedFolder.files }} 个文件
                 </span>
                 <span class="end">
-                  <button type="button" class="cv-btn sm" @click="reveal(selectedFolder.path)">
+                  <UiButton size="sm" @click="reveal(selectedFolder.path)">
                     <FolderSearch :size="12" />在访达中显示
-                  </button>
+                  </UiButton>
                 </span>
               </div>
               <div v-if="termCourses.length" class="cv-panel cv-tbl">
@@ -766,9 +763,9 @@ onMounted(load);
                   </template>
                 </span>
                 <span class="end">
-                  <button type="button" class="cv-btn sm" @click="reveal(selectedFolder.path)">
+                  <UiButton size="sm" @click="reveal(selectedFolder.path)">
                     <FolderSearch :size="12" />在访达中显示
-                  </button>
+                  </UiButton>
                 </span>
               </div>
 
@@ -901,26 +898,19 @@ onMounted(load);
               <p>文件保存在本地磁盘上，工作台只做索引；打开、显示与删除都会直接作用于这个文件。</p>
             </div>
             <div class="cv-foot">
-              <button type="button" class="cv-btn sm primary" @click="openFile(pickedFile)">
-                打开
-              </button>
-              <button type="button" class="cv-btn sm" @click="reveal(pickedFile.path)">
-                在访达中显示
-              </button>
-              <button type="button" class="cv-btn sm" @click="openBind(pickedFile)">
+              <UiButton size="sm" variant="primary" @click="openFile(pickedFile)">打开</UiButton>
+              <UiButton size="sm" @click="reveal(pickedFile.path)">在访达中显示</UiButton>
+              <UiButton size="sm" @click="openBind(pickedFile)">
                 {{ pickedFile.assignment ? '改绑定' : '绑定作业' }}
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 v-if="boundAssignment && !boundAssignment.closed"
-                type="button"
-                class="cv-btn sm"
+                size="sm"
                 @click="openSubmit(boundAssignment)"
               >
                 提交到«{{ boundAssignment.title }}»
-              </button>
-              <button type="button" class="cv-btn sm danger" @click="removeFile(pickedFile)">
-                删除
-              </button>
+              </UiButton>
+              <UiButton size="sm" danger @click="removeFile(pickedFile)">删除</UiButton>
             </div>
           </template>
           <template v-else-if="selectedFolder">
@@ -948,8 +938,8 @@ onMounted(load);
               </p>
             </div>
             <div class="cv-foot">
-              <button type="button" class="cv-btn sm primary" @click="addFiles">添加文件</button>
-              <button type="button" class="cv-btn sm" @click="openFolderModal">新建文件夹</button>
+              <UiButton size="sm" variant="primary" @click="addFiles">添加文件</UiButton>
+              <UiButton size="sm" @click="openFolderModal">新建文件夹</UiButton>
             </div>
           </template>
           <div v-else class="cv-placeholder">选择一个文件夹查看内容。</div>
@@ -957,132 +947,113 @@ onMounted(load);
       </div>
     </div>
 
-    <div v-if="folderModal" class="wb-overlay" @click.self="folderModal = false">
-      <div class="wb-dialog" role="dialog" aria-modal="true" aria-label="新建文件夹">
-        <h3>新建文件夹</h3>
-        <p class="muted">会在「{{ selectedFolder?.name }}」下创建。</p>
-        <input
-          v-model="folderName"
-          class="wb-input"
-          placeholder="文件夹名称"
-          @keyup.enter="createFolder"
-        />
-        <div class="dialog-actions">
-          <button type="button" class="cv-btn" @click="folderModal = false">取消</button>
-          <button
-            type="button"
-            class="cv-btn primary"
-            :disabled="busy || !folderName.trim()"
-            @click="createFolder"
-          >
-            创建
-          </button>
-        </div>
-      </div>
-    </div>
+    <SettingsDialog :open="folderModal" title="新建文件夹" @close="folderModal = false">
+      <p class="muted">会在「{{ selectedFolder?.name }}」下创建。</p>
+      <input
+        v-model="folderName"
+        class="wb-input"
+        placeholder="文件夹名称"
+        @keyup.enter="createFolder"
+      />
+      <template #footer>
+        <UiButton size="sm" @click="folderModal = false">取消</UiButton>
+        <UiButton
+          size="sm"
+          variant="primary"
+          :disabled="busy || !folderName.trim()"
+          @click="createFolder"
+        >
+          创建
+        </UiButton>
+      </template>
+    </SettingsDialog>
 
-    <div v-if="bindOpen && bindFile" class="wb-overlay" @click.self="bindOpen = false">
-      <div class="wb-dialog" role="dialog" aria-modal="true" aria-label="绑定作业">
-        <h3>绑定作业</h3>
-        <p class="muted">{{ bindFile.name }}</p>
-        <label class="field">
-          <span>作业</span>
-          <select v-model="bindAssignment" class="wb-input">
-            <option value="">不绑定</option>
-            <option v-for="item in courseAssignments" :key="item.id" :value="item.title">
-              {{ item.title }}
-            </option>
-          </select>
+    <SettingsDialog :open="bindOpen && !!bindFile" title="绑定作业" @close="bindOpen = false">
+      <p class="muted">{{ bindFile?.name }}</p>
+      <label class="field">
+        <span>作业</span>
+        <select v-model="bindAssignment" class="wb-input">
+          <option value="">不绑定</option>
+          <option v-for="item in courseAssignments" :key="item.id" :value="item.title">
+            {{ item.title }}
+          </option>
+        </select>
+      </label>
+      <label class="field">
+        <span>备注</span>
+        <input v-model="bindNote" class="wb-input" placeholder="可选" />
+      </label>
+      <p class="muted small">绑定作业后，提交时可直接选用这个文件。</p>
+      <template #footer>
+        <UiButton size="sm" @click="bindOpen = false">取消</UiButton>
+        <UiButton size="sm" variant="primary" @click="saveBinding">保存</UiButton>
+      </template>
+    </SettingsDialog>
+
+    <SettingsDialog :open="submitOpen" title="提交作业" wide @close="submitOpen = false">
+      <p class="muted">{{ submitAssignment?.title }}</p>
+
+      <div class="submit-files">
+        <label v-for="file in submitFiles" :key="file.path" class="check">
+          <input
+            type="checkbox"
+            :checked="submitChecked.has(file.path)"
+            @change="toggleSubmitFile(file.path)"
+          />
+          <span class="ellipsis">{{ file.name }}</span>
+          <span class="muted">{{ sizeLabel(file.size) }}</span>
         </label>
-        <label class="field">
-          <span>备注</span>
-          <input v-model="bindNote" class="wb-input" placeholder="可选" />
-        </label>
-        <p class="muted small">绑定作业后，提交时可直接选用这个文件。</p>
-        <div class="dialog-actions">
-          <button type="button" class="cv-btn" @click="bindOpen = false">取消</button>
-          <button type="button" class="cv-btn primary" @click="saveBinding">保存</button>
-        </div>
+        <p v-if="!submitFiles.length" class="muted">这个课程文件夹里还没有文件。</p>
       </div>
-    </div>
 
-    <div v-if="submitOpen" class="wb-overlay" @click.self="submitOpen = false">
-      <div class="wb-dialog wide" role="dialog" aria-modal="true" aria-label="提交作业">
-        <div class="dialog-head">
-          <h3>提交作业</h3>
-          <button type="button" class="icon" aria-label="关闭" @click="submitOpen = false">
-            <X :size="14" />
-          </button>
+      <textarea
+        v-model="submitComment"
+        class="wb-input"
+        rows="3"
+        placeholder="提交说明（可选）"
+        @input="preview = null"
+      ></textarea>
+
+      <InlineAlert v-if="submitError" tone="error" title="提交没有完成">
+        {{ submitError }}
+      </InlineAlert>
+
+      <div v-if="preview" class="preview">
+        <div class="preview-row">
+          <span>作业</span><b>{{ preview.title }}</b>
         </div>
-        <p class="muted">{{ submitAssignment?.title }}</p>
-
-        <div class="submit-files">
-          <label v-for="file in submitFiles" :key="file.path" class="check">
-            <input
-              type="checkbox"
-              :checked="submitChecked.has(file.path)"
-              @change="toggleSubmitFile(file.path)"
-            />
-            <span class="ellipsis">{{ file.name }}</span>
-            <span class="muted">{{ sizeLabel(file.size) }}</span>
-          </label>
-          <p v-if="!submitFiles.length" class="muted">这个课程文件夹里还没有文件。</p>
+        <div class="preview-row">
+          <span>截止</span><b>{{ preview.end || '不限' }}</b>
         </div>
-
-        <textarea
-          v-model="submitComment"
-          class="wb-input"
-          rows="3"
-          placeholder="提交说明（可选）"
-          @input="preview = null"
-        ></textarea>
-
-        <InlineAlert v-if="submitError" tone="error" title="提交没有完成">
-          {{ submitError }}
-        </InlineAlert>
-
-        <div v-if="preview" class="preview">
-          <div class="preview-row">
-            <span>作业</span><b>{{ preview.title }}</b>
-          </div>
-          <div class="preview-row">
-            <span>截止</span><b>{{ preview.end || '不限' }}</b>
-          </div>
-          <div class="preview-row">
-            <span>状态</span>
-            <b>{{ preview.closed ? '已截止 · 仍可尝试提交' : '可提交' }}</b>
-          </div>
-          <div class="preview-row">
-            <span>文件</span>
-            <b v-if="preview.files.length"
-              >{{ preview.files.length }} 个 · {{ sizeLabel(preview.totalSize) }}</b
-            >
-            <b v-else>不提交文件</b>
-          </div>
-          <p class="muted small">{{ preview.note }}</p>
+        <div class="preview-row">
+          <span>状态</span>
+          <b>{{ preview.closed ? '已截止 · 仍可尝试提交' : '可提交' }}</b>
         </div>
-
-        <div class="dialog-actions">
-          <button type="button" class="cv-btn" @click="submitOpen = false">取消</button>
-          <button
-            type="button"
-            class="cv-btn"
-            :disabled="previewing || submitting"
-            @click="previewSubmit"
+        <div class="preview-row">
+          <span>文件</span>
+          <b v-if="preview.files.length"
+            >{{ preview.files.length }} 个 · {{ sizeLabel(preview.totalSize) }}</b
           >
-            预览提交
-          </button>
-          <button
-            type="button"
-            class="cv-btn primary"
-            :disabled="!preview || submitting"
-            @click="confirmSubmit"
-          >
-            {{ submitting ? '正在提交…' : '确认提交' }}
-          </button>
+          <b v-else>不提交文件</b>
         </div>
+        <p class="muted small">{{ preview.note }}</p>
       </div>
-    </div>
+
+      <template #footer>
+        <UiButton size="sm" @click="submitOpen = false">取消</UiButton>
+        <UiButton size="sm" :disabled="previewing || submitting" @click="previewSubmit">
+          预览提交
+        </UiButton>
+        <UiButton
+          size="sm"
+          variant="primary"
+          :disabled="!preview || submitting"
+          @click="confirmSubmit"
+        >
+          {{ submitting ? '正在提交…' : '确认提交' }}
+        </UiButton>
+      </template>
+    </SettingsDialog>
   </section>
 </template>
 <style scoped>
@@ -1090,6 +1061,13 @@ onMounted(load);
    workbench-specific tree, section rows and dialogs live here. */
 .workbench {
   min-height: 0;
+}
+/* The page is a fixed-height column; the shared header keeps its type and
+   actions but sits tight on the summary row below it. */
+.workbench .page-header {
+  flex-shrink: 0;
+  align-items: center;
+  margin-bottom: 6px;
 }
 .wb-term {
   margin-left: 8px;
@@ -1115,21 +1093,6 @@ onMounted(load);
   font-size: 11.5px;
   font-weight: 600;
   flex-shrink: 0;
-}
-.icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  background: none;
-  border-radius: 5px;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-.icon:hover {
-  background: var(--surface-hover);
 }
 .tree-body {
   flex: 1;
@@ -1173,7 +1136,7 @@ onMounted(load);
   cursor: pointer;
 }
 .tree-node .tw:hover {
-  background: rgba(15, 23, 42, 0.06);
+  background: var(--surface-hover);
 }
 .tree-main {
   flex: 1;
@@ -1192,7 +1155,7 @@ onMounted(load);
 }
 .tree-node .fi {
   flex-shrink: 0;
-  color: #9aa1aa;
+  color: var(--text-tertiary);
 }
 .tree-node.active .fi {
   color: var(--accent-text, #1a5ec6);
@@ -1297,7 +1260,7 @@ onMounted(load);
   height: 74px;
   padding: 7px 6px;
   border-radius: 3px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
 .wb-pg b {
@@ -1310,7 +1273,7 @@ onMounted(load);
   display: block;
   height: 3px;
   border-radius: 2px;
-  background: #e3e6ea;
+  background: var(--border);
 }
 .wb-pg i:nth-child(2) {
   width: 70%;
@@ -1319,46 +1282,7 @@ onMounted(load);
   width: 60%;
 }
 
-/* ---- dialogs ---- */
-.wb-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.28);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  z-index: 40;
-}
-.wb-dialog {
-  width: min(420px, 100%);
-  background: var(--surface, #fff);
-  border-radius: 12px;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
-}
-.wb-dialog.wide {
-  width: min(560px, 100%);
-}
-.wb-dialog h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
+/* ---- dialog fields ---- */
 .wb-input {
   width: 100%;
   padding: 7px 9px;

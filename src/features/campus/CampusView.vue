@@ -31,7 +31,7 @@ import CampusCoupons from './components/CampusCoupons.vue';
 import CampusGste from './components/CampusGste.vue';
 import CampusSportsCourse from './components/CampusSportsCourse.vue';
 import { ensureDirectSession } from './campusSession';
-import { campusNoticeCount, campusTodoCount } from './campusNav';
+import { campusLastSection, campusNoticeCount, campusTodoCount } from './campusNav';
 import { provideCampusHeader } from './campusHeader';
 
 /**
@@ -59,7 +59,7 @@ const emit = defineEmits<{
   capture: [target: { activity: number; course: number | null; title: string }];
 }>();
 
-const tool = ref('notices');
+const tool = ref('');
 const error = ref('');
 const directReady = ref(false);
 const hasDirect = computed(() => props.directSession || directReady.value);
@@ -172,45 +172,38 @@ const PRESET_GROUPS: Record<'all' | 'reservations' | 'profile', Group[]> = {
     {
       id: 'me',
       title: '个人画像',
-      children: ['overview', 'card', 'coupons', 'fitness', 'fitnessBooking', 'run', 'sportsCourse', 'profile'],
+      children: [
+        'overview',
+        'card',
+        'coupons',
+        'fitness',
+        'fitnessBooking',
+        'run',
+        'sportsCourse',
+        'profile',
+      ],
     },
   ],
 };
 const groups = computed(() => PRESET_GROUPS[props.preset]);
 
-// Remember the last open section so the campus page never lands on an empty
-// default. A disabled section is ignored, in case the list changed. Each
-// preset keeps its own preference.
-const LAST_SECTION = `campus.lastSection.${props.preset}`;
-const savedSection = (() => {
-  try {
-    // Older builds kept one shared key; 畅行校园 still honours it once so an
-    // upgrade does not reset the last section to 通知.
-    const stored =
-      localStorage.getItem(LAST_SECTION) ??
-      (props.preset === 'all' ? localStorage.getItem('campus.lastSection') : null) ??
-      '';
-    // Course materials were briefly called 资料库, and the user's own
-    // 资料库 used to live here; both now map to 课程资料 or the 工作台.
-    return stored === 'libraryFiles' || stored === 'localLibrary' ? 'courseFiles' : stored;
-  } catch {
-    return '';
-  }
-})();
-if (!groups.value.some((group) => group.children.includes(tool.value))) {
-  // Default to a section that can load without a direct login; 个人画像 would
-  // otherwise open on 校园卡, which a WebVPN-only session cannot read.
+// A fresh launch opens the first section; within one run the page remembers
+// where the user was, so leaving and coming back does not reset it. The memory
+// lives in module scope only, so quitting the app starts from the first page.
+const DEFAULT_TOOL: Record<'all' | 'reservations' | 'profile', string> = {
+  all: 'todo',
+  reservations: 'library',
+  profile: 'overview',
+};
+function firstAvailable(): string {
   const children = groups.value[0].children;
-  tool.value = children.find((id) => !vpnBlocked(id)) ?? children[0];
+  return children.find((id) => !vpnBlocked(id) && !HIDDEN_SECTIONS.has(id)) ?? children[0];
 }
-if (
-  savedSection &&
-  groups.value.some((group) => group.children.includes(savedSection)) &&
-  !HIDDEN_SECTIONS.has(savedSection) &&
-  !vpnBlocked(savedSection)
-) {
-  tool.value = savedSection;
-}
+const preferred = campusLastSection[props.preset] ?? DEFAULT_TOOL[props.preset];
+tool.value =
+  views[preferred] && !vpnBlocked(preferred) && !HIDDEN_SECTIONS.has(preferred)
+    ? preferred
+    : firstAvailable();
 
 const activeView = computed<Component | undefined>(() => {
   if (tool.value === 'evaluations' && props.degree === 'postgraduate') {
@@ -242,7 +235,6 @@ const primaryTabs = computed<{ id: string; title: string; count?: number | null 
 // Quick switches inside a group (学习 → 资料库 → 学习) return to the section the
 // user last had open there, not always the first child.
 const lastByGroup = new Map<string, string>();
-if (activeGroup.value && savedSection) lastByGroup.set(activeGroup.value.id, tool.value);
 
 /** Direct-only sections log in on demand; a failed login explains itself. */
 async function openDirect(id: string): Promise<boolean> {
@@ -267,11 +259,7 @@ async function select(id: string) {
   error.value = '';
   const group = SECTIONS[id]?.group;
   if (group) lastByGroup.set(group, id);
-  try {
-    localStorage.setItem(LAST_SECTION, id);
-  } catch {
-    // A missing preference only costs the default section on the next launch.
-  }
+  campusLastSection[props.preset] = id;
 }
 
 function selectPrimary(id: string) {

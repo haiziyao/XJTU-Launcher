@@ -259,7 +259,10 @@ impl Client {
         let url = Url::parse(&format!("{BASE}{path}")).map_err(|_| "场馆接口地址无效")?;
         let response = send(&self.transport, self.mode, &url).await?;
         if !response.status().is_success() {
-            return Err(format!("场馆页面不可用（HTTP {}）", response.status().as_u16()));
+            return Err(format!(
+                "场馆页面不可用（HTTP {}）",
+                response.status().as_u16()
+            ));
         }
         let bytes = crate::network::limited_bytes(response, 4 * 1024 * 1024).await?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -268,7 +271,10 @@ impl Client {
     /// Captcha image for the booking form, returned as a data URL. The venue
     /// may ask for it only when it decides the account needs one.
     pub async fn captcha(&self) -> Result<String, String> {
-        let url = Transport::address(&Url::parse(BASE).unwrap().join("/web/login/yzm").unwrap(), self.mode)?;
+        let url = Transport::address(
+            &Url::parse(BASE).unwrap().join("/web/login/yzm").unwrap(),
+            self.mode,
+        )?;
         let response = self
             .transport
             .client
@@ -278,7 +284,10 @@ impl Client {
             .await
             .map_err(|_| "无法读取预约验证码")?;
         if !response.status().is_success() {
-            return Err(format!("预约验证码不可用（HTTP {}）", response.status().as_u16()));
+            return Err(format!(
+                "预约验证码不可用（HTTP {}）",
+                response.status().as_u16()
+            ));
         }
         let bytes = crate::network::limited_bytes(response, 256 * 1024).await?;
         let kind = image::guess_format(&bytes).map_err(|_| "预约验证码格式不受支持")?;
@@ -288,18 +297,16 @@ impl Client {
             _ => return Err("预约验证码格式不受支持".into()),
         };
         use base64::{engine::general_purpose::STANDARD, Engine};
-        Ok(format!("data:image/{mime};base64,{}", STANDARD.encode(bytes)))
+        Ok(format!(
+            "data:image/{mime};base64,{}",
+            STANDARD.encode(bytes)
+        ))
     }
 
     /// Write: submit a booking. `stocks` are the stock ids of the picked
     /// classes. A reply with `result == "100"` means the venue wants a captcha;
     /// the caller shows the captcha and submits again with `captcha`.
-    pub async fn book(
-        &self,
-        venue: u64,
-        stocks: &[u64],
-        captcha: &str,
-    ) -> Result<Value, String> {
+    pub async fn book(&self, venue: u64, stocks: &[u64], captcha: &str) -> Result<Value, String> {
         if stocks.is_empty() {
             return Err("请先选择要预约的时段".into());
         }
@@ -331,10 +338,14 @@ impl Client {
             .await
             .map_err(|_| "场馆预约请求失败，请检查网络")?;
         if !response.status().is_success() {
-            return Err(format!("场馆预约失败（HTTP {}）", response.status().as_u16()));
+            return Err(format!(
+                "场馆预约失败（HTTP {}）",
+                response.status().as_u16()
+            ));
         }
         let bytes = crate::network::limited_bytes(response, 256 * 1024).await?;
-        let value: Value = serde_json::from_slice(&bytes).map_err(|_| "场馆预约返回了非预期数据")?;
+        let value: Value =
+            serde_json::from_slice(&bytes).map_err(|_| "场馆预约返回了非预期数据")?;
         let result = value
             .get("result")
             .and_then(|value| match value {

@@ -66,6 +66,23 @@ export interface CommunityPackResponse {
   warning?: string;
 }
 
+/** === ApiHub community login (mirrors `features/community_auth.rs`) === */
+
+export interface CommunityAuthStatus {
+  /** A stored ApiHub token that `/api/me` accepted, or a local token kept through a network failure. */
+  loggedIn: boolean;
+  studentNo: string | null;
+  nickname: string | null;
+  /** ApiHub has no account for this student yet; the page offers registration. */
+  needsRegister: boolean;
+  /** Whether a campus account is bound on this machine. */
+  hasAccount: boolean;
+  /** A prebuilt account must accept the terms before its first login (HTTP 428). */
+  needsPrivacyConsent: boolean;
+  /** ApiHub pre-created this account and the first login has not happened yet. */
+  seeded: boolean;
+}
+
 /** === Resource-site types (read from `resources/community/sites.json`) === */
 
 /** One web resource read from `resources/community/sites.json`. */

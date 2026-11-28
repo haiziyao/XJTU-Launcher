@@ -2,10 +2,11 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { BellOff, ExternalLink, Search } from 'lucide-vue-next';
 import CampusHeaderSlot from './CampusHeaderSlot.vue';
+import ReaderView from './ReaderView.vue';
 import { bridge } from '../../../shared/bridge';
 import { applyCached, cacheName } from '../../../shared/cache';
 import { campusDateKey, updatedInfo } from '../../../shared/domain';
-import type { NoticeChannels, NoticeList } from '../../../types';
+import type { NoticeChannels, NoticeDetail, NoticeList } from '../../../types';
 import { campusNoticeCount } from '../campusNav';
 
 /**
@@ -167,6 +168,50 @@ function openExternal(row: NoticeRow | null) {
   if (row) void bridge.openUrl(row.url);
 }
 
+/* ---- article body ---- */
+const detail = ref<NoticeDetail | null>(null);
+const detailLoading = ref(false);
+const detailError = ref('');
+// A late answer for the previously selected row must not overwrite the new one.
+let detailRequest = 0;
+
+async function loadDetail(row: NoticeRow) {
+  const request = ++detailRequest;
+  detailLoading.value = true;
+  detailError.value = '';
+  detail.value = null;
+  try {
+    await applyCached<NoticeDetail>('noticeDetail', row.url, (value) => {
+      if (request === detailRequest) detail.value = value;
+    });
+    const value = (await bridge.schoolQuery(
+      { type: 'noticeDetail', url: row.url },
+      cacheName('noticeDetail', row.url),
+    )) as NoticeDetail;
+    if (request === detailRequest) detail.value = value;
+  } catch (e) {
+    if (request === detailRequest) detailError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (request === detailRequest) detailLoading.value = false;
+  }
+}
+
+const attachments = computed(() =>
+  (detail.value?.attachments ?? []).map((item) => ({ ...item, size: null })),
+);
+
+/** Body links open in the campus window/browser, never inside the app page. */
+function openLink(href: string) {
+  if (/^https?:\/\//i.test(href)) void bridge.openUrl(href);
+}
+function openAttachment(item: { url: string }) {
+  void bridge.openUrl(item.url);
+}
+
+watch(selected, (row) => {
+  if (row) void loadDetail(row);
+});
+
 watch(
   visible,
   (list) => {
@@ -223,7 +268,14 @@ onMounted(() => void load());
     </div>
 
     <div class="cv-center">
-      <div v-if="loading && !rows.length" class="cv-empty">
+      <div v-if="error" class="cv-empty">
+        <BellOff :size="22" /><b>通知暂时无法读取</b>
+        <span>{{ error }}</span>
+        <button type="button" class="cv-btn sm" :disabled="loading" @click="load(true)">
+          重试
+        </button>
+      </div>
+      <div v-else-if="loading && !rows.length" class="cv-empty">
         <BellOff :size="22" /><b>正在读取通知…</b>
       </div>
       <div v-else-if="!visible.length" class="cv-empty">
@@ -257,30 +309,25 @@ onMounted(() => void load());
 
     <div class="cv-panel cv-detail">
       <template v-if="selected">
-        <div class="cv-type">
-          {{ selected.channelName }}
-          <template v-if="selected.category"> · {{ selected.category }}</template>
-        </div>
-        <h3>{{ selected.title }}</h3>
-        <dl class="cv-kv">
-          <dt>日期</dt>
-          <dd class="cv-num">{{ selected.date || '—' }}</dd>
-          <dt>栏目</dt>
-          <dd>{{ selected.channelName }}</dd>
-          <dt>分类</dt>
-          <dd>{{ selected.category || '—' }}</dd>
-        </dl>
-        <div class="cv-blk">
-          <h4>正文</h4>
-          <p>当前只读取通知的标题、分类和日期；正文与附件在校园网页中查看。</p>
-        </div>
-        <div class="cv-foot">
-          <button type="button" class="cv-btn primary" @click="openExternal(selected)">
-            <ExternalLink :size="13" />在校园网页中打开
-          </button>
-        </div>
+        <ReaderView
+          :html="detail?.html ?? ''"
+          :title="detail?.title || selected.title"
+          :source="selected.channelName"
+          :date="selected.date"
+          :attachments="attachments"
+          :loading="detailLoading && !detail"
+          :error="detail ? '' : detailError"
+          @open-link="openLink"
+          @download="openAttachment"
+        >
+          <template #actions>
+            <button type="button" class="cv-btn sm" @click="openExternal(selected)">
+              <ExternalLink :size="12" />在校园网页中打开
+            </button>
+          </template>
+        </ReaderView>
       </template>
-      <div v-else class="cv-placeholder">选择左侧的一则通知查看来源和日期。</div>
+      <div v-else class="cv-placeholder">选择左侧的一则通知阅读正文。</div>
     </div>
   </div>
 </template>

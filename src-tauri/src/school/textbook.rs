@@ -380,10 +380,11 @@ pub(crate) async fn login(account: &Account, visitor: &str) -> Result<SiteSessio
             Err(error) => last_error = Some(error),
         }
     }
-    let password = account
-        .password
-        .as_ref()
-        .ok_or_else(|| last_error.clone().unwrap_or_else(|| "需要重新登录校园账号".into()))?;
+    let password = account.password.as_ref().ok_or_else(|| {
+        last_error
+            .clone()
+            .unwrap_or_else(|| "需要重新登录校园账号".into())
+    })?;
     let (transport, _) = crate::identity::auth::direct_login_landing(
         LOGIN_URL,
         &account.username,

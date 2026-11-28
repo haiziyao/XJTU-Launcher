@@ -2,18 +2,20 @@
 import { computed } from 'vue';
 import { FileText, Image as ImageIcon } from 'lucide-vue-next';
 import type { TeamExperiment, TeamFile, TeamProject, TeamTodo } from '../../types';
-import { fileKind, fileLabel, formatSize, levelText } from './format';
+import { fileKind, fileLabel, formatSize, levelText, roleText } from './format';
 
 const props = defineProps<{
   project: TeamProject;
   experiments: TeamExperiment[];
   todos: TeamTodo[];
   attachments: TeamFile[];
+  isLeader: boolean;
 }>();
 const emit = defineEmits<{
   'open-record': [id: string];
   'open-todos': [];
   'open-files': [];
+  'open-members': [];
 }>();
 
 /** Most recent first, capped so the overview stays one screen. */
@@ -38,6 +40,8 @@ const initials = computed(() =>
     advisor: member.role === 'viewer',
   })),
 );
+const visibleMembers = computed(() => props.project.members.slice(0, 5));
+const extraMembers = computed(() => Math.max(0, props.project.members.length - 5));
 const shortDate = (date: string) => date.slice(5);
 </script>
 
@@ -98,6 +102,21 @@ const shortDate = (date: string) => date.slice(5);
       </div>
 
       <aside class="tw-side">
+        <section>
+          <h3>
+            成员
+            <button class="tw-more" @click="emit('open-members')">
+              {{ isLeader ? '管理' : '查看' }}
+            </button>
+          </h3>
+          <div v-for="member in visibleMembers" :key="member.id" class="tw-member-mini">
+            <span class="tw-member-avatar">{{ member.name.slice(0, 1) }}</span>
+            <span class="tw-member-name">{{ member.name }}</span>
+            <span class="tw-member-role">{{ roleText(member.role) }}</span>
+          </div>
+          <p v-if="extraMembers" class="tw-empty">另有 {{ extraMembers }} 位成员</p>
+          <p v-if="!project.members.length" class="tw-empty">还没有成员。</p>
+        </section>
         <section>
           <h3>
             待办
@@ -340,6 +359,39 @@ const shortDate = (date: string) => date.slice(5);
   color: var(--text-tertiary);
   font-size: 11.5px;
   font-weight: 400;
+}
+.tw-member-mini {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 0;
+  font-size: 12px;
+}
+.tw-member-mini + .tw-member-mini {
+  border-top: 1px solid var(--divider);
+}
+.tw-member-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+.tw-member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tw-member-role {
+  color: var(--text-tertiary);
+  font-size: 11px;
 }
 .tw-todo {
   display: flex;

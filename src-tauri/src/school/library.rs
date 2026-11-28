@@ -168,4 +168,97 @@ mod tests {
         assert!(!valid_area("A 101"));
         assert!(!valid_area("区域/../x"));
     }
+
+    /// Manual probe: signs in with the saved account and reads one floor. It
+    /// prints no cookies or password material.
+    #[tokio::test]
+    #[ignore = "live probe; reads the local account file and never prints secrets"]
+    async fn live_library_login_probe() {
+        let home = std::env::var("HOME").expect("home");
+        let directory = std::path::PathBuf::from(home).join(".xjtu-launcher");
+        crate::vault::initialize(directory.clone()).expect("credential store");
+        let book = crate::accounts::load(&directory.join("auth.json")).expect("account file");
+        let account = book.active().expect("active account");
+        let Some(saved) = account.password.as_ref() else {
+            println!("no saved password");
+            return;
+        };
+        println!(
+            "mode={:?} library_site={}",
+            account.mode,
+            account.sites.contains_key("library")
+        );
+        let seed = (account.mode == AccessMode::Webvpn).then_some(account.cookies.as_str());
+        match crate::auth::service_login(
+            LOGIN_URL,
+            account.mode,
+            seed,
+            &account.username,
+            &saved.0,
+            "live-library-probe",
+        )
+        .await
+        {
+            Ok(cookies) => {
+                println!("login ok, jar={} bytes", cookies.len());
+                let transport = Transport::new(Some(&cookies)).expect("transport");
+                let url =
+                    Url::parse(&format!("{BASE}/qspace?lang=zh&floor=xingqing2floor")).unwrap();
+                let address = Transport::address(&url, account.mode).unwrap();
+                match transport
+                    .client
+                    .get(address)
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .send()
+                    .await
+                {
+                    Ok(response) => {
+                        println!("qspace status={}", response.status());
+                        let text = response.text().await.unwrap_or_default();
+                        println!(
+                            "qspace len={} has_sp={}",
+                            text.len(),
+                            text.contains("\"sp\"")
+                        );
+                        let area = serde_json::from_str::<Value>(&text).ok().and_then(|value| {
+                            value
+                                .get("sp")
+                                .and_then(Value::as_object)
+                                .and_then(|areas| {
+                                    areas.keys().find(|code| !code.is_empty()).cloned()
+                                })
+                        });
+                        if let Some(area) = area {
+                            let url = Url::parse_with_params(
+                                &format!("{BASE}/qseat"),
+                                [("sp", area.as_str())],
+                            )
+                            .unwrap();
+                            let address = Transport::address(&url, account.mode).unwrap();
+                            match transport
+                                .client
+                                .get(address)
+                                .header("X-Requested-With", "XMLHttpRequest")
+                                .send()
+                                .await
+                            {
+                                Ok(response) => {
+                                    let status = response.status();
+                                    let text = response.text().await.unwrap_or_default();
+                                    println!(
+                                        "qseat area={area} status={status} len={} has_seat={}",
+                                        text.len(),
+                                        text.contains("\"seat\"")
+                                    );
+                                }
+                                Err(error) => println!("qseat request error: {error}"),
+                            }
+                        }
+                    }
+                    Err(error) => println!("qspace request error: {error}"),
+                }
+            }
+            Err(error) => println!("login error: {error}"),
+        }
+    }
 }

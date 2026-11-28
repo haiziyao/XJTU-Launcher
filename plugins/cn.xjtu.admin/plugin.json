@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.xjtu.admin",
+  "name": "管理员",
+  "version": "0.1.0",
+  "category": "lab",
+  "author": "haiziyao",
+  "license": "MIT",
+  "description": "用社区管理员身份查看与管理 ApiHub 数据",
+  "details": "使用当前社区登录的 accessToken 调用 ApiHub 管理接口：查看用户与令牌、禁用或删除用户、吊销令牌、查看服务状态，以及绑定和解绑管理员。仅对已被授予管理员权限的社区账号可用。",
+  "enabledByDefault": false,
+  "icon": "shield-check",
+  "page": { "type": "admin" },
+  "widget": false
+}

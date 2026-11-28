@@ -16,6 +16,7 @@ import { searchItems, sortItems, staleness } from './community';
 import type { CommunitySection } from './community';
 import type { PackItem } from '../../types';
 import EmptyState from '../../components/ui/EmptyState.vue';
+import InlineAlert from '../../components/ui/InlineAlert.vue';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 
@@ -281,9 +282,7 @@ function permissionLabel(p: string): string {
     <PageHeader :title="section.title" :description="section.description" />
 
     <!-- warning (user pack fallback) -->
-    <div v-if="warning" class="section-warning" role="status">
-      <TriangleAlert :size="13" />{{ warning }}
-    </div>
+    <InlineAlert v-if="warning" tone="warning" class="section-warning">{{ warning }}</InlineAlert>
 
     <!-- loading / error states -->
     <EmptyState
@@ -436,15 +435,7 @@ function permissionLabel(p: string): string {
 }
 
 .section-warning {
-  display: flex;
-  align-items: center;
-  gap: 7px;
   margin-bottom: 14px;
-  padding: 9px 13px;
-  border: 1px solid var(--warning-border, #d97706);
-  border-radius: var(--radius);
-  color: var(--warning, #92400e);
-  font-size: 12.5px;
 }
 
 /* ── Search bar ─────────────────────────────────────── */
@@ -644,8 +635,8 @@ function permissionLabel(p: string): string {
   color: var(--danger);
 }
 .section-item-badge.is-stale {
-  background: color-mix(in srgb, var(--warning, #d97706) 12%, transparent);
-  color: var(--warning, #92400e);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
 }
 .section-item-date {
   color: var(--text-tertiary);
@@ -741,9 +732,9 @@ function permissionLabel(p: string): string {
   color: var(--danger);
 }
 .detail-notice.is-stale {
-  border: 1px solid color-mix(in srgb, var(--warning, #d97706) 30%, transparent);
-  background: color-mix(in srgb, var(--warning, #d97706) 8%, transparent);
-  color: var(--warning, #92400e);
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  color: var(--warning);
 }
 
 .detail-course-card {

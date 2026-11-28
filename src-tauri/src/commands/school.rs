@@ -256,6 +256,7 @@ fn service_for_query(query: &school::Query) -> Option<session::Service> {
         Q::Calendar
         | Q::NoticeChannels
         | Q::Notices { .. }
+        | Q::NoticeDetail { .. }
         | Q::LibraryFloors
         | Q::Faculty { .. }
         | Q::YellowPage
@@ -281,6 +282,7 @@ pub(crate) async fn run_school_query(
             | school::Query::LibraryFloors
             | school::Query::NoticeChannels
             | school::Query::Notices { .. }
+            | school::Query::NoticeDetail { .. }
             | school::Query::Faculty { .. }
             | school::Query::YellowPage
             | school::Query::Bus { .. }

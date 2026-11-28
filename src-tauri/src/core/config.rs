@@ -38,6 +38,11 @@ pub struct AppConfig {
     pub widgets: Vec<String>,
     pub plugin_order: Vec<String>,
     pub disabled_plugins: Vec<String>,
+    /// Enabled settings-style plugins (主页主题, 字体美化) whose sidebar entry
+    /// is hidden. Their effect keeps running without an entry, so this is kept
+    /// separate from `disabled_plugins`.
+    #[serde(default)]
+    pub sidebar_hidden_plugins: Vec<String>,
     #[serde(default)]
     pub hidden_plugins: Vec<String>,
     /// Internal plugin-centre revision. 0 marks a config written before the
@@ -196,7 +201,30 @@ impl Default for AppConfig {
             version: 1,
             sidebar_collapsed: false,
             sidebar_width: default_sidebar_width(),
-            sidebar_order: vec![],
+            // The hand-tuned order from the reference install: campus entries
+            // next to 主页, then 工作台 and the rest below the divider.
+            sidebar_order: [
+                "home",
+                "agent",
+                "cn.xjtu.campus",
+                "community",
+                "cn.xjtu.campus-profile",
+                "workbench",
+                "cn.xjtu.library",
+                "cn.xjtu.team-work",
+                "cn.xjtu.campus-reservations",
+                "nav.divider",
+                "cn.xjtu.desktop-pet",
+                "cn.xjtu.timetable",
+                "cn.xjtu.agent-settings",
+                "cn.xjtu.home-theme",
+                "cn.xjtu.http-panel",
+                "cn.xjtu.font-beautify",
+                "cn.xjtu.admin",
+            ]
+            .iter()
+            .map(|id| id.to_string())
+            .collect(),
             agent_sidebar_visible: true,
             agent_search_enabled: false,
             nickname: String::new(),
@@ -214,12 +242,17 @@ impl Default for AppConfig {
                 "plugins".into(),
             ],
             plugin_order: vec![],
-            // The pet and the font tool are optional inventions; a fresh
-            // install turns them on only when the user asks.
+            // The pet and the font tool are optional inventions, and 接口调试
+            // is a developer tool; a fresh install turns them on only when the
+            // user asks.
             disabled_plugins: vec![
                 crate::plugins::DESKTOP_PET_ID.into(),
                 crate::plugins::FONT_BEAUTIFY_ID.into(),
+                crate::plugins::TEAM_WORK_ID.into(),
+                crate::plugins::HTTP_PANEL_ID.into(),
+                crate::plugins::ADMIN_ID.into(),
             ],
+            sidebar_hidden_plugins: vec![],
             hidden_plugins: vec![],
             plugin_layout: 2,
             plugin_server: None,
@@ -347,12 +380,14 @@ impl AppConfig {
             || self.sidebar_order.len() > 256
             || self.plugin_order.len() > 256
             || self.disabled_plugins.len() > 256
+            || self.sidebar_hidden_plugins.len() > 256
             || self.hidden_plugins.len() > 256
             || self
                 .sidebar_order
                 .iter()
                 .chain(&self.plugin_order)
                 .chain(&self.disabled_plugins)
+                .chain(&self.sidebar_hidden_plugins)
                 .chain(&self.hidden_plugins)
                 .any(|id| !crate::plugins::valid_id(id))
         {
@@ -583,6 +618,38 @@ mod tests {
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::FONT_BEAUTIFY_ID.to_string()));
+    }
+
+    /// The hidden-entry list is independent of the disabled list: an older
+    /// config without the field loads with every entry shown, and a saved one
+    /// keeps the two lists apart.
+    #[test]
+    fn sidebar_hidden_plugins_stay_separate_from_disabled_plugins() {
+        let old = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[]}"##;
+        let parsed: AppConfig = serde_json::from_str(old).unwrap();
+        assert!(parsed.sidebar_hidden_plugins.is_empty());
+
+        let config = AppConfig {
+            sidebar_hidden_plugins: vec![crate::plugins::HOME_THEME_ID.into()],
+            ..AppConfig::default()
+        };
+        config.validate().unwrap();
+        let saved = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            saved["sidebarHiddenPlugins"][0],
+            crate::plugins::HOME_THEME_ID
+        );
+        assert!(!saved["disabledPlugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == crate::plugins::HOME_THEME_ID));
+
+        let bad = AppConfig {
+            sidebar_hidden_plugins: vec!["not a plugin id!".into()],
+            ..AppConfig::default()
+        };
+        assert!(bad.validate().is_err());
     }
 
     #[test]

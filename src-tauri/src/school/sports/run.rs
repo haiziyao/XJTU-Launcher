@@ -9,8 +9,10 @@ use super::Session;
 use serde_json::Value;
 
 const RULE: &str = "bdlp_h5_fitness_test/view/kwdl/runscore_xajt.html";
-const TERMS: &str = "bdlp_h5_fitness_test/public/index.php/index/extracurricular_activity/getTermList";
-const TERM: &str = "bdlp_h5_fitness_test/public/index.php/index/extracurricular_activity/getTermScore";
+const TERMS: &str =
+    "bdlp_h5_fitness_test/public/index.php/index/extracurricular_activity/getTermList";
+const TERM: &str =
+    "bdlp_h5_fitness_test/public/index.php/index/extracurricular_activity/getTermScore";
 const TERM_DETAIL: &str = "bdlp_h5_fitness_test/public/index.php/index/Run/getTermDetail";
 const APPLY_FREE: &str = "v3/index.php/Running/applyFreeRun";
 

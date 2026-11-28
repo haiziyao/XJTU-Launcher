@@ -83,7 +83,11 @@ const chosen = computed(() => items.value.find((item) => item.key === detailKey.
 const sex = computed<FitnessSex>(() => (score.value?.sex === '女' ? '女' : '男'));
 const group = computed(() => groupFor(score.value?.grade, academicStart));
 const totalStandard = computed(() =>
-  standardTotal(items.value.map((item) => ({ key: item.key, score: item.score })), sex.value, group.value),
+  standardTotal(
+    items.value.map((item) => ({ key: item.key, score: item.score })),
+    sex.value,
+    group.value,
+  ),
 );
 const standardOf = (item: FitnessItem) =>
   standardScore(item.key, item.score, sex.value, group.value);
@@ -375,7 +379,9 @@ onMounted(loadYears);
               <span class="bar">
                 <i
                   v-if="standardOf(item).score != null"
-                  :style="{ width: `${Math.min(100, Math.max(0, standardOf(item).score as number))}%` }"
+                  :style="{
+                    width: `${Math.min(100, Math.max(0, standardOf(item).score as number))}%`,
+                  }"
                 ></i>
               </span>
             </button>

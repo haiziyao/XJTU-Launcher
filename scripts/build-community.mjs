@@ -16,8 +16,8 @@ const SOURCE = process.env.COMMUNITY_SOURCE
 const OUTPUT = join(SOURCE, 'pack.json');
 
 const SCHEMA_VERSION = 1;
-const SECTION_IDS = ['clubs', 'courses', 'life', 'career', 'links'];
-const SECTION_ICONS = ['users', 'book-open', 'map-pin', 'compass', 'link'];
+const SECTION_IDS = ['clubs', 'courses', 'life', 'food', 'career', 'links'];
+const SECTION_ICONS = ['users', 'book-open', 'map-pin', 'utensils-crossed', 'compass', 'link'];
 const KINDS = new Set(['article', 'link']);
 const PERMISSIONS = new Set(['original', 'authorized', 'official-public', 'link-only']);
 

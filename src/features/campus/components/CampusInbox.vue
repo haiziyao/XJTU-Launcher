@@ -72,7 +72,7 @@ const activeUnparsed = computed(() =>
 const selected = computed(
   () => activeRows.value.find((row, index) => rowKey(row, index) === selectedKey.value) ?? null,
 );
-const unavailable = computed(() => /令牌/.test(activeError.value));
+const unavailable = computed(() => /令牌|失效/.test(activeError.value));
 const portalTried = ref(false);
 const meta = computed(() => {
   const todo = todoError.value ? '待办不可用' : `${todoTotal.value} 条待办`;
@@ -92,6 +92,24 @@ function pickKind(next: Kind) {
   pickSelection();
 }
 
+/**
+ * Shape-only view of an unknown response: keys and types, never values. Used
+ * to log what the portal actually returned without writing school data or
+ * anything personal into the log.
+ */
+function shapeOf(value: unknown, depth = 0): unknown {
+  if (depth > 3) return Array.isArray(value) ? 'array' : typeof value;
+  if (Array.isArray(value)) return value.length ? [shapeOf(value[0], depth + 1)] : [];
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .slice(0, 40)
+        .map(([key, item]) => [key, shapeOf(item, depth + 1)]),
+    );
+  }
+  return typeof value;
+}
+
 async function loadKind(target: Kind, force: boolean) {
   try {
     const data = await read<InboxList>(
@@ -99,6 +117,24 @@ async function loadKind(target: Kind, force: boolean) {
       target === 'todos' ? 'portalTodos' : 'portalMessages',
       force,
     );
+    if (data?.unparsed) {
+      // Structure plus the gateway's own status fields (code / message), never
+      // the item data or anything personal.
+      const envelope = data.unparsed as Record<string, unknown>;
+      const status = Object.fromEntries(
+        ['code', 'message', 'msg', 'error', 'timestamp', 'took']
+          .filter((key) => key in envelope)
+          .map((key) => {
+            const value = envelope[key];
+            return [key, typeof value === 'string' ? value.slice(0, 200) : value];
+          }),
+      );
+      console.warn(
+        '[campus] portal shape',
+        target,
+        JSON.stringify({ status, shape: shapeOf(data.unparsed) }),
+      );
+    }
     const rows = Array.isArray(data?.rows) ? data.rows : [];
     if (target === 'todos') {
       todos.value = rows;
