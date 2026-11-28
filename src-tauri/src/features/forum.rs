@@ -133,6 +133,9 @@ fn topic_id(raw: &str) -> Result<i64, String> {
     Ok(value)
 }
 
+// A command's arguments come from the invoke payload, so the list is long by
+// design rather than a function that grew too many parameters.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn forum_posts(
     window: WebviewWindow,
@@ -185,8 +188,14 @@ mod tests {
 
     #[test]
     fn payload_unwraps_data() {
-        assert_eq!(payload(json!({"code": 200, "data": {"a": 1}})), json!({"a": 1}));
-        assert_eq!(payload(json!({"code": 200, "data": null})), json!({"code": 200, "data": null}));
+        assert_eq!(
+            payload(json!({"code": 200, "data": {"a": 1}})),
+            json!({"a": 1})
+        );
+        assert_eq!(
+            payload(json!({"code": 200, "data": null})),
+            json!({"code": 200, "data": null})
+        );
     }
 
     #[test]
@@ -246,8 +255,14 @@ mod tests {
 
     #[test]
     fn not_found_has_its_own_message() {
-        assert_eq!(response_error(StatusCode::NOT_FOUND, &json!({})), "没有找到这条帖子");
-        assert!(response_error(StatusCode::SERVICE_UNAVAILABLE, &json!({"message": "维护中"}))
-            .contains("维护中"));
+        assert_eq!(
+            response_error(StatusCode::NOT_FOUND, &json!({})),
+            "没有找到这条帖子"
+        );
+        assert!(response_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({"message": "维护中"})
+        )
+        .contains("维护中"));
     }
 }

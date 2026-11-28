@@ -104,12 +104,15 @@ async function download(item: TeamFile) {
 
 async function remove(item: TeamFile) {
   if (!props.canWrite || busy.value) return;
-  const confirmed = await ask(`删除「${item.name}」？文件索引会被移除，思源网盘中的原文件不会自动清理。`, {
-    title: '删除团队文件',
-    kind: 'warning',
-    okLabel: '删除',
-    cancelLabel: '取消',
-  });
+  const confirmed = await ask(
+    `删除「${item.name}」？文件索引会被移除，思源网盘中的原文件不会自动清理。`,
+    {
+      title: '删除团队文件',
+      kind: 'warning',
+      okLabel: '删除',
+      cancelLabel: '取消',
+    },
+  );
   if (!confirmed) return;
   deleting.value = item.id;
   try {

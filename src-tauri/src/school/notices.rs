@@ -318,7 +318,7 @@ fn attachments(document: &Html, page: &Url) -> Vec<Value> {
         let name = if name.is_empty() {
             target
                 .path_segments()
-                .and_then(|segments| segments.last())
+                .and_then(|mut segments| segments.next_back())
                 .unwrap_or("附件")
                 .to_string()
         } else {
@@ -624,7 +624,10 @@ mod tests {
             "title={} html_len={} attachments={}",
             value["title"].as_str().unwrap_or(""),
             body.chars().count(),
-            value["attachments"].as_array().map(|items| items.len()).unwrap_or(0)
+            value["attachments"]
+                .as_array()
+                .map(|items| items.len())
+                .unwrap_or(0)
         );
         assert!(body.contains("<p"));
     }

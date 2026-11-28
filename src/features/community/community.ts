@@ -17,13 +17,7 @@ import type {
 } from '../../types';
 
 export type CommunitySectionId =
-  | 'clubs'
-  | 'courses'
-  | 'life'
-  | 'food'
-  | 'career'
-  | 'links'
-  | 'posts';
+  'clubs' | 'courses' | 'life' | 'food' | 'career' | 'links' | 'posts';
 
 export interface CommunitySection {
   id: CommunitySectionId;
