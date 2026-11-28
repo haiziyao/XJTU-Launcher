@@ -20,7 +20,7 @@
 | [社区广场 v1](design/community-v1/)                | 默认导航页已实现，待用户验收；板块页、详情页与内容包未实现                                       |
 | [字体库 v1](design/font-library-v1/)               | 已实现，待真机验收；字体别名与选择弹窗改版在 `backlog/`，未实现                                  |
 | [插件市场 v2](design/plugin-market-v2/)            | 市场部分已被 2026-11-08 的内置插件中心取代；软件更新部分仍有效                                   |
-| [Team Work](design/team-work-v1/)                  | **概念稿，未获准**：实验资料与协作插件的排布、参考图与 Mock API；未改代码                        |
+| [Team Work](design/team-work-v2/)                  | **参考图，未获准**：v2 按功能反推布局，2026-11-28 已接入应用真实外壳与 token；v1（[概念稿与 Mock API](design/team-work-v1/)）仍是接口与数据形状的来源；未改代码 |
 | [校园功能与 Agent v1](design/campus-agent-v1/)     | **未获准**：Agent 与评教页仍需调整，不能按旧稿实现                                               |
 | [风格系统 v1](design/style-v1/)                    | **仅提案**：未改应用代码，实现前需用户选定方向                                                   |
 | [个人页开放接口 v1](design/personal-connect-v1.md) | 已获准并实现：个人页 MCP 模式的分组、端口与工具                                                  |
