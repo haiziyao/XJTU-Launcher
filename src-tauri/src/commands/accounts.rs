@@ -27,29 +27,35 @@ pub(crate) async fn account_status(
     state: tauri::State<'_, AppState>,
 ) -> Result<AccountStatus, String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
+    let active = state
+        .login()
+        .snapshot()
+        .await
+        .ok()
+        .map(|snapshot| snapshot.account);
     let path = accounts_path(&app)?;
-    let book = accounts::load(&path)?;
-    let active = book.active();
     let legacy = if !path.exists() {
         vault::session()?
     } else {
         None
     };
     let access_mode = active
+        .as_ref()
         .map(|account| account.mode)
         .or_else(|| legacy.as_ref().map(|session| session.mode));
     let direct_session = active
+        .as_ref()
         .and_then(|account| account.direct_cookies.as_ref())
         .is_some();
     Ok(AccountStatus {
         connected: active.is_some() || legacy.is_some(),
         degree: active
+            .as_ref()
             .map(|a| a.degree.clone())
             .or_else(|| legacy.map(|s| s.degree)),
-        name: active.and_then(|a| a.name.clone()),
-        student_id: active.and_then(|a| a.student_id.clone()),
-        avatar: active.and_then(|a| a.avatar.clone()),
+        name: active.as_ref().and_then(|a| a.name.clone()),
+        student_id: active.as_ref().and_then(|a| a.student_id.clone()),
+        avatar: active.as_ref().and_then(|a| a.avatar.clone()),
         api_key_set: vault::api_key_set()?,
         access_mode,
         direct_session,
@@ -114,12 +120,10 @@ pub(crate) async fn advance_account_login(
                 remember_password,
                 trust_device,
             } => {
-                let _guard = state.auth_lock.lock().await;
-                let book = accounts::load(&accounts_path(&app)?)?;
-                let record = book
-                    .accounts
-                    .iter()
-                    .find(|a| a.id == account_id)
+                let record = state
+                    .login()
+                    .account(&account_id)
+                    .await
                     .ok_or("校园账号不存在")?;
                 if record.degree != login.degree() {
                     return Err("所选账号身份与当前登录不匹配".into());
@@ -143,18 +147,13 @@ pub(crate) async fn advance_account_login(
     if handle.cancelled.load(Ordering::SeqCst) {
         return Err("登录已取消".into());
     }
-    if let Some(account) = login.completed.as_ref() {
-        let _guard = state.auth_lock.lock().await;
+    if let Some(account) = login.completed.clone() {
         if handle.cancelled.load(Ordering::SeqCst) {
             return Err("登录已取消".into());
         }
-        let path = accounts_path(&app)?;
-        let mut book = accounts::load(&path)?;
-        book.upsert(account.clone())?;
+        state.login().upsert(account).await?;
         campus_browser::close_all(&app)?;
-        accounts::save(&path, &book)?;
         login.completed = None;
-        state.generation.fetch_add(1, Ordering::SeqCst);
         state.auth.cancel(&flow_id)?;
         account_changed(&app, "校园账号已添加");
     }
@@ -216,12 +215,8 @@ pub(crate) async fn forget_account_password(
     account_id: String,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
     state.auth.cancel_all();
-    let path = accounts_path(&app)?;
-    let mut book = accounts::load(&path)?;
-    book.forget_password(&account_id)?;
-    accounts::save(&path, &book)?;
+    state.login().forget_password(&account_id).await?;
     account_changed(&app, "已删除保存的密码");
     Ok(())
 }
@@ -233,19 +228,17 @@ pub(crate) async fn cancel_account_login(
     flow_id: String,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
     state.auth.cancel(&flow_id)
 }
 
 #[tauri::command]
 pub(crate) async fn list_accounts(
-    app: tauri::AppHandle,
+    _app: tauri::AppHandle,
     window: WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> Result<accounts::AccountList, String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
-    Ok(accounts::load(&accounts_path(&app)?)?.view())
+    Ok(state.login().view().await)
 }
 
 #[tauri::command]
@@ -256,13 +249,8 @@ pub(crate) async fn switch_account(
     account_id: String,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
-    let path = accounts_path(&app)?;
-    let mut book = accounts::load(&path)?;
-    book.select(&account_id)?;
+    state.login().switch(&account_id).await?;
     campus_browser::close_all(&app)?;
-    accounts::save(&path, &book)?;
-    state.generation.fetch_add(1, Ordering::SeqCst);
     account_changed(&app, "已切换校园账号");
     Ok(())
 }
@@ -275,23 +263,15 @@ pub(crate) async fn remove_account(
     account_id: String,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
-    let path = accounts_path(&app)?;
-    let mut book = accounts::load(&path)?;
-    let was_active = book.active_id.as_deref() == Some(&account_id);
-    book.remove(&account_id)?;
+    let was_active = state.login().remove(&account_id).await?;
     if was_active {
         campus_browser::close_all(&app)?;
     }
     state.auth.cancel_all();
-    accounts::save(&path, &book)?;
     // Stored campus results and local timetable edits go with the account;
     // failures must not block removal.
     cache::purge(&app, &account_id);
     let _ = timetable_custom::purge(&app, &account_id);
-    if was_active {
-        state.generation.fetch_add(1, Ordering::SeqCst);
-    }
     account_changed(&app, "已移除校园账号");
     Ok(())
 }
@@ -308,17 +288,13 @@ pub(crate) async fn set_account_avatar(
     let avatar = path
         .map(|p| accounts::avatar(std::path::Path::new(&p)))
         .transpose()?;
-    let _guard = state.auth_lock.lock().await;
-    let file = accounts_path(&app)?;
-    let mut book = accounts::load(&file)?;
-    let account = book
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .ok_or("校园账号不存在")?;
-    account.avatar = avatar;
-    let profile = accounts::Profile::from(&*account);
-    accounts::save(&file, &book)?;
+    let profile = state
+        .login()
+        .patch_account(&account_id, None, |account| {
+            account.avatar = avatar;
+            Ok(accounts::Profile::from(&*account))
+        })
+        .await?;
     account_changed(&app, "头像已更新");
     Ok(profile)
 }
@@ -330,27 +306,15 @@ pub(crate) async fn logout(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
     state.auth.cancel_all();
     campus_browser::close_all(&app)?;
-    let path = accounts_path(&app)?;
-    let mut book = accounts::load(&path)?;
-    if let Some(id) = book.active_id.clone() {
-        book.remove(&id)?;
-        accounts::save(&path, &book)?;
-    }
+    state.login().logout().await?;
     vault::delete("campus-session")?;
-    state.generation.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) async fn save_api_key(
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-    key: String,
-) -> Result<(), String> {
+pub(crate) async fn save_api_key(window: WebviewWindow, key: String) -> Result<(), String> {
     main_only(&window)?;
-    let _guard = state.auth_lock.lock().await;
     vault::save_api_key(&key)
 }

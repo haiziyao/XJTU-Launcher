@@ -41,7 +41,18 @@ pub fn trusted(url: &Url) -> bool {
                     | "ywtb.xjtu.edu.cn"
                     | "authx-service.xjtu.edu.cn"
                     | "jwxt.xjtu.edu.cn"
+                    // Mobile academic system. Its OAuth landing is registered
+                    // on plain HTTP; the token is captured without fetching it.
+                    | "jwapp.xjtu.edu.cn"
+                    // Graduate academic system. Its SSO callback arrives on
+                    // plain HTTP; the adapter reads only the code and fetches
+                    // the https page itself, never the HTTP body.
+                    | "gmis.xjtu.edu.cn"
                     | "dean.xjtu.edu.cn"
+                    | "cas.xjtu.edu.cn"
+                    | "egc.xjtu.edu.cn"
+                    | "jiaocai.lib.xjtu.edu.cn"
+                    | "portal.chaoxing.com"
                     | "org.xjtu.edu.cn"
                     | "ncard.xjtu.edu.cn"
                     | "tyxylp.xjtu.edu.cn"
@@ -73,8 +84,10 @@ pub fn service_http(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && matches!(
-            (url.host_str(), url.port()),
-            (Some("rg.lib.xjtu.edu.cn"), Some(8086)) | (Some("202.117.17.144"), Some(8080))
+            (url.host_str(), url.port_or_known_default()),
+            (Some("rg.lib.xjtu.edu.cn"), Some(8086))
+                | (Some("202.117.17.144"), Some(8080))
+                | (Some("gste.xjtu.edu.cn"), Some(80))
         )
 }
 
@@ -149,25 +162,105 @@ pub fn hello_token(url: &Url) -> Option<String> {
     {
         return None;
     }
-    url.query_pairs()
-        .find(|(key, _)| key == "token")
-        .map(|(_, value)| value.into_owned())
-        .filter(|value| {
-            !value.is_empty()
-                && value.len() <= 8 * 1024
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        })
+    let valid = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 8 * 1024
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    if let Some((_, value)) = url.query_pairs().find(|(key, _)| key == "token") {
+        if valid(&value) {
+            return Some(value.into_owned());
+        }
+    }
+    // Some builds put the H5 route (and its token) after `#`.
+    if let Some((_, query)) = url.fragment().and_then(|fragment| fragment.split_once('?')) {
+        if let Some((_, value)) =
+            url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "token")
+        {
+            if valid(&value) {
+                return Some(value.into_owned());
+            }
+        }
+    }
+    None
 }
 
 /// Drops every other query parameter so the token is the only value the login
 /// flow carries forward.
+/// The mobile academic system hands its bearer token over on an HTTP landing
+/// URL. Keep only the token; the cleartext page is never fetched.
+pub fn jwapp_token(url: &Url) -> Option<String> {
+    let port_ok = match url.scheme() {
+        "http" => url.port_or_known_default() == Some(80),
+        "https" => url.port_or_known_default() == Some(443),
+        _ => false,
+    };
+    if url.host_str() != Some("jwapp.xjtu.edu.cn")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !port_ok
+    {
+        return None;
+    }
+    let valid = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 8 * 1024
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    if let Some((_, value)) = url.query_pairs().find(|(key, _)| key == "token") {
+        if valid(&value) {
+            return Some(value.into_owned());
+        }
+    }
+    // Some builds put the H5 route (and its token) after `#`.
+    if let Some((_, query)) = url.fragment().and_then(|fragment| fragment.split_once('?')) {
+        if let Some((_, value)) =
+            url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "token")
+        {
+            if valid(&value) {
+                return Some(value.into_owned());
+            }
+        }
+    }
+    None
+}
+
 fn hello_landing(token: &str) -> Result<Url, String> {
     let mut landing = Url::parse("http://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc")
         .map_err(|_| "个人信息回调地址无效")?;
     landing.query_pairs_mut().append_pair("token", token);
     Ok(landing)
+}
+
+/// The graduate system registers its OAuth redirect URI on plain HTTP. Accept
+/// only that exact callback, keep its one-time `code`, and continue over HTTPS;
+/// the cleartext page is never fetched or parsed.
+pub fn gmis_callback(url: &Url) -> Option<Url> {
+    if url.scheme() != "http"
+        || url.host_str() != Some("gmis.xjtu.edu.cn")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port_or_known_default() != Some(80)
+        || url.path() != "/pyxx/sso/login"
+    {
+        return None;
+    }
+    let code = url.query_pairs().find(|(key, _)| key == "code")?.1;
+    if code.is_empty()
+        || code.len() > 512
+        || !code
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return None;
+    }
+    let mut https = Url::parse("https://gmis.xjtu.edu.cn/pyxx/sso/login").ok()?;
+    https.query_pairs_mut().append_pair("code", &code);
+    Some(https)
 }
 
 fn encode_vpn_url(url: &Url) -> Result<Url, String> {
@@ -178,7 +271,10 @@ fn encode_vpn_url(url: &Url) -> Result<Url, String> {
     // `http-8086`; HTTPS services use plain `https`.
     let segment = match url.scheme() {
         "https" => "https".to_string(),
-        "http" if service_http(url) => format!("http-{}", url.port().ok_or("校园地址缺少端口")?),
+        "http" if service_http(url) => format!(
+            "http-{}",
+            url.port_or_known_default().ok_or("校园地址缺少端口")?
+        ),
         _ => return Err("校园请求地址不受支持".into()),
     };
     let mut host = url
@@ -199,8 +295,38 @@ fn encode_vpn_url(url: &Url) -> Result<Url, String> {
     Ok(mapped)
 }
 
+/// Some campus handshakes redirect to a plain-HTTP address on a host that is
+/// only trusted over HTTPS (`org.xjtu.edu.cn` during the library OAuth login)
+/// and then redirect to HTTPS themselves. Return the secure form so the hop
+/// never sends a cleartext request.
+fn secure_redirect(url: &Url) -> Option<Url> {
+    // The Hello OAuth callback (and the graduate callback) is registered on
+    // plain HTTP and must stay cleartext: the one-time code is bound to that
+    // redirect_uri, and switching the scheme makes the exchange loop.
+    if hello_http(url) || gmis_callback(url).is_some() {
+        return None;
+    }
+    if url.scheme() != "http"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port_or_known_default() != Some(80)
+    {
+        return None;
+    }
+    let mut secure = url.clone();
+    secure.set_scheme("https").ok()?;
+    secure.set_port(None).ok()?;
+    trusted(&secure).then_some(secure)
+}
+
 pub fn original_url(url: &Url) -> Result<Url, String> {
-    if !trusted(url) && !service_http(url) && !hello_http(url) {
+    if !trusted(url)
+        && !service_http(url)
+        && !hello_http(url)
+        // The graduate OAuth callback is registered as HTTP; `follow` keeps the
+        // code and never requests the cleartext URL.
+        && gmis_callback(url).is_none()
+    {
         return Err(format!(
             "校园跳转地址不受支持（{}）",
             url.host_str().unwrap_or("未知主机")
@@ -243,7 +369,7 @@ pub fn original_url(url: &Url) -> Result<Url, String> {
     .map_err(|_| "VPN 地址格式不受支持")?;
     ordinary.set_query(url.query());
     ordinary.set_fragment(url.fragment());
-    if !trusted(&ordinary) && !service_http(&ordinary) {
+    if !trusted(&ordinary) && !service_http(&ordinary) && gmis_callback(&ordinary).is_none() {
         return Err("VPN 目标地址不受支持".into());
     }
     Ok(ordinary)
@@ -272,6 +398,12 @@ impl Transport {
             .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(USER_AGENT)
+            // The campus nginx puts a Chinese comment inside the CSP header of
+            // the login page. hyper rejects the whole response when a header
+            // value is not ASCII, so every direct request looked like a network
+            // failure and fell back to WebVPN. Drop only the malformed header;
+            // the status, Location and Set-Cookie fields we rely on stay intact.
+            .http1_ignore_invalid_headers_in_responses(true)
             .build()
             .map_err(|_| "无法创建校园连接")?;
         Ok(Self { client, cookies })
@@ -296,11 +428,12 @@ impl Transport {
         }
     }
     pub async fn get(&self, url: &Url, mode: AccessMode) -> Result<Response, String> {
-        self.client
-            .get(Self::address(url, mode)?)
-            .send()
-            .await
-            .map_err(|_| "无法连接校园服务，请检查网络后重试".into())
+        let address = Self::address(url, mode)?;
+        let response = self.client.get(address.clone()).send().await;
+        if response.is_err() && std::env::var_os("XJTU_DEBUG_LOGIN").is_some() {
+            eprintln!("transport get failed: {address}");
+        }
+        response.map_err(|_| "无法连接校园服务，请检查网络后重试".into())
     }
     pub async fn follow(
         &self,
@@ -326,7 +459,7 @@ impl Transport {
                     .get(header::LOCATION)
                     .and_then(|v| v.to_str().ok())
                     .ok_or("校园认证跳转缺少目标地址")?;
-                let next = response
+                let mut next = response
                     .url()
                     .join(location)
                     .map_err(|_| "校园跳转地址无效")?;
@@ -339,7 +472,101 @@ impl Transport {
                         status: StatusCode::OK,
                     });
                 }
+                // The fitness H5 receives its launch tokens in the URL
+                // fragment. A redirect keeps the fragment in `Location`, but
+                // the HTTP client drops it before requesting the target, so
+                // stop here and hand the fragment to the caller.
+                if next.host_str() == Some("tyxylp.xjtu.edu.cn")
+                    && next.path().starts_with("/bdlp_h5_fitness_test/view/h5xajt")
+                    && next.fragment().is_some()
+                {
+                    return Ok(Page {
+                        url: next,
+                        html: String::new(),
+                        status: StatusCode::OK,
+                    });
+                }
+                // The mobile academic system lands on an HTTP page before its
+                // token redirect. Follow that host directly; the cleartext
+                // page is only a hop and is never parsed for data.
+                if next.host_str() == Some("jwapp.xjtu.edu.cn") {
+                    let mut current = next;
+                    for _ in 0..4 {
+                        if let Some(token) = jwapp_token(&current) {
+                            let mut landing = Url::parse("https://jwapp.xjtu.edu.cn/app/index")
+                                .map_err(|_| "移动教务回调地址无效")?;
+                            landing.query_pairs_mut().append_pair("token", &token);
+                            return Ok(Page {
+                                url: landing,
+                                html: String::new(),
+                                status: StatusCode::OK,
+                            });
+                        }
+                        let response = self
+                            .client
+                            .get(current.clone())
+                            .send()
+                            .await
+                            .map_err(|_| "移动教务跳转失败")?;
+                        if !response.status().is_redirection() {
+                            return Ok(Page {
+                                url: response.url().clone(),
+                                html: String::new(),
+                                status: response.status(),
+                            });
+                        }
+                        let Some(location) = response
+                            .headers()
+                            .get(header::LOCATION)
+                            .and_then(|value| value.to_str().ok())
+                        else {
+                            break;
+                        };
+                        current = response
+                            .url()
+                            .join(location)
+                            .map_err(|_| "移动教务跳转地址无效")?;
+                        if current.host_str() != Some("jwapp.xjtu.edu.cn") {
+                            break;
+                        }
+                    }
+                    return Ok(Page {
+                        url: current,
+                        html: String::new(),
+                        status: StatusCode::OK,
+                    });
+                }
+                // The mobile academic system does the same on plain HTTP.
+                if let Some(token) = jwapp_token(&next) {
+                    let mut landing = Url::parse("https://jwapp.xjtu.edu.cn/app/index")
+                        .map_err(|_| "移动教务回调地址无效")?;
+                    landing.query_pairs_mut().append_pair("token", &token);
+                    return Ok(Page {
+                        url: landing,
+                        html: String::new(),
+                        status: StatusCode::OK,
+                    });
+                }
+                // The graduate system's OAuth callback is registered as HTTP.
+                // Keep the one-time code, skip the cleartext page entirely.
+                if let Some(callback) = gmis_callback(&next) {
+                    response = self.get(&callback, mode).await?;
+                    continue;
+                }
+                // The library OAuth handshake passes through a plain-HTTP
+                // `org.xjtu.edu.cn` address that the server itself upgrades to
+                // HTTPS. Accept the hop only as its secure form so no campus
+                // page is fetched in clear text.
+                if let Some(secure) = secure_redirect(&next) {
+                    next = secure;
+                }
                 let logical = original_url(&next)?;
+                // WebVPN rewrites the same callback to a mapped path; unmapping
+                // it above is what makes it visible here.
+                if let Some(callback) = gmis_callback(&logical) {
+                    response = self.get(&callback, mode).await?;
+                    continue;
+                }
                 if crate::campus::callback(&logical, degree).is_some() {
                     return Ok(Page {
                         url: logical,
@@ -419,6 +646,9 @@ pub async fn probe(degree: &str) -> Result<AccessMode, String> {
         .connect_timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(USER_AGENT)
+        // Same as `Transport`: the campus login page carries a non-ASCII CSP
+        // header that hyper would otherwise reject before the status is read.
+        .http1_ignore_invalid_headers_in_responses(true)
         .build()
         .map_err(|_| "无法检测校园网络")?;
     let url = Url::parse(&format!("https://{host}/sa/auth/cas/login/student-pc"))
@@ -444,6 +674,28 @@ pub async fn probe(degree: &str) -> Result<AccessMode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn plain_http_hops_upgrade_only_for_https_trusted_hosts() {
+        let upgraded = |raw: &str| secure_redirect(&Url::parse(raw).unwrap());
+        let library = upgraded(
+            "http://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1331&redirectUri=x",
+        )
+        .expect("a trusted host must upgrade");
+        assert_eq!(library.scheme(), "https");
+        assert_eq!(library.port(), None);
+        assert_eq!(library.host_str(), Some("org.xjtu.edu.cn"));
+        assert_eq!(library.path(), "/openplatform/oauth/authorize");
+        assert_eq!(library.query(), Some("appId=1331&redirectUri=x"));
+        // Plain-HTTP services stay cleartext; only trusted hosts upgrade.
+        assert!(upgraded("http://rg.lib.xjtu.edu.cn:8086/seat/").is_none());
+        assert!(upgraded("http://example.com/x").is_none());
+        assert!(upgraded("https://org.xjtu.edu.cn/x").is_none());
+        assert!(upgraded("http://u:p@org.xjtu.edu.cn/x").is_none());
+        // The Hello OAuth landing is registered on HTTP; upgrading it breaks
+        // the code exchange and loops through the login pages.
+        assert!(upgraded("http://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc?code=x").is_none());
+    }
+
     #[test]
     fn vpn_roundtrip_preserves_query_and_rejects_foreign_hosts() {
         let url = Url::parse("https://bk-kq.xjtu.edu.cn/sa/auth/cas/login/student-pc?service=https%3A%2F%2Fexample.test%2F&x=1#p").unwrap();
@@ -485,6 +737,60 @@ mod tests {
         ] {
             assert!(!webvpn_host(&Url::parse(bad).unwrap()), "{bad}");
         }
+    }
+
+    #[test]
+    fn graduate_callback_keeps_only_the_code_over_https() {
+        let http =
+            Url::parse("http://gmis.xjtu.edu.cn/pyxx/sso/login?code=abc.DEF-1&state=x").unwrap();
+        let https = gmis_callback(&http).unwrap();
+        assert_eq!(https.scheme(), "https");
+        assert_eq!(https.host_str(), Some("gmis.xjtu.edu.cn"));
+        assert_eq!(https.path(), "/pyxx/sso/login");
+        assert_eq!(https.query(), Some("code=abc.DEF-1"));
+        for bad in [
+            "https://gmis.xjtu.edu.cn/pyxx/sso/login?code=abc",
+            "http://gmis.xjtu.edu.cn/pyxx/other?code=abc",
+            "http://gmis.xjtu.edu.cn:8080/pyxx/sso/login?code=abc",
+            "http://gmis.xjtu.edu.cn/pyxx/sso/login?code=",
+            "http://gmis.xjtu.edu.cn/pyxx/sso/login?code=a%2Fb",
+            "http://gmis.xjtu.edu.cn.evil.test/pyxx/sso/login?code=abc",
+        ] {
+            assert!(gmis_callback(&Url::parse(bad).unwrap()).is_none(), "{bad}");
+        }
+    }
+
+    /// The campus login page carries a Chinese comment inside its CSP header.
+    /// hyper rejects a whole response when any header value is not ASCII, which
+    /// used to make direct access look like a transport failure and pushed
+    /// every request through WebVPN. The client must skip that header instead.
+    #[test]
+    fn campus_client_skips_headers_with_non_ascii_values() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Security-Policy: default-src 'self'; # \xe4\xb8\xad\xe6\x96\x87\r\n\r\nok",
+                );
+            }
+        });
+        let transport = Transport::new(None).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let body = runtime.block_on(async {
+            let response = transport
+                .client
+                .get(format!("http://{address}/"))
+                .send()
+                .await
+                .expect("a non-ASCII header must not fail the whole response");
+            assert_eq!(response.status(), StatusCode::OK);
+            response.text().await.unwrap()
+        });
+        assert_eq!(body, "ok");
     }
 
     #[test]

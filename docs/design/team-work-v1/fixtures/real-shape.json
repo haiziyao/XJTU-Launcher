@@ -1,0 +1,44 @@
+{
+  "organizationCount": 1,
+  "organization": {
+    "role": "leader"
+  },
+  "project": {
+    "nameLength": 27,
+    "introLength": 341,
+    "progressSteps": 2
+  },
+  "stats": {
+    "experiments": 16,
+    "pendingTodos": 1,
+    "members": 5,
+    "attachments": 2
+  },
+  "experiments": {
+    "count": 16,
+    "withBody": 16,
+    "inlineImages": 29,
+    "dateRange": [
+      "2026-04-12",
+      "2026-11-08"
+    ]
+  },
+  "tags": 0,
+  "experimentImages": 0,
+  "experimentTags": 0,
+  "todos": 1,
+  "attachments": [
+    {
+      "size": 610732,
+      "asset": "assets/b182a5c5-3f23-45f5-9e28-e924285f77f3.pdf"
+    },
+    {
+      "size": 1060433,
+      "asset": "assets/7d97c48a-6820-4429-b9fc-cca159df185e.pdf"
+    }
+  ],
+  "members": {
+    "count": 5,
+    "classes": 3
+  }
+}

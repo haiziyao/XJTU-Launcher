@@ -1,8 +1,8 @@
 name: Repair latest.json
 # Rewrites only the update manifest in the OSS bucket: notes from
-# docs/releases/v<version>.md, platform URLs left as they are. Used when a
-# published release's latest.json is missing its notes; normal releases go
-# through release.yml, which now writes the same field.
+# docs/releases/v<version>.md and platform URLs from OSS_PUBLIC_BASE. Used when
+# a published release's latest.json is stale (missing notes or HTTP asset URLs);
+# normal releases go through release.yml, which writes the same fields.
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +21,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+      OSS_PUBLIC_BASE: ${{ vars.OSS_PUBLIC_BASE }}
       MANIFEST_ONLY: '1'
     steps:
       - uses: actions/checkout@v4

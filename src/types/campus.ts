@@ -13,6 +13,12 @@ export interface CampusNoticeBoard {
   url: string;
   items: CampusNotice[];
 }
+/** One article's body, already reduced to inert HTML by the backend. */
+export interface NoticeDetail {
+  title: string;
+  html: string;
+  attachments: { name: string; url: string }[];
+}
 /** Closed query set for the campus plugin page. */
 export type SchoolQuery =
   | { type: 'card' }
@@ -30,6 +36,23 @@ export type SchoolQuery =
   | { type: 'fitness' }
   | { type: 'fitnessScore'; year: string }
   | { type: 'fitnessItem'; item: number; year: string }
+  | { type: 'fitnessPlan' }
+  | { type: 'textbookSearch'; keyword: string; page: number }
+  | { type: 'coupons' }
+  | { type: 'couponDetail'; cardId: string }
+  | { type: 'sportsCourse' }
+  | { type: 'sportsCourseHomework'; course: string }
+  | { type: 'runTerms' }
+  | { type: 'runTerm'; term?: string | null }
+  | { type: 'runDetail'; term?: string | null }
+  | { type: 'libraryReservations' }
+  | { type: 'libraryBookingSeats'; floor: string; area: string }
+  | { type: 'leaveWindow' }
+  | { type: 'leaveFlowPreview'; leaveType: string }
+  | { type: 'leaves'; page: number; status?: string | null }
+  | { type: 'portalTodos'; page: number }
+  | { type: 'portalMessages'; page: number }
+  | { type: 'fitnessSlots'; date: string; plan: string; location: string }
   | { type: 'profile' }
   | { type: 'lmsCourses' }
   | { type: 'lmsActivities'; course: number }
@@ -39,12 +62,16 @@ export type SchoolQuery =
   | { type: 'lmsTodos' }
   | { type: 'noticeChannels' }
   | { type: 'notices'; channel: string; limit: number }
+  | { type: 'noticeDetail'; url: string }
   | { type: 'libraryFloors' }
   | { type: 'libraryAreas'; floor: string }
   | { type: 'librarySeats'; area: string }
   | { type: 'venueList' }
   | { type: 'venueSlots'; venue: number; date: string }
-  | { type: 'venueOrders' };
+  | { type: 'venueOrders' }
+  | { type: 'faculty'; name: string; page: number }
+  | { type: 'yellowPage' }
+  | { type: 'bus'; date: string };
 export interface GradeRow {
   id: string;
   name: string;
@@ -356,4 +383,124 @@ export interface SchoolFeature {
   name: string;
   category: string;
   backend: string;
+}
+
+export interface FacultyRow {
+  id: number;
+  name: string;
+  ename: string;
+  title: string;
+  job: string;
+  unit: string;
+  discipline: string;
+  degree: string;
+  research: string;
+  profile: string;
+  email: string;
+  phone: string;
+  office: string;
+  avatar: string;
+  url: string;
+}
+export interface FacultyPage {
+  rows: FacultyRow[];
+  total: number;
+  page: number;
+}
+
+export interface YellowPageCategory {
+  id: number;
+  name: string;
+}
+export interface YellowPageDepartment {
+  id: number;
+  category: number;
+  name: string;
+  phone: string;
+}
+export interface YellowPage {
+  categories: YellowPageCategory[];
+  departments: YellowPageDepartment[];
+}
+
+export interface BusStop {
+  name: string;
+  time: string;
+  remark: string;
+}
+export interface BusRun {
+  line: string;
+  time: string;
+  label: string;
+  seats: number;
+  used: number;
+  bus: string;
+  from: string;
+  to: string;
+  stops: BusStop[];
+}
+export interface BusDay {
+  date: string;
+  rows: BusRun[];
+}
+
+export interface FitnessPlanClass {
+  plan_class_id: number;
+  plan_class_name: string;
+  location_id: number;
+}
+export interface FitnessPlan {
+  plan_id: number;
+  plan_name: string;
+  plan_desc: string;
+  plan_class: FitnessPlanClass[];
+  black_status: number;
+}
+export interface FitnessDateList {
+  appoint_date: string[];
+}
+export interface FitnessBookingSlot {
+  class_id: number;
+  class_name: string;
+  class_time: string;
+  test_time: string;
+  maxnum: number;
+  appoint_num: number;
+  status: number;
+  date: string;
+  grade: string;
+}
+
+export interface RunTermOption {
+  id: number;
+  name: string;
+}
+export interface RunSummary {
+  total_score_num: string;
+  total_score_distance: string;
+  total_score_time: string;
+  morning_run_num: string;
+  morning_run_distance: string;
+  activity_run_num_a: number;
+  activity_run_distance_a: number;
+  score: string;
+  school_score: string;
+  [key: string]: unknown;
+}
+export interface RunRecord {
+  start_time: string;
+  original_distance: string;
+  used_time: string;
+  rate: string;
+  step_num: number;
+  file_img?: string;
+  [key: string]: unknown;
+}
+export interface RunDetail {
+  name: string | null;
+  student_num: string | null;
+  total_score_num: number;
+  total_score_distance: number;
+  total_score_time: string;
+  record_list: RunRecord[];
 }

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · Team Work 待办</title>
+<link rel="stylesheet" href="../../../src/styles/style.css">
+<link rel="stylesheet" href="../../../src/styles/ui.css">
+<link rel="stylesheet" href="../../../src/styles/desktop-shell.css">
+<link rel="stylesheet" href="../../../src/styles/pages.css">
+<link rel="stylesheet" href="../../../src/styles/pet-art.css">
+<link rel="stylesheet" href="mock.css">
+<script src="shell.js"></script>
+</head>
+<body data-nav="cn.xjtu.team-work">
+<div id="app">
+<div class="desktop-shell">
+  <div data-shell></div>
+  <main class="desktop-main">
+    <div class="desktop-content">
+      <div class="desktop-content-inner is-wide">
+        <div class="route-content">
+          <div class="tw-page">
+            <header class="tw-head">
+              <div class="tw-head-copy">
+                <div class="tw-crumb">压敏电阻课题组<span>/</span><b>待办</b></div>
+                <h1>待办</h1>
+              </div>
+              <div class="tw-head-actions">
+                <button class="btn primary"><i data-icon="Plus"></i>新建待办</button>
+              </div>
+            </header>
+            <nav class="tw-tabs">
+              <button class="tw-tab">概览</button>
+              <button class="tw-tab">实验记录<span class="n">16</span></button>
+              <button class="tw-tab on">待办<span class="n">2</span></button>
+              <button class="tw-tab">文件<span class="n">49</span></button>
+            </nav>
+
+            <div class="tw-body" style="padding-top:2px">
+              <div class="tw-scroll">
+                <div class="tw-single">
+                  <div class="tw-group">待处理 · 2</div>
+                  <div class="tw-todo-row">
+                    <i class="box"></i>
+                    <div>
+                      <div class="tt">补测 B3-05 ~ B3-08 的 120 h 老化数据</div>
+                      <div class="note">72 h 数据中这两片泄漏电流偏高，怀疑压接不良；复测时换新夹具，并在 48 h 与 96 h 各停一次记录表面温度。</div>
+                      <div class="tagline">
+                        <span class="tw-pill urgent"><i class="tw-dot urgent"></i>紧急</span>
+                        <span>截止 2026-11-30</span><span>·</span><span>林清 创建于 11-18</span>
+                      </div>
+                    </div>
+                    <div class="tw-ghost"><span>完成</span><span>删除</span></div>
+                  </div>
+                  <div class="tw-todo-row">
+                    <i class="box"></i>
+                    <div>
+                      <div class="tt">整理 11 月组会汇报用的老化曲线</div>
+                      <div class="note">从 B1 / B2 / B3 三组里各取一条代表曲线，统一坐标轴后导出 PNG。</div>
+                      <div class="tagline">
+                        <span class="tw-pill"><i class="tw-dot"></i>一般</span>
+                        <span>截止 2026-12-06</span><span>·</span><span>许知 创建于 11-20</span>
+                      </div>
+                    </div>
+                    <div class="tw-ghost"><span>完成</span><span>删除</span></div>
+                  </div>
+
+                  <div class="tw-group" style="padding-top:22px">已删除 · 2</div>
+                  <div class="tw-todo-row deleted" style="grid-template-columns:minmax(0,1fr) auto;padding:11px 4px">
+                    <div>
+                      <div class="tt">给第二批样片拍照存档</div>
+                      <div class="tagline" style="margin-top:3px"><span>林清 删除于 11-06</span></div>
+                    </div>
+                    <div class="tw-ghost"><span>恢复</span></div>
+                  </div>
+                  <div class="tw-todo-row deleted" style="grid-template-columns:minmax(0,1fr) auto;padding:11px 4px;border-bottom:0">
+                    <div>
+                      <div class="tt">联系材料学院借用 SEM 机时</div>
+                      <div class="tagline" style="margin-top:3px"><span>周远 删除于 10-30</span></div>
+                    </div>
+                    <div class="tw-ghost"><span>恢复</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

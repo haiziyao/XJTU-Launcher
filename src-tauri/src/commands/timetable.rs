@@ -1,7 +1,7 @@
 //! Tauri commands for the timetable domain.
 
+use super::session;
 use crate::*;
-use std::sync::atomic::Ordering;
 use tauri::WebviewWindow;
 
 pub(crate) fn timetable_enabled(app: &tauri::AppHandle) -> Result<(), String> {
@@ -19,12 +19,11 @@ pub(crate) fn timetable_enabled(app: &tauri::AppHandle) -> Result<(), String> {
 pub(crate) async fn run_timetable(app: &tauri::AppHandle) -> Result<campus::Timetable, String> {
     timetable_enabled(app)?;
     let state = app.state::<AppState>();
-    let generation = state.generation.load(Ordering::SeqCst);
-    let (session, account_id) = {
-        let _guard = state.auth_lock.lock().await;
-        let path = accounts_path(app)?;
-        let book = accounts::load(&path)?;
-        if let Some(account) = book.active() {
+    let path = accounts_path(app)?;
+    let (session, account_id, generation) = match state.login().snapshot().await {
+        Ok(snapshot) => {
+            let generation = snapshot.generation;
+            let account = snapshot.account;
             (
                 vault::Session {
                     degree: account.degree.clone(),
@@ -33,15 +32,33 @@ pub(crate) async fn run_timetable(app: &tauri::AppHandle) -> Result<campus::Time
                     cookies: Some(account.cookies.clone()),
                 },
                 Some(account.id.clone()),
+                generation,
             )
-        } else if !path.exists() {
-            (vault::session()?.ok_or("请先连接校园账户")?, None)
-        } else {
-            return Err("请先连接校园账户".into());
         }
+        Err(_) if !path.exists() => (
+            vault::session()?.ok_or("请先连接校园账户")?,
+            None,
+            state.login().generation(),
+        ),
+        Err(_) => return Err("请先连接校园账户".into()),
     };
-    let mut timetable = campus::timetable(&session).await?;
-    if generation != state.generation.load(Ordering::SeqCst) {
+    let mut result = campus::timetable(&session).await;
+    if let Err(error) = &result {
+        if account_id.is_some() && session::is_login_error(session::Service::Main, error) {
+            let seen = state.login().revision("main");
+            session::renew(app, &state, session::Service::Main, Some(seen)).await?;
+            let snapshot = state.login().snapshot().await?;
+            let refreshed = vault::Session {
+                degree: snapshot.account.degree.clone(),
+                token: snapshot.account.token.clone(),
+                mode: snapshot.account.mode,
+                cookies: Some(snapshot.account.cookies.clone()),
+            };
+            result = campus::timetable(&refreshed).await;
+        }
+    }
+    let mut timetable = result?;
+    if generation != state.login().generation() {
         return Err("账户状态已变化，请重新查询".into());
     }
     let scope = account_id.unwrap_or_else(|| cache::active_scope(app));

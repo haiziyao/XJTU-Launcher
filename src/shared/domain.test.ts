@@ -502,8 +502,14 @@ describe('attendance stats', () => {
   });
 });
 
-it('ships the pet and font tools off by default', () => {
-  expect(defaultConfig().disabledPlugins).toEqual(['cn.xjtu.desktop-pet', 'cn.xjtu.font-beautify']);
+it('ships the optional inventions and the developer and admin tools off by default', () => {
+  expect(defaultConfig().disabledPlugins).toEqual([
+    'cn.xjtu.desktop-pet',
+    'cn.xjtu.font-beautify',
+    'cn.xjtu.team-work',
+    'cn.xjtu.http-panel',
+    'cn.xjtu.admin',
+  ]);
 });
 
 it('shows enabled plugins and ignores the legacy hidden list', () => {

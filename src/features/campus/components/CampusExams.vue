@@ -6,6 +6,7 @@ import InlineAlert from '../../../components/ui/InlineAlert.vue';
 import { bridge } from '../../../shared/bridge';
 import { applyCached, cacheName } from '../../../shared/cache';
 import {
+  academicSystemUrl,
   currentAcademicStart,
   dueInfo,
   examEntries,
@@ -195,8 +196,19 @@ function refresh() {
   void loadAvailability(true);
 }
 
+// Graduate accounts do not have exams in GMIS, but the link still has to open
+// the system their account can use.
+const academicUrl = ref('https://jwxt.xjtu.edu.cn');
+async function loadAcademicUrl() {
+  try {
+    academicUrl.value = academicSystemUrl((await bridge.account()).degree);
+  } catch {
+    // Keep the undergraduate default.
+  }
+}
+
 function onMore(id: string) {
-  if (id === 'jwxt') void bridge.openUrl('https://jwxt.xjtu.edu.cn');
+  if (id === 'jwxt') void bridge.openUrl(academicUrl.value);
 }
 
 watch(
@@ -211,6 +223,7 @@ watch(
 
 onMounted(async () => {
   timer = setInterval(() => (now.value = Date.now()), 60_000);
+  void loadAcademicUrl();
   await loadTerms();
   void load();
   void loadAvailability();

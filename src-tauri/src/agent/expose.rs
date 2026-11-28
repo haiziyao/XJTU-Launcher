@@ -213,6 +213,17 @@ fn access(name: &str) -> &'static [&'static str] {
         // Uploading and submitting homework changes the course's state.
         "campus_lms_submit" => &["write"],
         "campus_evaluations_submit" => &["write"],
+        "campus_venue_book"
+        | "campus_fitness_appoint"
+        | "campus_fitness_cancel"
+        | "campus_leave_apply"
+        | "campus_leave_withdraw"
+        | "campus_leave_cancel"
+        | "campus_library_book"
+        | "campus_library_change"
+        | "campus_library_action" => &["write"],
+        // Downloading writes a file into the visible download folder.
+        "library_download" => &["write"],
         // The workbench tool copies, renames and deletes the user's files.
         "workbench_edit" => &["write", "update", "delete"],
         _ => &["read"],
@@ -235,9 +246,33 @@ fn label(name: &str) -> (&'static str, &'static str, &'static str) {
         "campus_attendance" => ("校园生活", "考勤", "查询考勤记录"),
         "campus_card" => ("校园生活", "校园卡", "查询余额与消费流水"),
         "campus_fitness" => ("校园生活", "体测", "查询体测成绩"),
+        "campus_fitness_booking" => ("校园生活", "体测预约", "查询计划、场地与可预约时段"),
+        "campus_venue_book" => ("校园生活", "场馆预约", "确认后提交场馆预约"),
+        "campus_fitness_appoint" => ("校园生活", "提交体测预约", "确认后提交体测预约"),
+        "campus_fitness_cancel" => ("校园生活", "取消体测预约", "确认后取消体测预约"),
+        "campus_run" => ("校园生活", "乐跑", "查询规则、本学期与最近记录"),
+        "campus_sports_course" => ("校园生活", "体育课", "查询体育课成绩与作业"),
         "campus_library" => ("校园生活", "图书馆", "查询楼层、区域与空闲座位"),
         "campus_venues" => ("校园生活", "场馆", "查看可预约场馆与时段"),
         "campus_notices" => ("通知", "校园通知", "查看教务处等栏目公告"),
+        "campus_yellowpage" => ("通知", "校园黄页", "查找部门电话"),
+        "campus_textbooks" => ("课程与成绩", "教材查询", "按课程、书名或 ISBN 查教材"),
+        "campus_coupons" => ("校园生活", "加餐券", "查看我的加餐券与详情"),
+        "campus_leave" => ("校园生活", "请假", "查看学期窗口与申请"),
+        "campus_leave_apply" => ("校园生活", "提交请假", "确认后提交请假申请"),
+        "campus_leave_withdraw" => ("校园生活", "撤回请假", "确认后撤回申请"),
+        "campus_leave_cancel" => ("校园生活", "销假", "确认后销假"),
+        "campus_portal" => ("通知", "门户待办与消息", "查看门户待办与消息"),
+        "campus_library_booking" => ("校园生活", "图书馆预约", "查看我的预约与座位"),
+        "campus_library_book" => ("校园生活", "预约座位", "确认后预约图书馆座位"),
+        "campus_library_change" => ("校园生活", "换座", "确认后换座"),
+        "campus_library_action" => ("校园生活", "签到/取消预约", "确认后执行"),
+        "campus_gste" => ("学习", "研究生评教", "查看 GSTE 问卷"),
+        "campus_faculty" => ("课程与成绩", "教师信息", "按姓名查教师主页与联系方式"),
+        "campus_bus" => ("校园生活", "校车", "查询某日班车与余座"),
+        "library_search" => ("资料库", "搜索资料", "按文件名或目录搜索仲英学辅资料索引"),
+        "library_preview" => ("资料库", "预览资料", "换取资料地址，不下载到本机"),
+        "library_download" => ("资料库", "下载资料", "把资料保存到下载文件夹"),
         "workbench_files" => ("工作台", "查看文件", "浏览工作台文件夹、文件与搜索"),
         "workbench_edit" => ("工作台", "编辑文件", "导入、建文件夹、绑定或删除文件"),
         _ => ("其他", "其他", ""),

@@ -5,12 +5,11 @@ use tauri_plugin_updater::UpdaterExt;
 
 const ENDPOINT: Option<&str> = option_env!("XJTU_UPDATE_ENDPOINT");
 const PUBLIC_KEY: Option<&str> = option_env!("XJTU_UPDATE_PUBLIC_KEY");
-// P0: no domain or certificate yet, so the manifest is served over plain HTTP
-// (dev-docs/P0.md). It now comes from the OSS download gateway, which redirects
-// each download URL to a short-lived signed OSS link. Baked in so release builds
-// reach it without the user configuring anything; a build variable still takes
-// precedence.
-const DEFAULT_ENDPOINT: &str = "http://8.152.100.169/latest.json";
+// The manifest is served by the OSS download gateway over HTTPS, which
+// redirects each download URL to a short-lived signed OSS link. Baked in so
+// release builds reach it without the user configuring anything; a build
+// variable still takes precedence.
+const DEFAULT_ENDPOINT: &str = "https://xjtu-launcher.cn/latest.json";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,8 +204,8 @@ pub async fn install_app_update(
             .try_lock()
             .map_err(|_| "校园任务正在执行，请稍后重试更新")?;
         let _auth = app_state
-            .auth_lock
-            .try_lock()
+            .login()
+            .try_write()
             .map_err(|_| "账号操作正在执行，请稍后重试更新")?;
         publish(&window, &state, |s| s.phase = "installing");
         crate::campus_browser::close_all(&app)?;
@@ -246,8 +245,8 @@ pub fn restart_after_update(
         .try_lock()
         .map_err(|_| "校园任务正在执行，请稍后重启")?;
     let _auth = app_state
-        .auth_lock
-        .try_lock()
+        .login()
+        .try_write()
         .map_err(|_| "账号操作正在执行，请稍后重启")?;
     crate::campus_browser::close_all(&app)?;
     app.restart()

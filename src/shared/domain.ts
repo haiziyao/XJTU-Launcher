@@ -16,7 +16,26 @@ export const defaultConfig = (): AppConfig => ({
   version: 1,
   sidebarCollapsed: false,
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
-  sidebarOrder: [],
+  // Mirror of `AppConfig::default().sidebar_order`; the backend is authoritative.
+  sidebarOrder: [
+    'home',
+    'agent',
+    'cn.xjtu.campus',
+    'community',
+    'cn.xjtu.campus-profile',
+    'workbench',
+    'cn.xjtu.library',
+    'cn.xjtu.team-work',
+    'cn.xjtu.campus-reservations',
+    'nav.divider',
+    'cn.xjtu.desktop-pet',
+    'cn.xjtu.timetable',
+    'cn.xjtu.agent-settings',
+    'cn.xjtu.home-theme',
+    'cn.xjtu.http-panel',
+    'cn.xjtu.font-beautify',
+    'cn.xjtu.admin',
+  ],
   agentSidebarVisible: true,
   agentSearchEnabled: false,
   nickname: '',
@@ -29,11 +48,19 @@ export const defaultConfig = (): AppConfig => ({
   greeting: '把校园，放在手边。',
   widgets: ['timetable', 'links', 'notices', 'plugins'],
   pluginOrder: [],
-  // Optional inventions; a fresh install starts with only these off. Keep in
-  // sync with `plugins/*/plugin.json` and `AppConfig::default()` in Rust.
-  disabledPlugins: ['cn.xjtu.desktop-pet', 'cn.xjtu.font-beautify'],
+  // Optional inventions plus the developer and admin tools; a fresh install
+  // starts with only these off. Keep in sync with `plugins/*/plugin.json` and
+  // `AppConfig::default()` in Rust — the Rust test enforces it.
+  disabledPlugins: [
+    'cn.xjtu.desktop-pet',
+    'cn.xjtu.font-beautify',
+    'cn.xjtu.team-work',
+    'cn.xjtu.http-panel',
+    'cn.xjtu.admin',
+  ],
+  sidebarHiddenPlugins: [],
   hiddenPlugins: [],
-  pluginLayout: 1,
+  pluginLayout: 2,
   checkAppUpdates: true,
   campusPinned: [],
   campusRailCollapsed: false,
@@ -48,6 +75,14 @@ export const defaultConfig = (): AppConfig => ({
   wallpaperPanel: { clear: 92, balanced: 72, vivid: 52 },
   updateEndpoint: '',
 });
+
+/**
+ * The academic system an account can actually open: graduate accounts use the
+ * graduate management system, everyone else the undergraduate one.
+ */
+export function academicSystemUrl(degree: 'undergraduate' | 'postgraduate' | null): string {
+  return degree === 'postgraduate' ? 'https://gmis.xjtu.edu.cn' : 'https://jwxt.xjtu.edu.cn';
+}
 
 export const campusLinks = [
   { title: '一网通办', description: '校园办事与服务', url: 'https://ywtb.xjtu.edu.cn' },

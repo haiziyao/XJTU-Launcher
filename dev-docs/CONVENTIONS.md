@@ -37,8 +37,10 @@
   - `xjtu-launcher-file`（可见，默认 `~/Documents/xjtu-launcher-file`，可在「应用设置 → 存储」改位置）：`workspace/` 放资料库，`plugin/` 放用户自备的插件资源，`download/` 放下载；用户自己的文件只放在这里。
   - 随应用发布的内容资源放仓库根目录 `resources/`，由 `bundle.resources` 打包，界面运行时读取而不是在代码里硬编码；当前用于社区广场的资源站点（`resources/community/sites.json` 与图标）。用户可把同结构目录放到 `~/.xjtu-launcher/resources/community/` 覆盖内置内容，同一套校验失败时直接报错。格式与限制见 [resources/README.md](../resources/README.md)。
   - 文件位置记录在 `~/.xjtu-launcher/storage.json`，页面保存配置时无法把它改回去。迁移必须先复制并核对数量与字节、记录新位置，最后才删除旧文件；失败时保留旧数据并撤销副本。
-  - 界面显示任何路径都写成 `~/...`，不得出现用户主目录中的账号名。`auth.json`、`config.json`、`storage.json` 与隐藏目录里的应用数据不参与迁移。
+  - 界面显示任何路径都写成 `~/...`，不得出现用户主目录中的账号名。
+- 多实例测试可用 `--profile <name>` / `XJTU_LAUNCHER_PROFILE` 隔离整套应用数据（`~/.xjtu-launcher-<name>`）；这是测试入口，默认单实例仍使用固定目录。`auth.json`、`config.json`、`storage.json` 与隐藏目录里的应用数据不参与迁移。
 - 配置及凭据原子写入。新字段必须提供默认值，保持既有用户偏好；读取失败时报告错误并保留原文件。
+- 校园登录态统一由 [`LoginContext`](architecture/AUTH.md) 持有：启动时加载一次，读请求取快照，所有刷新经 `set_site`/`patch_account` 写回并校验账号代次。业务模块不得再直接 `accounts::load`/`accounts::save`，也不得自己保存一份 token 副本。读查询可在会话失效时自动续登并重试一次；评教、提交、预订、请假等写操作不得自动重试。
 - 切换 / 删除账号、重新认证及退出时，关闭旧校园窗口并隔离旧请求，保留账号代次（会话代次）检查。缓存与异步返回必须关联账号及会话代次。
 - **不把密码、Cookie、API Key、令牌或私钥写入日志、截图和仓库**。测试优先使用合成数据；截取 `cache/`、`auth.json` 相关内容时同样脱敏。
 - 不将校园凭据发送给任何插件服务。学校额外认证和会话过期状态应如实反馈。
@@ -66,7 +68,7 @@
 - 用户文件区的 `plugin/` 随「设置 → 存储」一起迁移，界面路径显示为 `~/...`。
 - 应用更新来源与插件无关；发布私钥只进入 GitHub Secret。安装前检查正在执行的校园、账号和插件任务，未来 Agent 任务也要接入。
 - 正式应用更新端点和发布公钥尚未部署。**不要**写入设计稿示例域名、假版本或伪造可用插件。
-- P0（2026-10-25，2026-11-08 更新地址）：应用更新源暂无域名与证书，内置地址临时写死为 `http://8.152.100.169/latest.json`（经 OSS 下载网关读私有 Bucket），客户端不额外提示用户。0.5.x 的旧地址 `/xjtu-launcher/latest.json` 由 nginx 转发到同一网关。安装包仍由 minisign 校验，但清单可能被篡改。拿到域名后必须切回 HTTPS，并恢复 `core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs` 的 HTTPS-only 校验；详见 [P0.md](operations/P0.md)。
+- P0（2026-10-25 临时 HTTP，2026-11-23 切回 HTTPS）：应用更新源为 `https://xjtu-launcher.cn/latest.json`（经 OSS 下载网关读私有 Bucket），下一版发布后新客户端走 HTTPS。0.5.x 的旧地址 `/xjtu-launcher/latest.json` 与 0.6.0–0.7.0 内置的 `http://8.152.100.169/latest.json` 继续由 nginx 转发到同一网关，旧客户端仍能更新；在旧版装机量可忽略前不要删除这些路径或 80 端口。`core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs` 保持 HTTPS-only；详见 [P0.md](operations/P0.md)。
 
 ## 6. 分支、提交与发布
 

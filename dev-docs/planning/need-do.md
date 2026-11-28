@@ -15,6 +15,14 @@
 
 ## 现在做
 
+- [ ] **Team Work 插件（2026-11-28 前端实现，示例数据，接口未上线）**
+  - 来源：用户自己的 JXT 实验资料平台（Next.js + Prisma/MySQL + MinIO）。插件把功能收进 Launcher，作为内置插件，默认关闭。
+  - 界面：概览（项目身份、记录时间线、右侧待办 / 附件）、实验记录（左索引 + 右正文，同页读写）、待办（待处理 / 已完成 / 已删除）、文件（思源 media 列表）。参考图与逐页说明见 [team-work-v2](../../docs/design/team-work-v2/README.md)。
+  - 已实现：`plugins/cn.xjtu.team-work/plugin.json`；`manifest.rs` 的 `teamWork` 页面类型与 `cn.xjtu.team-work` 内置 ID；`src/features/teamwork/` 四个分区、`demo.ts` 演示数据、`src/styles/teamwork.css` 的共享零件；`App.vue` 路由与 `is-wide`。
+  - 数据：`/api/team` 未上线，页面读 `demo.ts` 并在页头标注「示例数据」；契约见 [API.md](../../docs/design/team-work-v1/API.md)，规划是用 ApiHub 社区 JWT。
+  - 未做：接口接入与替换 `demo.ts`；新建待办 / 上传 / 下载 / 导出 `.md` 等写操作（按「先预览、用户要求、再确认」实现）；组织选择页；标签与筛选；社区登录态复用。
+  - 验证（2026-11-28）：`vue-tsc`、Vitest 134 项、`vite build`、`cargo test plugins::` 12 项通过；界面未真机验证，由用户在验收包里自测。
+
 - [ ] **社区广场 v1（2026-11-10 实现，2026-11-11 补收藏与资源站点，待真机验收）**
   - 定位：随应用分发的只读校园内容库，先内置离线可用，后续通过 OSS 更新内容包；不是论坛、P2P 或用户数据同步。
   - 板块：社团 / 课程攻略 / 校园生活 / 生涯分享 / 资源站点；侧栏「社区」改为「社区广场」。2026-11-11 起 `links` 卡面名由「资源导航」改为「资源站点」。
@@ -22,16 +30,21 @@
   - 搜索：搜索框 🔍 附近有普通 / Agent 模式切换，默认普通。普通搜索 v1 只匹配板块名称和说明，没有内容时明确显示「内容待开发」；Agent 搜索复用现有 Agent / 模型服务。
   - Agent 可用性：没有 Agent 插件、未开启搜索服务 Agent、未配置模型服务或模型不可达时禁用 Agent 模式并说明原因；`agentSidebarVisible` 只影响侧栏，不单独决定可用性。Agent 设置「基础设置」第一页新增「开启搜索服务 Agent」开关，字段 `agentSearchEnabled`，默认关闭。
   - 其他已确认：v1 只读；课程板块支持关键词搜索与课程号匹配（完全一致优先）；首批及后续内容由用户提供，不自行编造；非图片内容全模块 ≤10 MB、单条 ≤2 MB，图片不计入，超限内容放 OSS、不默认进安装包。
-  - 现状：`CommunityView.vue` 已实现默认导航页（3 + 2 板块卡、中下部分搜索框、普通 / Agent 模式切换、板块「待开发」占位）；2026-11-11 新增「我的收藏」（板块卡右上角星标、顶部 84×84 紧凑方块、悬停两侧让位的横向展开动画、本机 `localStorage`）与资源站点页（推荐 + 分类二级标签、图标 / 标题 / 描述 / 标签 / 复制地址 / 打开站点）。资源站点数据来自 `resources/community/sites.json` 与图标目录，由 Rust `resource_sites` 校验读取，支持 `~/.xjtu-launcher/resources/community/` 覆盖；除资源站点外的板块内容、板块页、详情页和内容包仍未实现。官网 `/community/` 仍是建设中说明，尚未对接应用内内容。
+  - 现状：`CommunityView.vue` 已实现默认导航页（3 + 2 板块卡、中下部分搜索框、普通 / Agent 模式切换、板块「待开发」占位）；2026-11-11 新增「我的收藏」（板块卡右上角星标、顶部 84×84 紧凑方块、悬停两侧让位的横向展开动画、本机 `localStorage`）与资源站点页（推荐 + 分类二级标签、图标 / 标题 / 描述 / 标签 / 复制地址 / 打开站点）。资源站点数据来自 `resources/community/sites.json` 与图标目录，由 Rust `resource_sites` 校验读取，支持 `~/.xjtu-launcher/resources/community/` 覆盖。2026-11-14 补内容包管线：`community/` 源目录（`sections.json` + `items/<板块>/<slug>.json` + `.md` 正文 + 图片）、`scripts/build-community.mjs` 校验并生成 `community/pack.json`、Rust `features/community_pack.rs` 运行期重新校验并通过 `community_pack` 命令返回内置包或用户覆盖包；**当前包里有 0 条内容**，首批内容仍等用户提供来源与授权。2026-11-18 板块页与详情页已实现（`CommunitySectionView.vue`：板块内搜索、标签筛选、置顶 / 更新时间排序、过期与可能过期提示、详情页 `facts` 与 Markdown 正文、返回恢复滚动位置），前端通过 `bridge.communityPack()` 读取内容包；用户当日用验收包里的临时示例内容确认了样式。内容包 OSS 更新与官网 `/community/` 仍未做。
+  - 2026-11-28 登录门禁：进入社区广场先显示左右分栏登录页（左侧预览五个板块）。打开时先用 `/api/auth/register/lookup` 按学号查昵称：已注册显示「已有绑定账号」、昵称与完整学号（本地应用不做脱敏）；未注册显示「未注册账号」、学号、昵称输入与隐私同意勾选，不再先尝试登录。ApiHub 用当前校园账号的学号加学籍 token 登录，昵称可留空（默认真实姓名），注册后自动登录。`accessToken` 存入 `auth.json` 的 `sites["community"]`，按校园账号隔离，不返回页面、不写日志；每次进入用 `GET /api/me` 校验，401 时清掉本地登录态；退出登录只清除社区 token 并重新查询昵称与注册状态。对接 `XJTU-ApiHub` 的 `/api/auth/register/lookup`、`/api/auth/login`、`/api/auth/register` 与 `/api/me`。学籍 token 只检查「有没有」会踩过期问题：保存的 token 过期后 ApiHub 返回 401；现在登录前读 JWT `exp`，过期或缺失时自动用保存的密码走 `hello_login` 续期，ApiHub 仍拒绝时再续期重试一次。续期还暴露出图书馆明文跳转修复的误伤：Hello OAuth 的 HTTP 回调 `redirect_uri` 绑定 http，升级成 HTTPS 会让登录在页面间循环；`secure_redirect` 现在排除 Hello 与研究生的 HTTP 回调。学籍凭证已收口到 `commands/session.rs` 的 `profile_credential()`，社区登录与接口调试插件不再直接读 `sites["profile"].token`。
+  - 2026-11-28 资源站点内容：按用户要求，目录只保留仲英学辅（`https://zyxf.top/`，电信学部共享学习资料），删除教务、思源、图书馆、一卡通等全校服务入口；站点记录带「电信学部」标签。
+  - 排期（2026-11-18 用户决定）：下一步优先做完社区的各个页面，顺序为「板块页与详情页参考图 → 板块页 / 详情页实现 → 前端读取内容包 → 全局搜索与课程号排序 → 首批内容 → OSS 更新与官网同步」。清单见 [待办清单](../../todo_list.md)。
   - 验证（2026-11-11）：前端 `vue-tsc`、Vitest 103 项、Prettier 通过；Rust 187 项测试、Clippy、`cargo fmt --check` 通过；打包后资源目录尚未真机核对。真实模型可达性与 Agent 回答未用真实 Key 验证。
+  - 验证（2026-11-14 内容包）：Rust 218 项、Vitest 111 项、`npm run build`（含 `pack.json` 一致性检查）、Clippy、`cargo fmt --check` 与 Prettier 通过；构建脚本用临时目录跑过有效条目、图片内嵌与 5 类错误条目的冒烟测试。没有真实内容，也没有新增界面。
   - 规划：信息架构、搜索与 Agent 规则、内容包 JSON、构建流程、OSS 更新与内容治理见 [社区广场 v1 规划](../../docs/design/community-v1/README.md)；默认页参考图见 [reference-default.svg](../../docs/design/community-v1/reference-default.svg)。
-  - 待验收：macOS 真机打开默认页、收藏星标与展开动画、资源站点页的分类 / 复制 / 打开、普通搜索、Agent 开关与不可用状态、可用模型下的 Agent 回答；视觉与交互由用户确认。
+  - 待验收：macOS 真机打开默认页、收藏星标与展开动画、资源站点页的分类 / 复制 / 打开、普通搜索、Agent 开关与不可用状态、可用模型下的 Agent 回答；视觉与交互由用户确认。板块列表页与详情页样式已于 2026-11-18 获用户同意；真实内容下的排序、搜索与过期提示仍待验收。
   - 仍需确认：图片淡入淡出的节奏与是否每卡多图、普通搜索结果面板、Agent 回答为纯文本、板块页分栏数量、远端 OSS 下载启用时间（建议等 HTTPS）。
   - 约束：远端更新等 HTTPS 可用后再开；内容必须有来源与授权，示例数据不得当作发布内容；Windows 未验证前不宣称支持。
 
 - [ ] **官网 xjtu-launcher.cn 与 OSS 下载**
   - 现状（2026-11-08）：官网已部署到服务器（`http://8.152.100.169/site/` 可预览），nginx vhost 与限流 zone 已装好；备案期间阿里云不允许解析，域名访问返回 403 `Non-compliance ICP Filing`，暂用 IP。私有 OSS Bucket、两个最小权限 RAM 用户、下载网关与限流均已就绪，v0.5.2 资产已真实上传，`downloads.json` 与更新源都已走 `/download/` 与 `/latest.json` 网关地址；GitHub 变量与 Secrets 已配置，自动上传等待下一版发版验证。2026-11-08 首页与 Q&amp;A 导航新增「社区广场」（`/community/`），页面按应用图标做出三条竖杠与 XJTU 字标，目前只有建设中说明，尚未对接应用内社区内容。
-  - 阻塞：`xjtu-launcher.cn` 需要单独 ICP 备案（阿里云「新增网站」），备案通过前域名 80/443 都不能对外服务，也拿不到 Let's Encrypt 证书。
+  - 进展（2026-11-23）：ICP 备案与 Let's Encrypt 证书均已就绪，`https://xjtu-launcher.cn/`、`/latest.json`、`/download/`、`/api/stats` 均正常，80 → 443 强制跳转；线上五个页面与仓库文件逐字节一致，反馈页收尾与页脚改动已部署；acme.sh 续期 cron 已确认安装（`/etc/cron.d/acme-xjtu-launcher`），首次运行与真实续期待验证。
+  - 阻塞：已解除。
   - 方案：官网只放 HTML、截图与 `downloads.json`；安装包放阿里云 OSS 的**私有** Bucket `xjtu-launcher`，由服务器签发 60 秒链接，不让 Bucket 公共读；每人配额按浏览器 Cookie 算（默认 20 次/10 分钟），nginx 按 IP 的 120 次/分钟、50 并发只做宽松兜底（校园 NAT 下很多人共用一个出口 IP）；`latest.json` 不按 IP 限流；发版时由 `release.yml` 自动上传。
   - 验收：`https://xjtu-launcher.cn` 可访问且证书有效；三个安装包从 `/download/...` 下载完整，SHA256 与 `downloads.json` 一致；直连 OSS 未签名对象返回 403；连续请求出现 429；旧 HTTP 更新镜像在迁移完成前保持可用。
   - 详见 [WEBSITE.md](../operations/WEBSITE.md)。
@@ -40,6 +53,7 @@
   - 目标：把内置更新地址从 `http://8.152.100.169/...` 换成带证书的域名，恢复 HTTPS-only 校验。
   - 依赖：可解析到服务器的域名；服务器在中国大陆时先完成 ICP 备案；申请证书并开启 443。
   - 范围：`features/updates.rs`、`release.yml`、`core/config.rs`、`AppUpdateSettings.vue`、`prepare-release.mjs`，以及对应测试。
+  - 进展（2026-11-23）：域名与证书已上线，代码与校验已切到 `https://xjtu-launcher.cn/latest.json`；旧配置里的 HTTP 自建镜像加载时清空并回退到内置地址。同日用 `repair-latest` 工作流重写线上 0.7.0 清单，六个下载地址已改为 HTTPS；`upload-oss.mjs` 的修复模式与 `repair-latest` 工作流同步改成会改写地址并拒绝非 HTTPS 基线。
   - 验收：用真实安装包走通「检查更新 → 下载 → minisign 校验 → 安装 → 重启」。
   - 详见 [P0.md](../operations/P0.md)。
 
@@ -85,6 +99,7 @@
   - 附带修复：WebVPN 模式下附件 302 指向 `media.xjtu.edu.cn`，旧代码只认直连地址而报错；现在按模式映射并保持精确来源校验。
 - [ ] **学籍档案、图书馆、场馆页面真实账号联调**
   - 页面已实现；图书馆与场馆只在校园网直连下可用，需在校园网环境逐个验证。
+  - 2026-11-28：图书馆登录与楼层 / 区域 / 座位查询已在校园网直连用真实账号验证；学籍档案与场馆仍待验证。
 - [ ] **Windows 实机验收**
   - 安装、启动、校园登录、课表、自动更新都还没有 Windows 实机记录。
 - [ ] **0.4.0 → 0.5.2 真实升级链路**
@@ -143,7 +158,7 @@
   - 已有进展（2026-11-08）：插件中心分为校园广场 / 拓展发明 / 创新小港 / 已安装插件，右侧简述与展开详情帮助判断用途；桌面宠物与字体美化默认关闭。
   - 方向（待定）：按身份 / 场景推荐（本科 / 研究生、教务 / 生活）、更多标签与搜索排序。
   - 约束：涉及的新增界面先出参考图并经用户同意，不直接改视觉。
-- [ ] 研究生教务（成绩、课表、评教），不能套用本科接口。
+- [ ] 研究生教务：2026-11-14 已接入 GMIS 成绩与学期（`school/graduate.rs`），课表与考勤复用 `yjs-kq`；**研究生评教（GSTE）仍未适配**，且以上都未用真实研究生账号验证。评教涉及独立登录与问卷提交，需要先预览再确认，不能套用本科 jwxt 接口。
 - [ ] 思源学堂讨论与问卷正文（回放内嵌已纳入 v0.6 规格 LMS-12）。
 - [ ] 图书馆预约 / 签到、场馆预订 / 取消：已纳入 v0.6 规格（P2，统一写操作模型见 SPEC §4.5），需先在校园网环境探测协议。
 - [ ] 校园生活模块。
@@ -151,7 +166,7 @@
   - 2026-11-10：社区广场改为随应用分发的只读内容库（见「现在做」），与服务端用户数据同步不是同一件事；若本项指的是用户数据同步，仍维持未定，不随社区广场一起实现。
 - [ ] Agent 工具逐次确认策略、对话数据格式与长期记忆检索方案。
 - [ ] 上课提醒：阻塞已解除。2026-10-30 实测课表接口 `timetable/weekly` 返回 `periods`（每节的开始 / 结束时间），已纳入 v0.6 规格 X-08、TT-01。
-- [ ] 最小化桌宠设计（未获准，先出参考图）。
+- [ ] 最小化桌宠设计（未获准，先出参考图）。2026-11-23 起桌宠在代码层全线关闭（新装默认关闭，旧配置经 `pluginLayout` 2 强制关闭），卡顿与 bug 修复并真机验证前不恢复默认启用。
 - [ ] 正式插件服务部署、更新镜像域名与 HTTPS、系统代码签名与公证（macOS Developer ID + 公证、Windows Authenticode）。
 
 ## 已完成

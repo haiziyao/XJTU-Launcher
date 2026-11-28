@@ -13,11 +13,12 @@ mod workbench;
 
 pub(crate) use agent::{expose, mcp, providers};
 pub(crate) use campus::{browser as campus_browser, timetable_custom, tool_names};
-pub(crate) use core::{cache, config, network, storage, vault};
+pub(crate) use core::{cache, config, entrypoints, network, storage, vault};
 pub(crate) use features::{
-    community, fonts, icons, personal_image, pet_desktop, resources, updates,
+    community, community_auth, community_pack, fonts, icons, library, personal_image, pet_desktop,
+    resources, updates,
 };
-pub(crate) use identity::{accounts, auth};
+pub(crate) use identity::{accounts, auth, context};
 pub(crate) use plugins::{capture as capture_store, settings as plugin_settings};
 
 use tauri::Manager;
@@ -26,30 +27,57 @@ pub(crate) use commands::expose::remember_expose_port;
 pub(crate) use commands::mcp::mcp_path;
 pub(crate) use commands::workbench::{WorkbenchEdit, WorkbenchRead};
 pub(crate) use commands::{
-    apply_timetable_edit, download_lms_file, merge_cached_timetable, prepare_evaluations,
-    providers_path, run_lms_homework, run_school_query, run_timetable, run_workbench_edit,
-    run_workbench_read, submit_evaluations, timetable_customizations,
+    apply_timetable_edit, download_lms_file, fitness_appoint_inner, fitness_cancel_inner,
+    leave_apply_inner, leave_cancel_inner, leave_withdraw_inner, library_write,
+    merge_cached_timetable, prepare_evaluations, providers_path, run_lms_homework,
+    run_school_query, run_timetable, run_workbench_edit, run_workbench_read, submit_evaluations,
+    timetable_customizations, venue_book_inner,
 };
 pub(crate) use state::{accounts_path, config_path, device_visitor, main_only, AppState};
 
 pub fn run() {
+    if let Err(error) = storage::init_profile() {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
     tauri::Builder::default()
         .manage(AppState::default())
         .manage(pet_desktop::State::default())
         .manage(updates::State::default())
         .manage(expose::State::default())
+        .manage(features::http_panel::State::default())
         .setup(|app| {
             vault::initialize(storage::home(app.handle())?)?;
             // Moves the agent data and MCP config older builds wrote to
             // ~/.xjtu-launcher into the single data folder; the credentials
             // file next to them stays where the convention says it lives.
             let _ = storage::adopt_legacy(app.handle());
+            // One login runtime for every page. Loading here means the first
+            // query does not have to read and decrypt auth.json again. A broken
+            // data path disables auth instead of blocking app startup.
+            let login = match accounts_path(app.handle()) {
+                Ok(path) => context::LoginContext::bootstrap(path),
+                Err(error) => context::LoginContext::unavailable(error),
+            };
+            if app
+                .state::<AppState>()
+                .auth_context
+                .set(std::sync::Arc::new(login))
+                .is_err()
+            {
+                return Err("登录上下文重复初始化".into());
+            }
             // The plugin resource folder is part of the visible file area, so
             // it exists even before a plugin asks for a file.
             if let Ok(dir) = storage::file_path(app.handle(), "plugin") {
                 let _ = std::fs::create_dir_all(dir);
             }
             campus_browser::install_menu(app.handle())?;
+            if let Some(profile) = storage::profile() {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(&format!("XJTU Launcher · {profile}"));
+                }
+            }
             pet_desktop::initialize(app.handle())?;
             // Resume the endpoint only if the user left it on; a bind failure is
             // kept in the shared state so the personal page can show the reason.
@@ -98,6 +126,23 @@ pub fn run() {
             updates::install_app_update,
             updates::restart_after_update,
             commands::school::school_catalog,
+            commands::school::venue_cancel,
+            commands::school::library_book,
+            commands::school::library_change,
+            commands::school::library_action,
+            commands::school::school_gste_list,
+            commands::school::school_gste_preview,
+            commands::school::school_gste_submit,
+            commands::school::school_gste_cancel,
+            commands::school::school_gste_login,
+            commands::school::school_leave_apply,
+            commands::school::school_leave_withdraw,
+            commands::school::school_leave_cancel,
+            commands::school::school_leave_upload,
+            commands::school::venue_captcha,
+            commands::school::venue_book,
+            commands::school::fitness_appoint,
+            commands::school::fitness_cancel,
             commands::system::entry_icons,
             commands::school::school_query,
             commands::school::calendar_image,
@@ -164,7 +209,60 @@ pub fn run() {
             commands::agent::agent_tools,
             community::agent_search_status,
             community::community_agent_search,
+            community_auth::community_auth_status,
+            community_auth::community_login,
+            community_auth::community_register,
+            community_auth::community_logout,
+            community_pack::community_pack,
+            features::forum::forum_posts,
+            features::forum::forum_post,
+            features::forum::forum_meta,
+            library::library_overview,
+            library::library_facets,
+            library::library_search,
+            library::library_refresh,
+            library::library_file_url,
+            library::library_save_file,
             resources::resource_sites,
+            features::http_panel::http_panel_refresh_profile,
+            features::http_panel::http_panel_read_doc,
+            features::http_panel::http_panel_status,
+            features::http_panel::http_panel_clear,
+            features::http_panel::http_panel_request,
+            features::admin::admin_me,
+            features::admin::admin_users,
+            features::admin::admin_set_user_disabled,
+            features::admin::admin_delete_user,
+            features::admin::admin_tokens,
+            features::admin::admin_revoke_token,
+            features::admin::admin_status,
+            features::admin::admin_content,
+            features::admin::admin_admins,
+            features::admin::admin_bind,
+            features::admin::admin_unbind,
+            features::teamwork::teamwork_organizations,
+            features::teamwork::teamwork_create_org,
+            features::teamwork::teamwork_delete_org,
+            features::teamwork::teamwork_members,
+            features::teamwork::teamwork_add_member,
+            features::teamwork::teamwork_remove_member,
+            features::teamwork::teamwork_last_org,
+            features::teamwork::teamwork_set_last_org,
+            features::teamwork::teamwork_project,
+            features::teamwork::teamwork_experiments,
+            features::teamwork::teamwork_experiment,
+            features::teamwork::teamwork_create_experiment,
+            features::teamwork::teamwork_update_experiment,
+            features::teamwork::teamwork_delete_experiment,
+            features::teamwork::teamwork_todos,
+            features::teamwork::teamwork_create_todo,
+            features::teamwork::teamwork_patch_todo,
+            features::teamwork::teamwork_files,
+            features::teamwork::teamwork_storage,
+            features::teamwork::teamwork_upload_file,
+            features::teamwork::teamwork_download_file,
+            features::teamwork::teamwork_delete_file,
+            features::teamwork::teamwork_bind_storage,
             commands::expose::expose_status,
             commands::expose::expose_tools,
             commands::expose::expose_set_enabled,
@@ -200,6 +298,9 @@ pub fn run() {
             commands::timetable::query_timetable,
             commands::timetable::edit_timetable,
             commands::session::refresh_direct_session,
+            commands::session::refresh_portal_session,
+            commands::session::refresh_textbook_session,
+            commands::session::refresh_coupon_session,
             commands::session::refresh_fitness_session,
             commands::session::refresh_profile_session,
             commands::session::refresh_lms_session,

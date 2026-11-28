@@ -167,8 +167,7 @@ impl Client<'_> {
 
     /// Appointment plan, venue sessions and blacklist status.
     pub(crate) async fn plan(&self) -> Result<Value, String> {
-        let value = self.session.post(PLAN, &[]).await?;
-        Ok(data(&value))
+        self.session.raw(PLAN, &[]).await
     }
 
     /// Bookable slots for a date. `date = "2099-01-01"` asks the platform for
@@ -181,7 +180,7 @@ impl Client<'_> {
     ) -> Result<Value, String> {
         let value = self
             .session
-            .post(
+            .raw(
                 PLAN_BY_DATE,
                 &[
                     ("date", date),
@@ -190,7 +189,7 @@ impl Client<'_> {
                 ],
             )
             .await?;
-        Ok(data(&value))
+        Ok(value)
     }
 
     /// Detail shown before booking or cancelling an appointment.
@@ -203,7 +202,7 @@ impl Client<'_> {
     ) -> Result<Value, String> {
         let value = self
             .session
-            .post(
+            .raw(
                 CLASS_DETAIL,
                 &[
                     ("class_id", class_id),
@@ -213,7 +212,7 @@ impl Client<'_> {
                 ],
             )
             .await?;
-        Ok(data(&value))
+        Ok(value)
     }
 
     /// Pre-flight check. It does not create an appointment.
@@ -225,7 +224,7 @@ impl Client<'_> {
     ) -> Result<Value, String> {
         let value = self
             .session
-            .post(
+            .raw(
                 CHECK_APPOINT,
                 &[
                     ("class_id", class_id),
@@ -234,15 +233,13 @@ impl Client<'_> {
                 ],
             )
             .await?;
-        Ok(data(&value))
+        Ok(value)
     }
 
     pub(crate) async fn appointment_tips(&self, school_id: &str) -> Result<Value, String> {
-        let value = self
-            .session
-            .post(APPOINT_TIPS, &[("school_id", school_id)])
-            .await?;
-        Ok(data(&value))
+        self.session
+            .raw(APPOINT_TIPS, &[("school_id", school_id)])
+            .await
     }
 
     /// Write: caller must preview the slot and obtain explicit confirmation.

@@ -33,11 +33,17 @@ import MoreMenu, { type MoreItem } from '../../components/ui/MoreMenu.vue';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import SettingGroup from '../../components/ui/SettingGroup.vue';
 import SettingRow from '../../components/ui/SettingRow.vue';
+import UiSwitch from '../../components/ui/UiSwitch.vue';
 import SettingsDialog from '../../components/ui/SettingsDialog.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 
-const props = defineProps<{ settings: FontPluginSettings }>();
-const emit = defineEmits<{ update: [settings: FontPluginSettings] }>();
+const props = defineProps<{
+  settings: FontPluginSettings;
+  /** Whether this plugin keeps a sidebar entry; hiding it never stops the fonts. */
+  sidebarVisible: boolean;
+  saving: boolean;
+}>();
+const emit = defineEmits<{ update: [settings: FontPluginSettings]; 'toggle-sidebar': [] }>();
 
 const PREVIEWS: Record<string, string> = {
   wenkai: wenkaiPreview,
@@ -670,6 +676,16 @@ onBeforeUnmount(() => {
           </UiButton>
         </span>
       </div>
+    </SettingGroup>
+    <SettingGroup title="侧栏">
+      <SettingRow title="在侧栏显示" description="关闭后只是隐藏侧栏入口，字体设置仍然生效">
+        <UiSwitch
+          :checked="sidebarVisible"
+          label="在侧栏显示字体美化"
+          :disabled="saving"
+          @toggle="emit('toggle-sidebar')"
+        />
+      </SettingRow>
     </SettingGroup>
     <SettingsDialog :open="deleting !== null" title="删除字体" @close="deleting = null">
       <p v-if="deleting" class="font-delete-copy">

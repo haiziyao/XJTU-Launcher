@@ -230,6 +230,11 @@ VERSION=0.5.2 OSS_BUCKET=xjtu-launcher OSS_CONFIG_FILE=~/.ossutilconfig \
 
 设置 `DOWNLOAD_STATS_FILE`（要与 site-api 的 `STATS_DIR` 同一个目录）后，网关会把每次**不带 `Range` 的安装包 GET** 记成一次下载开始，写入该 JSON：`{"total": n, "files": {"v0.5.2/xxx.dmg": n}, "updated_at": 时间戳}`。`.sig` 与 `latest.json` 不计；Range / 续传不重复计。写入失败只记日志，不影响下载。
 
+2026-11-23 修了两个误计：
+
+- **HEAD 被算成下载。** nginx 代理时会把 HEAD 改成 GET，网关看不出原方法。现在 nginx 在 `/download/` 的 location 里加 `proxy_set_header X-Original-Method $request_method;`，网关读这个头，只有 `GET` 才计数。**这条 nginx 配置丢了，计数就会重新虚高**——宝塔重新生成 vhost 后要检查两处：`vhost/nginx/xjtu-launcher.locations.inc` 和 `8.152.100.169_80.conf`。
+- **不存在的对象也计数。** 键名写错（例如大小写成 `xjtu-launcher_0.7.0_x64.dmg`）仍能过 `KEY_RE`，旧逻辑先 +1 再 302，客户端最后在 OSS 拿到 404。现在计数前先用签名 HEAD 探一次对象：404 直接回 404 并写 `object_missing`，不计数；探测失败（网络或 403）只写 `object_check_failed`，仍按原逻辑计数并放行，宁可多算也不让真实下载断掉。多一次 HEAD 的延迟，通常几十毫秒。
+
 site-api 读取这个文件的 `total`，加到 GitHub Releases API 的历史下载量上；安装包迁到 OSS 后 GitHub 的计数不再增长，页面上的数字靠这部分继续增加。它是「下载开始」的次数，不是完成数。
 
 ### 日志
@@ -240,7 +245,7 @@ site-api 读取这个文件的 `total`，加到 GitHub Releases API 的历史下
 {"t":"2026-11-08T00:35:19Z","event":"download","key":"v0.5.2/xxx.dmg","total":12,"file_total":7}
 ```
 
-还记录 `manifest`（每次 `latest.json` 请求）、`manifest_failed`（`downloads.json` 取不到或内容不合法）、`referer_rejected`、`bad_key`、`download_count_failed` 和服务启动；官网清单每次页面加载都会请求，成功的 `downloads.json` 不写日志，也不计下载量。日志不含 Referer 原文、请求头或 AccessKey；Referer 可能被伪造且可能带个人路径，只记拒绝事实。超过 5 MB 轮转成 `.1`，保留 5 个旧文件。计数本身每次下载立即原子写入，日志只是审计，写日志失败不影响下载。
+还记录 `manifest`（每次 `latest.json` 请求）、`object_missing`（对象不存在，未计数）、`object_check_failed`（对象探测失败，按原逻辑计数）、`manifest_failed`（`downloads.json` 取不到或内容不合法）、`referer_rejected`、`bad_key`、`download_count_failed` 和服务启动；官网清单每次页面加载都会请求，成功的 `downloads.json` 不写日志，也不计下载量。日志不含 Referer 原文、请求头或 AccessKey；Referer 可能被伪造且可能带个人路径，只记拒绝事实。超过 5 MB 轮转成 `.1`，保留 5 个旧文件。计数本身每次下载立即原子写入，日志只是审计，写日志失败不影响下载。
 
 site-api 的定时快照会把 `gateway-downloads.json` 一起复制到 `/srv/xjtu-launcher/stats/backups/`，见 `tools/site-api/README.md`。
 

@@ -7,6 +7,7 @@
 - 域名：`xjtu-launcher.cn`，2026-11-08 在阿里云（万网）注册，`whois` 状态为 `ok`，到期 2027-11-08。
 - 2026-11-08 04:00 `whois` 曾为 `clientHold`，04:06 变为 `ok`，当时 `223.5.5.5` / `8.8.8.8` 短暂解析到 `8.152.100.169`。**备案期间阿里云不允许域名解析**：11 月 8 日晚复查，权威 NS（`dns23/dns24.hichina.com`）已无 A 记录，多个公共 DNS 均返回空，`www` 也从未添加。因此官网和下载暂时只走 `http://8.152.100.169/`（用户 2026-11-08 决定：备案期间先用 IP，不再尝试解析）。
 - ICP 备案：**2026-11-08 实测域名被阿里云拦截**，直接带 `Host: xjtu-launcher.cn` 请求服务器 IP 也返回 403，页面标题 `Non-compliance ICP Filing`（响应头 `Server: Beaver`）。新注册的域名需要单独在阿里云备案系统提交「新增网站」，已有的备案主体或旧域名不能直接覆盖它；服务器在阿里云北京，备案完成前 80/443 都不能对外提供网站服务。**备案是官网域名上线的唯一阻塞项。**
+- 2026-11-23 HTTPS 上线：Let's Encrypt 证书（ECC，SAN 含 `xjtu-launcher.cn` 与 `www`，2026-11-23 → 2027-02-21）已签发并装到 `/www/server/panel/vhost/cert/xjtu-launcher.cn/`；vhost 拆成 80 + 443 两块，80 只留 ACME 验证目录与 301 跳转。外网核对：`https://xjtu-launcher.cn/` 与 `https://www.xjtu-launcher.cn/` 均 200、`ssl_verify_result=0`、HTTP/2；`/latest.json` 302、`/downloads.json` 与 `/api/stats` 200；`http://` 三个路径 301 到 https；ACME 验证路径不跳转；`http://8.152.100.169/site/` 与 `http://8.152.100.169/latest.json` 未受影响（老客户端仍用 IP）。**续期已装服务器 cron**（`/etc/cron.d/acme-xjtu-launcher`，每天 3:17 跑 `acme.sh --cron`），详见「3. HTTPS」。应用更新源已在仓库切到 `https://xjtu-launcher.cn/latest.json`，下一版发布生效；0.7.0 及更老客户端仍用 IP 的 HTTP 地址。
 - 服务器：2026-11-08 已配置 SSH 免密登录，登录凭据只保存在本机，不写入仓库或共享文档。系统是 Alibaba Cloud Linux 3（宝塔面板管理 nginx 1.24，`www` 用户），Python 3.6.8。
 - 官网源码：`website/`，纯静态 HTML/CSS/JS，没有构建步骤，没有外部字体、脚本或统计代码。
 - 部署：2026-11-08 已上传到 `/srv/xjtu-launcher/site`，nginx vhost 为 `/www/server/panel/vhost/nginx/xjtu-launcher.cn.conf`。备案完成前可用 `http://8.152.100.169/site/` 预览。
@@ -34,6 +35,8 @@ website/
 ├─ community/index.html 社区广场（图标式首屏，之后对接社区内容）
 ├─ doc/qa/index.html Q&A 页面（左侧目录 + 分类问题，对应 /doc/qa/）
 ├─ doc/qa/qa.js      Q&A 目录：默认高亮、点击打开并定位、滚动跟随、窄屏折叠
+├─ feedback/         反馈表单页面与反馈提交脚本 feedback.js（提交到 /api/feedback）
+├─ thanks/index.html 致谢与引用：XJTUToolBox、PPT 截取扩展、桌面宠物素材、开源项目与字体
 ├─ robots.txt
 └─ sitemap.xml
 ```
@@ -78,7 +81,7 @@ website/
 - 配额与去重按浏览器 Cookie `xl_voter`（与点赞共用）在进程内计算：10 分钟 5 条，同一标题 + 正文 24 小时只入库一次并返回原编号；重启后配额与去重窗口清零，这是有意为之，前面还有 nginx 兜底。
 - 日志：`stats/feedback.log` 只记编号、类型、长度、`has_contact`、`maybe_secret` 与 Cookie 摘要前 8 位，**不写标题、正文、联系方式**；`stats.stats` 的 900 秒快照会把当月 jsonl 一起复制到 `backups/`。
 - 页面不再显示「草图」标记，成功态只显示编号（形如 `FB-20261111-7K3Q`，字母表去掉 `0 O 1 I S`）；失败保留已填内容并写明原因，不自动重试。
-- 应用内入口（「设置 → 反馈与建议」）等 HTTPS 就绪再做，见 `docs/design/feedback-v1/PLAN.md`。
+- 应用内入口（「设置 → 反馈与建议」）原先等 HTTPS；2026-11-23 已解除阻塞，尚未实现，见 `docs/design/feedback-v1/PLAN.md`。
 
 ## 部署到服务器
 
@@ -112,14 +115,40 @@ nginx -t && nginx -s reload
 
 ### 3. HTTPS
 
-**备案完成前无法申请**：Let's Encrypt 的 HTTP-01 验证请求会被阿里云备案拦截，拿不到证书；443 目前也未监听。备案通过后：
+2026-11-23 已完成（Let's Encrypt，HTTP-01）。服务器上没有 certbot（Python 3.6.8，certbot 已不支持），改用 acme.sh：源码下载到 `/opt/acme-src` 直接运行，没有用 `curl | sh` 安装器。
 
 ```bash
-dnf install -y certbot python3-certbot-nginx   # 或宝塔面板 → SSL → Let's Encrypt
-certbot --nginx -d xjtu-launcher.cn -d www.xjtu-launcher.cn
+# 首次：验证目录（vhost 里 location ^~ /.well-known/acme-challenge/ 指向这里）
+cd /opt/acme-src
+./acme.sh --issue --server letsencrypt \
+  -d xjtu-launcher.cn -d www.xjtu-launcher.cn \
+  -w /srv/xjtu-launcher/acme --accountemail <邮箱>
+
+# 安装到宝塔的标准证书位置，并写死 reload 钩子
+./acme.sh --install-cert -d xjtu-launcher.cn --ecc \
+  --key-file /www/server/panel/vhost/cert/xjtu-launcher.cn/privkey.pem \
+  --fullchain-file /www/server/panel/vhost/cert/xjtu-launcher.cn/fullchain.pem \
+  --reloadcmd "nginx -s reload"
 ```
 
-如果 80 端口仍被拦，改用 DNS-01（acme.sh + 阿里云 DNS API，需要额外的 DNS 权限 AccessKey）。
+vhost 拆成 80 + 443 两个 server 块，共用 `xjtu-launcher.locations.inc`。**后缀故意不是 `.conf`**：宝塔的 include 是 `vhost/nginx/*.conf`，`.conf` 结尾会被当成顶层配置，报 `location directive is not allowed here`。80 块只保留 ACME 验证目录和 301 跳转，其余全部在 443 块里。
+
+证书 90 天有效，`install-cert` 已把 reload 钩子写进 `/root/.acme.sh/xjtu-launcher.cn_ecc/xjtu-launcher.cn.conf`。
+
+续期走服务器本机的 cron（2026-11-23 用户选定，不做成 GitHub Actions）：`/etc/cron.d/acme-xjtu-launcher` 每天 3:17 跑 `acme.sh --cron`，日志写 `/var/log/acme-xjtu-launcher.log`。acme.sh 按 ARI 窗口判断时机，干跑一次的结果是「Skipping. Next renewal time is: 2027-01-22T20:08:44Z」。没选 GitHub Actions 的原因：公开仓库连续 60 天没有提交时 schedule 工作流会被自动停用，而证书正好 90 天，容易踩空；且两条 Action 方案都要把 SSH 私钥或阿里云 DNS AccessKey 放进 Secrets。
+
+**不要删 `/opt/acme-src`**，cron 直接调这个目录里的 `acme.sh`。
+
+#### HTTPS 加固（待应用）
+
+2026-11-23 外网核对：证书链有效、HTTP/2、80 → 443 跳转正常；响应头里还没有 HSTS，`www` 直接返回 200 而不是跳到 apex。以下项要改 vhost（`/www/server/panel/vhost/nginx/xjtu-launcher.cn.conf`）后 `nginx -t && nginx -s reload`，当前尚未应用：
+
+- 443 块加 `ssl_protocols TLSv1.2 TLSv1.3;`（先确认顶层 `nginx.conf` 没有另开 TLS 1.0 / 1.1）。
+- 443 块加 `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`。HSTS 只影响浏览器，不影响更新器和旧客户端的 HTTP IP 访问；面向浏览器的路径已全部是 HTTPS。
+- `www.xjtu-launcher.cn` 目前直接返回与 apex 相同的内容；可加一个 443 server 块 `return 301 https://xjtu-launcher.cn$request_uri;`。仓库已给五个公开页面加 `<link rel="canonical">`，301 与 canonical 二选一即可，两个一起做更稳。
+- 域名没有 CAA 记录；可选加 `0 issue "letsencrypt.org"`，以后换 CA 要同步改。
+- `oss.env` 的 `SITE_ORIGIN` 仍保留临时 IP `http://8.152.100.169`；确认域名稳定后删掉那一项并重启 `xjtu-oss-gateway`。
+- 外网能看到签名链接里的 `OSSAccessKeyId`（OSS 签名 URL 的正常形态）；确认该 RAM 用户只有 `xjtu-launcher` Bucket 的只读权限。
 
 ### 4. 验证
 
@@ -231,24 +260,29 @@ location ^~ /download/ {
 
 ## 更新源（已切到 OSS 网关）
 
-`latest.json` 已放进私有 Bucket 的根目录，由下载网关提供。备案期间地址仍用 HTTP + IP：
+`latest.json` 已放进私有 Bucket 的根目录，由下载网关提供。2026-11-23 起新地址为 HTTPS 域名：
 
 ```text
-http://8.152.100.169/latest.json
+https://xjtu-launcher.cn/latest.json
 ```
 
-清单里的 `platforms[*].url` 指向 `http://8.152.100.169/download/v<版本>/<文件>`（`OSS_PUBLIC_BASE`），由网关 302 到私有 OSS；`signature` 保持 Tauri 生成的值不变。2026-11-08 已把 `features/updates.rs` 的 `DEFAULT_ENDPOINT`、`release.yml` 的 `XJTU_UPDATE_ENDPOINT`、GitHub 变量 `XJTU_UPDATE_ENDPOINT` 与 `OSS_PUBLIC_BASE` 都改成上面的 IP 地址；0.5.x 客户端内置的旧路径 `/xjtu-launcher/latest.json` 由 nginx 精确匹配转发到网关，旧用户也能收到新版本清单。
+`features/updates.rs` 的 `DEFAULT_ENDPOINT` 与 `release.yml` 的 `XJTU_UPDATE_ENDPOINT` 已改到该地址，下一版发布后生效。清单里的 `platforms[*].url` 由 `upload-oss.mjs` 按 `OSS_PUBLIC_BASE` 改写为 `https://xjtu-launcher.cn/download/v<版本>/<文件>`，由网关 302 到私有 OSS；2026-11-23 已用 `repair-latest` 工作流重写线上 0.7.0 清单，六个地址现在都是 HTTPS，`MANIFEST_ONLY` 修复模式也会改写地址并拒绝非 HTTPS 的 `OSS_PUBLIC_BASE`。0.5.x 的 `/xjtu-launcher/latest.json` 与 0.6.0–0.7.0 的 `http://8.152.100.169/latest.json` 由 nginx 精确匹配转发到网关，旧用户仍能收到新版本清单。
 
-Tauri 更新器使用 reqwest，默认跟随重定向；**尚未用真实旧版客户端走通「检查更新 → 下载 → 校验 → 安装 → 重启」**。备案完成、域名与证书就绪后，按 [P0.md](P0.md) 的退出条件换成 `https://<域名>/latest.json`，恢复三处 HTTPS-only 校验，并把 `OSS_PUBLIC_BASE` 改回域名地址。
+Tauri 更新器使用 reqwest，默认跟随重定向；**尚未用真实旧版客户端走通「检查更新 → 下载 → 校验 → 安装 → 重启」**。2026-11-23 已按 [P0.md](P0.md) 的退出条件完成代码切换：`updates.rs` 内置地址、`release.yml`、`config.rs`、`AppUpdateSettings.vue` 与 `prepare-release.mjs` 全部改为 HTTPS-only，旧的 HTTP 自建镜像在加载时清空并回退到内置地址；`OSS_PUBLIC_BASE` 已是 `https://xjtu-launcher.cn/download`。**尚未用 0.7.0 客户端实测 HTTPS 清单与下载链路。**
 
 ## 验收状态
 
 - 官网页面：已实现，本机用 Chrome 在 1440 px 和 390 px 宽度下检查过布局，没有横向溢出；第三轮改动在 1280×720 / 1280×800 / 1440×900 与 500×900 下截图核对，首屏仍能同时看到标签、标题、轮播与下载卡。第四轮改动（标签配色、三栏方向、点赞、关于、Q&A、下载量）在 1440 px 与真实 390 px 视口（CDP `Emulation.setDeviceMetricsOverride`）截图核对，`body.scrollWidth` 等于视口宽度。第五轮改动（标签去圆点加粗、右上角下载量、玻璃下载卡、Q&amp;A 侧边目录）在 1440 px、1280×800 与 390 px 下核对：首屏下载卡底边 741 px < 800，无横向溢出；Q&amp;A 目录默认高亮「常见问题」，点击问题会展开并定位到 `scroll-margin-top`，侧边目录在 390 px 下收成「目录」面板。**尚未经过用户验收。**
 - 点赞与下载量接口：代码、systemd 服务与 nginx 路由已部署，`xjtu-site-api` 与 `xjtu-oss-gateway` 均处于 active；`/site/api/stats` 与 `/api/stats`（带 `Host` 头）都返回真实数据。2026-11-08 验证：经 `127.0.0.1:8787` 和公网 `/download/` 各发一次不带 `Range` 的安装包 `GET`，`gateway-downloads.json` 与 `/site/api/stats` 的总数同步 +1（46 → 48）；`HEAD`、`Range`、`latest.json`、`.sig` 均不计数；验证后清掉 `gateway-downloads.json`，线上起算值为 GitHub 的 46。点赞：新浏览器配置下点击方向按钮返回「已支持」且计数与 localStorage 一致，服务端按加盐 IP 摘要去重；测试票已清，线上为 0/0/0。**尚未有真实访客数据，也未经过用户验收。**
 - 反馈页与接口：2026-11-11 已部署。页面 `/site/feedback/` 与 `feedback.js` 返回 200；四个页面的导航都有「反馈」入口，390 px 下顶栏不重叠（首页/preview 小屏隐藏 Q&amp;A，社区/Q&amp;A 页小屏隐藏「首页」）。接口经 `/site/api/feedback` 与 `Host: xjtu-launcher.cn` 的 `/api/feedback` 各真实提交一条，返回编号并在 `stats/feedback/2026-11.jsonl` 读到同一条，`feedback.log` 里没有正文与联系方式；验证后两条测试记录与其日志行已删除，线上计数为 0。`tools/site-api/test_feedback.py` 的 9 个用例在 Python 3.9 下通过（测试环境是 Python 3.9，**服务器是 3.6.8，未在 3.6 上跑过测试**；服务本身已在 3.6 上启动并通过真实请求）。**页面视觉与文案仍待用户验收。**
+- 反馈页 P0.5 收尾：2026-11-23 在仓库完成。Q&A 页底部操作区新增「反馈与建议」按钮指向 `../../feedback/`，同一段的回答改为先引导反馈页、再提 GitHub Issue；首页、preview、社区、Q&A、致谢五个页脚在 GitHub 后补「反馈」链接，反馈页自身不重复。预览页使用 `<base href="../">`，页脚链接仍按站点根解析；本地检查六个页面断链数为 0。**2026-11-23 已部署到域名站**（先传 `site.new` 再整目录切换）：`/`、`/community/`、`/doc/qa/`、`/feedback/`、`/thanks/`、`/preview/` 均 200，Q&A 底部按钮与五个页脚的反馈链接都渲染出来了，`/styles.css`、`/app.js`、`/feedback/feedback.js` 与图片资源 200，`/api/feedback` 对非法请求仍返回 400，页面里没有 `http://` 写死的资源。**视觉仍待用户验收。**
+- 2026-11-23 页脚加备案号（用户提供 `豫ICP备2024090482号-3`）：首页与 `preview/`（同一份首页）页脚第三行显示，链到 `https://beian.miit.gov.cn/`，`target="_blank"` + `rel="noopener"`。只加在这两个页面，其余四个页面的页脚还没有——用户要全站加时再补。已部署，线上首页 HTML 能读到该号与链接，六个页面仍 200。
+- 2026-11-23 下载计数修复（用户：「修复一下」）：网关原先把 HEAD 与不存在的对象也算成下载。① nginx 代理 HEAD 时会改成 GET，现在两个 `/download/` location 加 `proxy_set_header X-Original-Method $request_method;`，网关只认 `GET`；② 计数前先用签名 HEAD 探对象，404 回 404 并记 `object_missing` 不计数，探测失败只记 `object_check_failed` 并放行。实测三种情况：HEAD 经 nginx 302 不计数、坏地址 404 不计数、正常 GET 302 且 +1（测试后已还原计数文件）。已部署重启 `xjtu-oss-gateway`，nginx 两个配置文件备份为 `.bak-20261123-dlcount`。**历史计数没有回正**：今天多算的 4 次（1 个大小写写错的键、2 次 aarch64 dmg 的 HEAD、1 次 .app.tar.gz 的 HEAD）仍在 `gateway-downloads.json` 里，等用户决定是否手动减掉。细节见 `tools/oss-gateway/README.md`。
+- 2026-11-24 `android.xjtu-launcher.cn` 上线（用户要求给岱宗盒子做一个官网 + 下载入口，见 [讨论帖 #469](https://github.com/yeliqin666/xjtu-toolbox-android/discussions/469)）：新页面 `website/android/index.html`，复用官网 `styles.css` 与既有类，内容取对方 README（模块能力、Android 12+、GPL-3.0、使用须知），没有截图、没有投票区。资源用 `../` 相对路径，`/android/`、`/site/android/`、子域根目录三种访问方式都能取到样式；跨站导航用绝对地址回主域。首页「关于 → 同行」卡片改指向 `android/`，`sitemap.xml` 加 `/android/`。子域 vhost 为 `vhost/nginx/android.xjtu-launcher.cn.conf`：80 只留 ACME + 301；443 根目录指 `/srv/xjtu-launcher/site`，`location = /` 落到 `/android/index.html`，静态资源仍从同一个根取。证书重签为三域名（`Le_Alt` 含 `www` 与 `android`，有效期到 2027-02-22，续期跟着现有 cron 走）。签发时把 `android` 临时加进主域 80 块的 `server_name` 才能命中 ACME 目录，签完已撤掉。外网核对：子域 `https://` 200 / HTTP-2、`http://` 301、证书 SAN 三个名字齐全，主域与 `www` 未受影响。**页面视觉仍待用户验收。**
+- 2026-11-18 同行推荐（用户要求，兑现 [讨论帖 #469](https://github.com/yeliqin666/xjtu-toolbox-android/discussions/469) 里「在官网推荐岱宗盒子」的承诺）：首页「关于」新增第五张卡片「同行」，致谢页在四块之后另起「同行推荐」一节；两处都写明对方是 GPL-3.0、本项目是 MIT、两边没有代码往来。文案只写仓库 README 里查得到的能力（Android 为主、另有桌面端与网页端、教务 / 图书馆 / 校园卡 / 思源学堂），没有替对方宣传没核实的功能。`preview/` 目录与首页重复，两份 HTML 同步改了。已部署：先传 `site.new` 再整目录切换，旧目录留作 `site.old`；线上 `/site/`、`/site/preview/`、`/site/thanks/` 均 200 且含「岱宗盒子」，外链仓库返回 200。**视觉仍待用户验收。**
 - 社区广场：`/site/community/` 返回 200，首页与 Q&amp;A 导航已加「社区广场」；桌面单条约 327×600 px，390 px 下约 110×490 px，`body.scrollWidth` 等于视口宽度，390 px 导航保留「社区广场 / 下载 / GitHub」；`band-in`、`bar-float` 动画与 `prefers-reduced-motion` 关闭规则已用计算样式确认。**页面只有占位说明，尚未对接应用内社区内容，最新视觉尚未经过用户验收。**
 - Q&A 页面：`/site/doc/qa/` 与 `qa.js` 返回 200；左侧目录在桌面与 390 px 下均已截图核对，点击问题链接会展开并定位（`top` 约 76 px，与 `scroll-margin-top` 一致）。内容按 v0.5.2 编写，**未逐条与用户确认**。
-- 域名解析：**当前不可用**。备案期间阿里云不允许解析，权威 NS 无 A 记录，公共 DNS 均为空；带 `Host: xjtu-launcher.cn` 访问 IP 仍被 `Server: Beaver` 以未备案拦截（403）。备案通过后再恢复解析并申请证书。
+- 域名解析：2026-11-23 已恢复，`xjtu-launcher.cn` 与 `www` 都解析到 `8.152.100.169`；备案与 HTTPS 均已完成（见上方 HTTPS 上线记录）。备案期间曾无 A 记录、带 `Host` 访问 IP 被 403 拦截，这段历史留作排障参考。
 - IP 预览：`http://8.152.100.169/site/` 已加 `X-Robots-Tag: noindex, nofollow`，备案期间不被搜索引擎收录；站点、Q&A、点赞接口、OSS 下载均已在该地址验证可用。
 - 部署：2026-11-08 已完成，第五轮改动已重新上传并核对线上页面。`http://8.152.100.169/site/` 返回 200，`styles.css` / `app.js` / `downloads.json` / `doc/qa/` / `doc/qa/qa.js` 均 200；带 `Host: xjtu-launcher.cn` 访问也返回 200。上线前在服务器上删掉了 `likes.json` 里的 1/1/1 测试票并重启服务，线上点赞计数为 0/0/0。
 - 2026-11-10 部署：轮播改为 2.5 秒一张（先试 1.5 秒，用户觉得快），仍由进度条动画（`dotfill`）驱动切换，`prefers-reduced-motion` 下改用定时器兜底。CSS / JS 引用统一加 `?v=<日期>` 版本参数（本次 `v=20261110b`），**每次改完样式或脚本都要同步改版本号**，否则访客可能沿用缓存。版本占位从写死的 `v0.5.2` 改为 `v—`，`downloads.json` 读取失败时 `showFallback` 也会把占位复位，不再显示旧版本；Q&amp;A 的版本号同步改为 v0.6.0；`app.js` 的接口与清单地址改为按 `document.baseURI` 解析（`/`、`/site/`、预览页共用同一份脚本）。线上核对了 2.5 秒节奏（2521 / 2522 ms）、版本 `v0.6.0`、点赞 3/2/2 与点击开关（首页与 `/site/preview/` 都试过投票并取消）。**首页与 Q&amp;A 的 HTML/JS 没有 `Cache-Control`，仍是启发式缓存；建议在 nginx 的 `/site/` 与域名站点的 `location /` 加 `Cache-Control: no-cache`，待用户确认后再改服务器配置。** 本机若只用 `python3 -m http.server` 看预览，站点没有 `/api/`，点赞会一直显示 `—`、点击提示「暂时不可用」——这是本地缺接口，不是线上故障；本次本机预览已换成「静态目录 + `/api/` 反代到线上接口」的临时脚本（放在 job 临时目录，不入库）。
@@ -259,7 +293,7 @@ Tauri 更新器使用 reqwest，默认跟随重定向；**尚未用真实旧版�
 - 2026-11-11 反馈页上线：新增 `website/feedback/`（页面 + `feedback.js`），导航在首页、社区广场、Q&amp;A、preview 四处加「反馈」入口；页面提交到 site-api 的 `POST /feedback`。设计与计划书在 `docs/design/feedback-v1/`。数据在 `/srv/xjtu-launcher/stats/feedback/YYYY-MM.jsonl`，接口细节见 `tools/site-api/README.md`，nginx 用单独的 `xjtu_feedback` zone（每 IP 60 次/分钟）。
 - 2026-11-10 版本清单自动化（用户选定「流水线生成清单」）：新增 `tools/site-manifest.mjs` 与 `.github/workflows/site-manifest.yml`，`tools/upload-oss.mjs` 发版时顺带上传 `downloads.json`；网关与 nginx 的读法见上文「更新下载信息」。**本次上线的 0.6.6 走的仍是站内静态副本**——桶里还没有 `downloads.json`（网关实测 404，nginx 按设计退回静态文件），因为改动还没进 `main`，发版工作流跑的时候仓库里还没有这段代码。合并进 `main` 后，跑一次 `Site manifest`（输入 `0.6.6`）就能把 0.6.6 的清单补齐，之后每个版本自动更新；在此之前官网版本信息仍以 `website/downloads.json` 为准。
 - ICP 备案：**未完成**，域名被阿里云拦截（403 `Non-compliance ICP Filing`），这是域名上线的唯一阻塞项。
-- HTTPS：**未完成**，443 未监听；备案前无法完成 HTTP-01 验证。
+- HTTPS：**已完成**（2026-11-23，Let's Encrypt，80 → 443 已强制跳转），证书有效期到 2027-02-21；续期由服务器 cron 每天检查（`/etc/cron.d/acme-xjtu-launcher`），下次尝试续期 2027-01-22。
 - OSS：Bucket `xjtu-launcher` 私有（匿名访问 403），RAM 用户与最小权限策略已建；v0.5.2 的 9 个资产与 `latest.json` 已真实上传。
 - 下载网关：服务 `active`，`/healthz` 返回 `ok`；签名 302、跟随跳转、Referer 拦截、限流 429 均在公网 IP 预览链路上实测通过。**未用真实旧版客户端验证更新器跟随 302**。
 - 自动上传：GitHub 变量与 Secrets 已配置，`release.yml` 的 `oss` job 会在下一版真实执行；**尚未跑过一次真实的发版工作流**。

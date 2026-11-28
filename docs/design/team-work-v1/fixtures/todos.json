@@ -1,0 +1,5 @@
+[
+  { "id": "td1", "title": "完成第三组样片直流老化测试", "level": "critical", "dueDate": "2026-11-25", "detail": "记录 72 h 数据；异常样片单独标注。", "done": false, "deletedAt": null, "createdAt": "2026-11-20T09:00:00+08:00" },
+  { "id": "td2", "title": "整理 SEM 图片并标注粒径", "level": "high", "dueDate": "2026-11-26", "detail": "统一比例尺后导出 PNG。", "done": false, "deletedAt": null, "createdAt": "2026-11-20T09:10:00+08:00" },
+  { "id": "td3", "title": "更新本周项目周报", "level": "medium", "dueDate": "2026-11-28", "detail": "汇总进展、异常数据与下周计划。", "done": false, "deletedAt": null, "createdAt": "2026-11-20T09:20:00+08:00" }
+]

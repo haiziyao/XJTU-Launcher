@@ -14,8 +14,8 @@
  *   ASSET_DIR        directory holding the release assets (default: assets)
  *   NOTES_FILE       release notes for latest.json.notes
  *                    (default: docs/releases/v<version>.md)
- *   MANIFEST_ONLY    set to 1 to rewrite only latest.json from ASSET_DIR,
- *                    keeping its platform URLs as they are
+ *   MANIFEST_ONLY    set to 1 to rewrite only latest.json from ASSET_DIR
+ *                    (notes and platform URLs) without re-uploading assets
  */
 
 import { execFileSync } from 'node:child_process';
@@ -30,6 +30,9 @@ const publicBase = (process.env.OSS_PUBLIC_BASE || 'https://xjtu-launcher.cn/dow
   /\/+$/,
   '',
 );
+if (!publicBase.startsWith('https://')) {
+  fail('OSS_PUBLIC_BASE must be an HTTPS URL');
+}
 const assetDir = process.env.ASSET_DIR || 'assets';
 const configFile = process.env.OSS_CONFIG_FILE || '';
 const notesFile = process.env.NOTES_FILE || path.join('docs', 'releases', `v${version}.md`);
@@ -97,7 +100,7 @@ for (const [platform, file] of Object.entries(updaterAssets)) {
   if (!manifest.platforms || !manifest.platforms[platform]) {
     fail(`latest.json is missing platform ${platform}`);
   }
-  if (!manifestOnly) manifest.platforms[platform].url = `${publicBase}/v${version}/${file}`;
+  manifest.platforms[platform].url = `${publicBase}/v${version}/${file}`;
 }
 
 // The app shows this text in its update prompt, so it has to be the same
@@ -109,7 +112,7 @@ console.log(`upload latest.json -> oss://${bucket}/latest.json`);
 ossutil(['cp', '-f', manifestPath, `oss://${bucket}/latest.json`]);
 
 if (manifestOnly) {
-  console.log(`repaired latest.json for v${version}; assets left untouched`);
+  console.log(`repaired latest.json for v${version}; URLs point at ${publicBase}; assets left untouched`);
   process.exit(0);
 }
 

@@ -21,7 +21,9 @@ pub(crate) mod workbench;
 // `commands::<domain>`.
 pub(crate) use providers::providers_path;
 pub(crate) use school::{
-    download_lms_file, prepare_evaluations, run_lms_homework, run_school_query, submit_evaluations,
+    download_lms_file, fitness_appoint_inner, fitness_cancel_inner, leave_apply_inner,
+    leave_cancel_inner, leave_withdraw_inner, library_write, prepare_evaluations, run_lms_homework,
+    run_school_query, submit_evaluations, venue_book_inner,
 };
 pub(crate) use timetable::{
     apply_timetable_edit, merge_cached_timetable, run_timetable, timetable_customizations,

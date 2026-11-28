@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.xjtu.http-panel",
+  "name": "接口调试",
+  "version": "0.1.0",
+  "category": "lab",
+  "author": "haiziyao",
+  "license": "MIT",
+  "description": "社区接口调试面板",
+  "details": "手动发送 HTTP 请求，自动注入当前账号的学籍 token；登录返回的 accessToken 只保存在本次运行内存，关闭面板即清空。",
+  "enabledByDefault": false,
+  "icon": "terminal",
+  "page": { "type": "httpPanel" },
+  "widget": false
+}

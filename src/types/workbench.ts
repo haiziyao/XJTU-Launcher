@@ -84,7 +84,10 @@ export interface LmsSubmitPreview {
   end: string;
   closed: boolean;
   resubmitOpen: boolean;
-  /** False when the school will refuse this submission (closed, no resubmit). */
+  /**
+   * Always true: the app no longer pre-judges the deadline (the activity detail
+   * lags behind the school's real state). The school's answer decides.
+   */
   canSubmit: boolean;
   submitCount: number | null;
   draft: boolean;

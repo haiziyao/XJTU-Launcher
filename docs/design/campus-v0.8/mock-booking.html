@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 · 图书馆（预约 / 换座 / 签到）</title>
+<style>
+  :root {
+    --font-sans: "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --text: #1f2329; --text-secondary: #5c636d; --text-tertiary: #8c929b;
+    --surface: #fff; --surface-subtle: #f7f8fa; --surface-sunken: #f1f2f4;
+    --surface-hover: rgba(15,23,42,.045);
+    --border: #e4e6ea; --border-strong: #d4d7dc; --divider: rgba(15,23,42,.05);
+    --accent: #1f6fe5; --accent-soft: #eaf1fd; --accent-text: #1a5ec6;
+    --danger: #c23a2f; --success: #2c8653;
+    --radius-sm: 8px; --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 var(--font-sans); color: var(--text); background: var(--surface-sunken); display: flex; height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  .side { width: 140px; flex-shrink: 0; background: var(--surface-subtle); border-right: 1px solid var(--border); padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .side .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 16px; font-weight: 600; }
+  .side .brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: block; }
+  .side a { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; }
+  .side a.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); padding: 22px 28px; }
+  .top { display: flex; align-items: center; gap: 14px; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .seg { display: flex; gap: 2px; background: var(--surface-sunken); border-radius: var(--radius-sm); padding: 2px; }
+  .seg span { height: 28px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; color: var(--text-secondary); font-size: 12.5px; }
+  .seg span.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .grow { flex: 1; }
+  .meta { color: var(--text-tertiary); font-size: 12px; }
+  .body { flex: 1; min-height: 0; display: flex; gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-top: 16px; }
+  .col-l { width: 180px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 14px; overflow: auto; }
+  .group { margin-bottom: 18px; }
+  .group h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-tertiary); }
+  .opt { display: flex; align-items: center; height: 30px; padding: 0 8px; border-radius: 6px; color: var(--text-secondary); }
+  .opt.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .col-m { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 16px; }
+  .reco { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12.5px; color: var(--text-secondary); }
+  .reco b { color: var(--text); font-weight: 600; }
+  .tag { height: 22px; padding: 0 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; display: inline-flex; align-items: center; }
+  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; align-content: start; }
+  .seat { height: 30px; border-radius: 6px; background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text-secondary); }
+  .seat.busy { background: #eceef1; color: #b6bac2; }
+  .seat.mine { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .seat.pick { border: 1.5px solid var(--accent); background: #fff; color: var(--accent-text); }
+  .legend { display: flex; gap: 14px; margin-top: 12px; color: var(--text-tertiary); font-size: 11.5px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .col-r { width: 270px; flex-shrink: 0; border-left: 1px solid var(--border); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .col-r h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+  .card b { display: block; margin-bottom: 2px; }
+  .card small { color: var(--text-tertiary); font-size: 11.5px; }
+  .card .acts { display: flex; gap: 6px; margin-top: 10px; }
+  .btn { height: 28px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: #fff; font: inherit; font-size: 12px; color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.danger { color: var(--danger); border-color: #e6c3bf; }
+  .hint { color: var(--text-tertiary); font-size: 11.5px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>XJTU Launcher</div>
+  <a>主页</a><a>Agent</a><a>社区</a><a>畅行校园</a><a>工作台</a><a>课表</a><a class="on">预约中心</a><a>个人画像</a><a>资料库</a>
+</aside>
+<main class="main">
+  <div class="top">
+    <h1>预约中心</h1>
+    <nav class="seg"><span class="on">图书馆</span><span>场馆</span><span>校车</span></nav>
+    <span class="grow"></span>
+    <span class="meta">最后更新 11:20 · 同步</span>
+  </div>
+  <div class="body">
+    <div class="col-l">
+      <div class="group"><h4>校区</h4>
+        <div class="opt on">兴庆校区</div><div class="opt">雁塔校区</div><div class="opt">创新港</div>
+      </div>
+      <div class="group"><h4>楼层</h4>
+        <div class="opt">2 层</div><div class="opt on">3 层</div><div class="opt">4 层</div>
+      </div>
+      <div class="group"><h4>区域</h4>
+        <div class="opt on">全部</div><div class="opt">A 区 自习</div><div class="opt">B 区 电子</div>
+      </div>
+    </div>
+    <div class="col-m">
+      <div class="reco">空位 <b>18</b> / 60 · 推荐 <span class="tag">A12</span><span class="tag">A13</span><span class="tag">B04</span></div>
+      <div class="grid">
+        <div class="seat">A01</div><div class="seat busy">A02</div><div class="seat">A03</div><div class="seat busy">A04</div><div class="seat">A05</div>
+        <div class="seat busy">A06</div><div class="seat busy">A07</div><div class="seat">A08</div><div class="seat busy">A09</div><div class="seat">A10</div>
+        <div class="seat busy">A11</div><div class="seat pick">A12</div><div class="seat">A13</div><div class="seat busy">A14</div><div class="seat">A15</div>
+        <div class="seat busy">A16</div><div class="seat">A17</div><div class="seat busy">A18</div><div class="seat busy">A19</div><div class="seat">A20</div>
+        <div class="seat busy">B01</div><div class="seat busy">B02</div><div class="seat">B03</div><div class="seat">B04</div><div class="seat busy">B05</div>
+        <div class="seat">B06</div><div class="seat busy">B07</div><div class="seat busy">B08</div><div class="seat">B09</div><div class="seat busy">B10</div>
+        <div class="seat busy">C01</div><div class="seat">C02</div><div class="seat busy">C03</div><div class="seat busy">C04</div><div class="seat">C05</div>
+        <div class="seat">C06</div><div class="seat busy">C07</div><div class="seat mine">C08</div><div class="seat busy">C09</div><div class="seat">C10</div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--surface-sunken);border:1px solid var(--border-strong)"></i>空闲</span>
+        <span><i style="background:#eceef1"></i>已占用</span>
+        <span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>我的</span>
+        <span><i style="background:#fff;border:1.5px solid var(--accent)"></i>已选中</span>
+      </div>
+    </div>
+    <div class="col-r">
+      <h3>我的预约</h3>
+      <div class="card">
+        <b>兴庆 · 3 层 · C08</b>
+        <small>今天 14:00 – 18:00</small>
+        <div class="acts"><button class="btn primary">签到</button><button class="btn">换座</button><button class="btn danger">取消</button></div>
+      </div>
+      <div class="card">
+        <b>兴庆 · 3 层 · A12</b>
+        <small>今天 14:00 – 18:00</small>
+        <div class="acts"><button class="btn primary">确认预约</button></div>
+      </div>
+      <p class="hint">签到需要在馆内扫码核验。取消与换座会改动学校系统，确认后执行；结果不明时不会自动重试。</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>

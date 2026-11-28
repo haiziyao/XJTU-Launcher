@@ -7,6 +7,13 @@ import { bridge } from '../../../shared/bridge';
 import { applyCached, cacheName } from '../../../shared/cache';
 import { currentAcademicStart } from '../../../shared/domain';
 import { bmiOf, measureValue } from '../profileOverview';
+import {
+  gradeOf,
+  groupFor,
+  standardScore,
+  standardTotal,
+  type FitnessSex,
+} from '../fitnessStandards';
 import type {
   FitnessItem,
   FitnessItemDetail,
@@ -73,6 +80,17 @@ const activeYear = computed(() => availableYears.value.find((item) => item.year 
 const score = computed(() => (year.value ? (scores.value[year.value] ?? null) : null));
 const items = computed(() => score.value?.items ?? []);
 const chosen = computed(() => items.value.find((item) => item.key === detailKey.value) ?? null);
+const sex = computed<FitnessSex>(() => (score.value?.sex === '女' ? '女' : '男'));
+const group = computed(() => groupFor(score.value?.grade, academicStart));
+const totalStandard = computed(() =>
+  standardTotal(
+    items.value.map((item) => ({ key: item.key, score: item.score })),
+    sex.value,
+    group.value,
+  ),
+);
+const standardOf = (item: FitnessItem) =>
+  standardScore(item.key, item.score, sex.value, group.value);
 const meta = computed(() => {
   const value = score.value;
   return [value?.studentName, value?.studentNumber, value?.sex, value?.grade]
@@ -314,7 +332,10 @@ onMounted(loadYears);
           <b>{{ activeYear?.name || year || '体测' }}</b>
           <span class="meta">
             <template v-if="score">
-              总分 {{ score.totalScore || '—' }} · {{ score.totalGrade || '暂无等级' }}
+              平台总分 {{ score.totalScore || '—' }} · {{ score.totalGrade || '暂无等级' }}
+              <template v-if="totalStandard.counted">
+                · 国家标准估算 {{ totalStandard.score }} 分（{{ gradeOf(totalStandard.score) }}）
+              </template>
             </template>
           </span>
         </div>
@@ -329,6 +350,9 @@ onMounted(loadYears);
           <Activity :size="20" /><b>还没有这个学年的体测成绩</b>
         </div>
         <template v-else>
+          <p class="std-note">
+            进度按《国家学生体质健康标准（2014 年修订）》大学组估算；最终成绩以学校系统为准。
+          </p>
           <div class="fz-items">
             <button
               v-for="item in items"
@@ -344,15 +368,20 @@ onMounted(loadYears);
               </span>
               <span class="v">{{ itemScore(item) || '—' }}</span>
               <span class="s">
-                <template v-if="item.converted && item.converted !== item.score">
-                  换算 {{ item.converted }} 分
+                <template v-if="standardOf(item).score != null">
+                  标准 {{ standardOf(item).score }} 分
+                  <template v-if="standardOf(item).label && standardOf(item).label !== item.score">
+                    · {{ standardOf(item).label }}
+                  </template>
                 </template>
                 <template v-else>{{ ITEM_MEASURE[item.key] || '换算分' }}</template>
               </span>
               <span class="bar">
                 <i
-                  v-if="itemValue(item) != null"
-                  :style="{ width: `${Math.min(100, Math.max(0, itemValue(item) as number))}%` }"
+                  v-if="standardOf(item).score != null"
+                  :style="{
+                    width: `${Math.min(100, Math.max(0, standardOf(item).score as number))}%`,
+                  }"
                 ></i>
               </span>
             </button>
@@ -671,5 +700,13 @@ onMounted(loadYears);
 }
 .cv-note.err {
   color: var(--danger);
+}
+</style>
+<style scoped>
+.std-note {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 </style>

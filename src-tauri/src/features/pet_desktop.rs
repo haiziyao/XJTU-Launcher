@@ -108,6 +108,9 @@ pub struct State {
     enabled: AtomicBool,
     /// Shown from the settings page without the main window being minimized.
     preview: AtomicBool,
+    /// True once the campus-notice poll loop has been spawned. The loop only
+    /// starts when the pet is enabled, so a disabled plugin never polls.
+    polling: AtomicBool,
     /// Last position reported by a drag, flushed once the drag settles.
     pending_position: Mutex<Option<([i32; 2], Instant)>>,
 }
@@ -472,7 +475,11 @@ fn watch(app: AppHandle) {
     });
 }
 
-fn poll_loop(app: AppHandle) {
+fn start_polling(app: AppHandle) {
+    let state = app.state::<State>();
+    if state.polling.swap(true, Ordering::Relaxed) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(12)).await;
         loop {
@@ -497,9 +504,9 @@ pub fn initialize(app: &AppHandle) -> Result<(), String> {
         .store(enabled, Ordering::Relaxed);
     if enabled {
         ensure_window(app)?;
+        start_polling(app.clone());
     }
     watch(app.clone());
-    poll_loop(app.clone());
     Ok(())
 }
 
@@ -512,6 +519,7 @@ pub fn sync_config(app: &AppHandle, config: &crate::config::AppConfig) {
         .store(enabled, Ordering::Relaxed);
     if enabled {
         let _ = ensure_window(app);
+        start_polling(app.clone());
     }
     sync_settings(app);
 }
@@ -580,6 +588,11 @@ pub fn pet_push_notification(
 #[tauri::command]
 pub fn pet_preview(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     crate::main_only(&window)?;
+    // The settings page is unreachable while the plugin is off, but never let a
+    // stale command bring the window back on its own.
+    if !settings(&app)?.enabled {
+        return Err("桌面宠物插件已关闭".into());
+    }
     app.state::<State>().preview.store(true, Ordering::Relaxed);
     show(&app)
 }

@@ -1,8 +1,23 @@
 import type { Component } from 'vue';
-import { BookOpen, Compass, Link2, MapPin, Users } from 'lucide-vue-next';
-import type { AgentSearchReason, ResourceCatalog, ResourceSite } from '../../types';
+import {
+  BookOpen,
+  Compass,
+  Link2,
+  MapPin,
+  MessageSquareText,
+  Users,
+  UtensilsCrossed,
+} from 'lucide-vue-next';
+import type {
+  AgentSearchReason,
+  CommunityAuthStatus,
+  PackItem,
+  ResourceCatalog,
+  ResourceSite,
+} from '../../types';
 
-export type CommunitySectionId = 'clubs' | 'courses' | 'life' | 'career' | 'links';
+export type CommunitySectionId =
+  'clubs' | 'courses' | 'life' | 'food' | 'career' | 'links' | 'posts';
 
 export interface CommunitySection {
   id: CommunitySectionId;
@@ -17,6 +32,38 @@ export interface CommunitySection {
 }
 
 export const COMMUNITY_SECTIONS: CommunitySection[] = [
+  {
+    id: 'posts',
+    title: '帖子中心',
+    description: '西交论坛的经验帖与讨论，摘要与全文链接',
+    keywords: ['帖子', '论坛', '讨论', '经验', 'xjtu.app', '社区', '学长学姐'],
+    icon: MessageSquareText,
+    accent: '#0f766e',
+    accentSoft: '#d5f1ee',
+  },
+  {
+    id: 'links',
+    title: '资源站点',
+    description: '校园服务与常用网站入口',
+    keywords: [
+      '资源',
+      '站点',
+      '网站',
+      '网址',
+      '导航',
+      '官网',
+      '图书馆',
+      '教务处',
+      '教务系统',
+      '思源学堂',
+      '一卡通',
+      'WebVPN',
+      '外部链接',
+    ],
+    icon: Link2,
+    accent: '#566176',
+    accentSoft: '#e4e8ef',
+  },
   {
     id: 'clubs',
     title: '社团',
@@ -45,6 +92,15 @@ export const COMMUNITY_SECTIONS: CommunitySection[] = [
     accentSoft: '#ddf1e6',
   },
   {
+    id: 'food',
+    title: '吃货天堂',
+    description: '食堂档口、周边美食与探店推荐',
+    keywords: ['吃货', '美食', '食堂', '餐厅', '档口', '外卖', '探店', '夜宵', '小吃', '吃'],
+    icon: UtensilsCrossed,
+    accent: '#c2410c',
+    accentSoft: '#fbe4d5',
+  },
+  {
     id: 'career',
     title: '生涯分享',
     description: '升学、就业、竞赛与成长经验',
@@ -53,33 +109,20 @@ export const COMMUNITY_SECTIONS: CommunitySection[] = [
     accent: '#a8641c',
     accentSoft: '#f8e8d5',
   },
-  {
-    id: 'links',
-    title: '资源站点',
-    description: '校园服务与常用网站入口',
-    keywords: [
-      '资源',
-      '站点',
-      '网站',
-      '网址',
-      '导航',
-      '官网',
-      '图书馆',
-      '教务处',
-      '教务系统',
-      '思源学堂',
-      '一卡通',
-      'WebVPN',
-      '外部链接',
-    ],
-    icon: Link2,
-    accent: '#566176',
-    accentSoft: '#e4e8ef',
-  },
 ];
+
+/** 尚未接入真实内容的板块：卡片置灰，不可进入。 */
+const UNAVAILABLE_SECTION_IDS = new Set<string>(['clubs', 'courses', 'life', 'food', 'career']);
+
+export function sectionAvailable(id: string): boolean {
+  return !UNAVAILABLE_SECTION_IDS.has(id);
+}
 
 /** Local-only order of the sections the user starred. */
 export const COMMUNITY_FAVORITES_KEY = 'community.favorites:local';
+
+/** Local-only preference: whether the post center uses semantic search. */
+export const COMMUNITY_POST_SEMANTIC_KEY = 'community.post-semantic:local';
 
 const SECTION_IDS = new Set<string>(COMMUNITY_SECTIONS.map((section) => section.id));
 
@@ -136,6 +179,81 @@ export function searchSections(query: string): CommunitySection[] {
     const compact = text.replace(/\s+/g, '');
     return tokens.every((token) => text.includes(token) || compact.includes(token));
   });
+}
+
+/**
+ * Item search across one section, case-insensitive and whitespace-tolerant.
+ * Course-code matches rank first (exact, then prefix), then everything else.
+ * `validUntil` / `updatedAt` are assumed to be already validated strings.
+ */
+export function searchItems(items: readonly PackItem[], query: string): PackItem[] {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return [...items];
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const matched = items.filter((item) => {
+    const course = item.course ? `${item.course.code} ${item.course.name}` : '';
+    const text =
+      `${item.title} ${item.summary} ${item.tags.join(' ')} ${course} ${item.body ?? ''}`.toLowerCase();
+    const compact = text.replace(/\s+/g, '');
+    return tokens.every((token) => text.includes(token) || compact.includes(token));
+  });
+  if (!matched.length) return [];
+  return matched.sort((a, b) => {
+    const codeA = a.course?.code ?? '';
+    const codeB = b.course?.code ?? '';
+    let rankA = 0;
+    let rankB = 0;
+    if (codeA && codeA.toLowerCase() === trimmed) rankA = 3;
+    else if (codeA && codeA.toLowerCase().startsWith(trimmed)) rankA = 2;
+    if (codeB && codeB.toLowerCase() === trimmed) rankB = 3;
+    else if (codeB && codeB.toLowerCase().startsWith(trimmed)) rankB = 2;
+    if (rankA !== rankB) return rankB - rankA;
+    return 0;
+  });
+}
+
+/** Sort key for the default listing: pinned first, then updatedAt descending. */
+export function sortItems(items: readonly PackItem[]): PackItem[] {
+  return [...items].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+/**
+ * An `updatedAt` older than 12 months is "may be stale"; a `validUntil` in the
+ * past is "expired". Both are hints only and never hide the item.
+ */
+export function staleness(item: PackItem, today = new Date()): 'fresh' | 'stale' | 'expired' {
+  if (item.validUntil) {
+    const until = parseDate(item.validUntil);
+    if (until && until < today) return 'expired';
+  }
+  const updated = parseDate(item.updatedAt);
+  const yearAgo = new Date(today);
+  yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+  if (updated && updated < yearAgo) return 'stale';
+  return 'fresh';
+}
+
+function parseDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Which notice the signed-out gate shows. A pending privacy consent outranks
+ * the prebuilt-account hint because it is the action the user must take next.
+ */
+export function loginGateNotice(
+  auth: Pick<CommunityAuthStatus, 'loggedIn' | 'seeded' | 'needsPrivacyConsent'> | null | undefined,
+): 'privacy' | 'seeded' | null {
+  if (!auth || auth.loggedIn) return null;
+  if (auth.needsPrivacyConsent) return 'privacy';
+  if (auth.seeded) return 'seeded';
+  return null;
 }
 
 export const AGENT_REASON_TEXT: Record<AgentSearchReason, string> = {

@@ -1,0 +1,134 @@
+:root {
+  color-scheme: light;
+  --paper: #fbf6ee;
+  --ink: #201a28;
+  --purple: #57247d;
+  --purple-dark: #461b68;
+  --rule: #dbcee3;
+  --gutter: clamp(1.25rem, 5.2vw, 5rem);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  width: min(calc(100% - 2 * var(--gutter)), 86rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  gap: clamp(.75rem, 1.8vw, 1.75rem);
+  padding-block: clamp(1.25rem, 3.6vh, 2.25rem) 1rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: clamp(1.25rem, 2.3vw, 2.25rem);
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.site-header img {
+  display: block;
+  width: clamp(2.75rem, 4.4vw, 4.5rem);
+  height: auto;
+}
+
+.welcome {
+  display: grid;
+  grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
+  align-items: center;
+  gap: clamp(1.5rem, 2.7vw, 2.75rem);
+  padding-block: clamp(2.5rem, 6.6vh, 4.25rem);
+}
+
+.welcome h1 {
+  margin: 0;
+  font-size: clamp(2.75rem, 5.95vw, 5.65rem);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -.04em;
+}
+
+.welcome h1 span {
+  display: block;
+}
+
+.product-name {
+  color: var(--purple);
+}
+
+.tagline {
+  margin: clamp(1.15rem, 3vw, 2.25rem) 0 0;
+  font-size: clamp(1.35rem, 3.05vw, 2.95rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.website-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .65em;
+  margin-top: clamp(1.65rem, 4.4vh, 3.35rem);
+  padding: .72em 1.4em;
+  border-radius: 999px;
+  background: var(--purple);
+  color: #fff;
+  font-size: clamp(1rem, 2.15vw, 1.95rem);
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.website-link:hover {
+  background: var(--purple-dark);
+}
+
+.website-link:focus-visible {
+  outline: 3px solid var(--purple-dark);
+  outline-offset: 4px;
+}
+
+.campus-image {
+  display: block;
+  width: 100%;
+  height: clamp(25rem, calc(100vh - 13rem), 46.5rem);
+  height: clamp(25rem, calc(100svh - 13rem), 46.5rem);
+  border-radius: clamp(1.5rem, 3.1vw, 3rem);
+  object-fit: cover;
+  object-position: 50% 55%;
+}
+
+@media (max-width: 54rem) {
+  .welcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    padding-block: clamp(2.5rem, 8vw, 4rem) 2.5rem;
+  }
+
+  .welcome h1 {
+    font-size: clamp(2.1rem, 9.4vw, 4.5rem);
+  }
+
+  .tagline {
+    margin-top: 1.15rem;
+    font-size: clamp(1.25rem, 4.5vw, 1.85rem);
+  }
+
+  .website-link {
+    margin-top: 1.5rem;
+  }
+
+  .campus-image {
+    height: auto;
+    aspect-ratio: 4 / 3;
+  }
+}

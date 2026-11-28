@@ -142,6 +142,58 @@ const orderBadge = (order: VenueOrder) =>
 const pickedPrice = computed(() =>
   picked.value?.price == null ? '' : money(Math.round(picked.value.price * 100)),
 );
+const bookingStage = ref<'idle' | 'form'>('idle');
+const captcha = ref('');
+const captchaImage = ref('');
+const bookingBusy = ref(false);
+const bookingError = ref('');
+const bookingNotice = ref('');
+
+async function refreshCaptcha() {
+  try {
+    captchaImage.value = await bridge.venueCaptcha();
+  } catch {
+    captchaImage.value = '';
+  }
+}
+
+function startBooking() {
+  bookingStage.value = 'form';
+  bookingError.value = '';
+  bookingNotice.value = '';
+  captcha.value = '';
+  void refreshCaptcha();
+}
+
+async function submitBooking() {
+  const cell = picked.value;
+  const venue = selected.value;
+  if (!cell || !venue || cell.stockId == null) return;
+  bookingBusy.value = true;
+  bookingError.value = '';
+  bookingNotice.value = '';
+  try {
+    const result = (await bridge.venueBook({
+      venue: venue.id,
+      stocks: [cell.stockId],
+      captcha: captcha.value.trim(),
+      confirm: true,
+    })) as { needsCaptcha?: boolean; message?: string; orderId?: unknown };
+    if (result?.needsCaptcha) {
+      bookingError.value = '需要验证码，请查看图片后重试';
+      await refreshCaptcha();
+      return;
+    }
+    bookingNotice.value = result?.message ?? '预约已提交';
+    bookingStage.value = 'idle';
+    captcha.value = '';
+    await loadList(true);
+  } catch (e) {
+    bookingError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    bookingBusy.value = false;
+  }
+}
 
 async function loadList(force = false) {
   loading.value = true;
@@ -195,6 +247,9 @@ async function loadSlots(force = false) {
     );
     slots.value = result.slots;
     picked.value = null;
+    bookingStage.value = 'idle';
+    bookingError.value = '';
+    bookingNotice.value = '';
     loadedAt.value = Date.now();
   } catch (e) {
     console.error('[campus] venue slots', e);
@@ -303,10 +358,6 @@ onMounted(() => void loadList());
       </div>
 
       <div class="cv-scroll">
-        <InlineAlert notice-id="venue-booking" tone="info" title="预订尚未接入">
-          应用内只能查看时段和我的订单；预订与取消请到场馆网站办理。
-        </InlineAlert>
-
         <div v-if="loading && !slots.length" class="cv-empty">正在读取时段…</div>
         <div v-else-if="!selected" class="cv-placeholder">选择场馆后查看时段。</div>
         <div v-else-if="!cells.length" class="cv-placeholder">这一天没有开放时段。</div>
@@ -350,8 +401,45 @@ onMounted(() => void loadList());
             }}
           </dd>
         </dl>
-        <div class="cv-blk">
-          <p>应用内还不能提交预约；请到场馆网站办理。开场 15 分钟内未到场记为违约。</p>
+        <div v-if="picked.state === 'available'" class="cv-blk booking">
+          <template v-if="bookingStage === 'idle'">
+            <button type="button" class="cv-btn primary" @click="startBooking">预约这个时段</button>
+          </template>
+          <template v-else>
+            <div class="captcha-row">
+              <input
+                v-model="captcha"
+                class="captcha-input"
+                type="text"
+                inputmode="text"
+                placeholder="验证码（如需要）"
+                aria-label="预约验证码"
+              />
+              <img
+                v-if="captchaImage"
+                :src="captchaImage"
+                alt="验证码，点击刷新"
+                class="captcha-image"
+                @click="refreshCaptcha"
+              />
+            </div>
+            <div class="booking-actions">
+              <button
+                type="button"
+                class="cv-btn primary"
+                :disabled="bookingBusy"
+                @click="submitBooking"
+              >
+                确认提交
+              </button>
+              <button type="button" class="cv-btn" @click="bookingStage = 'idle'">取消</button>
+            </div>
+          </template>
+          <InlineAlert v-if="bookingError" tone="error" :title="bookingError" />
+          <InlineAlert v-if="bookingNotice" tone="info" :title="bookingNotice" />
+        </div>
+        <div v-else class="cv-blk">
+          <p>开场 15 分钟内未到场记为违约。</p>
         </div>
       </template>
       <div v-else class="cv-placeholder">
@@ -427,5 +515,35 @@ onMounted(() => void loadList());
 .venue-legend .lg-closed {
   background: var(--surface-sunken);
   border: 1px dashed var(--border-strong);
+}
+</style>
+<style scoped>
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.captcha-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg, #fff);
+  color: var(--text);
+  font-size: 13px;
+}
+.captcha-image {
+  width: 96px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  object-fit: cover;
+}
+.booking-actions {
+  display: flex;
+  gap: 8px;
 }
 </style>

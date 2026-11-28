@@ -131,10 +131,10 @@ def allowed_key(key):
     return key in SPECIAL_KEYS or bool(KEY_RE.match(key))
 
 
-def signed_url(key):
+def signed_url(key, verb="GET"):
     expires = int(time.time()) + URL_TTL
     resource = f"/{BUCKET}/{key}"
-    string_to_sign = f"GET\n\n\n{expires}\n{resource}"
+    string_to_sign = f"{verb}\n\n\n{expires}\n{resource}"
     digest = hmac.new(
         ACCESS_KEY_SECRET.encode("utf-8"),
         string_to_sign.encode("utf-8"),
@@ -146,6 +146,30 @@ def signed_url(key):
         f"?OSSAccessKeyId={quote(ACCESS_KEY_ID, safe='')}"
         f"&Expires={expires}&Signature={signature}"
     )
+
+
+OBJECT_CHECK_TIMEOUT = float(os.environ.get("OSS_HEAD_TIMEOUT", "5"))
+
+
+def object_exists(key):
+    """True / False when OSS answers, None when we cannot tell.
+
+    A typo'd key still matches KEY_RE, so it used to count as a download and
+    then hand the client a 404 from OSS. A signed HEAD settles it before we
+    count. 403 is not read as "missing": it usually means our own signature or
+    credentials are off, and dropping real downloads would be worse than
+    over-counting.
+    """
+    try:
+        request = urllib.request.Request(signed_url(key, verb="HEAD"), method="HEAD")
+        with urllib.request.urlopen(request, timeout=OBJECT_CHECK_TIMEOUT) as response:
+            return 200 <= response.getcode() < 300
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        return None
+    except Exception:
+        return None
 
 
 def count_download(key):
@@ -261,8 +285,29 @@ class Handler(BaseHTTPRequestHandler):
 
         # A fresh GET is one download start; ignore HEAD, manifests and Range
         # requests (resume / partial reads).
+        #
+        # nginx forwards a HEAD as GET when it proxies (measured 2026-11-23: a
+        # HEAD through nginx incremented the counter, the same HEAD straight to
+        # this port did not), so nginx passes the original method in a header.
+        method = (self.headers.get("X-Original-Method") or self.command or "GET").upper()
+        counting = (
+            send_body
+            and method == "GET"
+            and key != "latest.json"
+            and not self.headers.get("Range")
+            and is_installer(key)
+        )
+        if counting:
+            exists = object_exists(key)
+            if exists is False:
+                # A dead link used to be counted and then 404 at OSS anyway.
+                log_event("object_missing", key=key)
+                self.respond(404, b"not found\n", "text/plain; charset=utf-8", send_body)
+                return
+            if exists is None:
+                log_event("object_check_failed", key=key)
         set_cookie = None
-        if send_body and key != "latest.json" and not self.headers.get("Range") and is_installer(key):
+        if counting:
             value = self.cookie_value()
             if not value:
                 value = os.urandom(16).hex()

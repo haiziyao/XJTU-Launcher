@@ -18,8 +18,20 @@ import CampusAttendance from './components/CampusAttendance.vue';
 import CampusFitness from './components/CampusFitness.vue';
 import CampusProfile from './components/CampusProfile.vue';
 import CampusCalendar from './components/CampusCalendar.vue';
+import CampusFaculty from './components/CampusFaculty.vue';
+import CampusYellowPage from './components/CampusYellowPage.vue';
+import CampusBus from './components/CampusBus.vue';
+import CampusFitnessBooking from './components/CampusFitnessBooking.vue';
+import CampusRun from './components/CampusRun.vue';
+import CampusLeave from './components/CampusLeave.vue';
+import CampusInbox from './components/CampusInbox.vue';
+import CampusLibraryBooking from './components/CampusLibraryBooking.vue';
+import CampusTextbook from './components/CampusTextbook.vue';
+import CampusCoupons from './components/CampusCoupons.vue';
+import CampusGste from './components/CampusGste.vue';
+import CampusSportsCourse from './components/CampusSportsCourse.vue';
 import { ensureDirectSession } from './campusSession';
-import { campusNoticeCount, campusTodoCount } from './campusNav';
+import { campusLastSection, campusNoticeCount, campusTodoCount } from './campusNav';
 import { provideCampusHeader } from './campusHeader';
 
 /**
@@ -37,22 +49,24 @@ const props = withDefaults(
     directSession?: boolean;
     /** The avatar the user configured, for pages that show the student. */
     avatar?: string | null;
+    /** Graduate accounts see GSTE on the 评教 tab instead of the本科 page. */
+    degree?: 'undergraduate' | 'postgraduate' | null;
   }>(),
-  { preset: 'all', directSession: false, avatar: null },
+  { preset: 'all', directSession: false, avatar: null, degree: null },
 );
 const emit = defineEmits<{
   'direct-session': [];
   capture: [target: { activity: number; course: number | null; title: string }];
 }>();
 
-const tool = ref('notices');
+const tool = ref('');
 const error = ref('');
 const directReady = ref(false);
 const hasDirect = computed(() => props.directSession || directReady.value);
 const onWebVpn = computed(() => props.accessMode === 'webvpn');
 // These services reject the WebVPN session itself; a direct login unlocks them.
 // The venue and library systems use their own logins and are always attempted.
-const DIRECT_ONLY = ['card', 'fitness'];
+const DIRECT_ONLY = ['card', 'fitness', 'sportsCourse'];
 const vpnBlocked = (id: string) => onWebVpn.value && !hasDirect.value && DIRECT_ONLY.includes(id);
 
 // Tools and meta for the section row are rendered by the page but belong to
@@ -73,8 +87,19 @@ const views: Record<string, Component> = {
   rooms: CampusRooms,
   courses: CampusCourses,
   calendar: CampusCalendar,
+  faculty: CampusFaculty,
+  yellowPage: CampusYellowPage,
+  bus: CampusBus,
+  fitnessBooking: CampusFitnessBooking,
+  run: CampusRun,
+  leave: CampusLeave,
+  inbox: CampusInbox,
   card: CampusCard,
   library: CampusLibrary,
+  libraryBooking: CampusLibraryBooking,
+  textbook: CampusTextbook,
+  coupons: CampusCoupons,
+  sportsCourse: CampusSportsCourse,
   venues: CampusVenue,
   attendance: CampusAttendance,
   fitness: CampusFitness,
@@ -84,7 +109,8 @@ const views: Record<string, Component> = {
 const SECTIONS: Record<string, { title: string; group?: string }> = {
   overview: { title: '概览', group: 'me' },
   todo: { title: '待办' },
-  notices: { title: '通知' },
+  notices: { title: '通知', group: 'info' },
+  yellowPage: { title: '校园黄页', group: 'info' },
   lms: { title: '思源学堂', group: 'study' },
   courseFiles: { title: '课程资料', group: 'study' },
   grades: { title: '成绩', group: 'academic' },
@@ -93,11 +119,21 @@ const SECTIONS: Record<string, { title: string; group?: string }> = {
   rooms: { title: '空闲教室', group: 'academic' },
   courses: { title: '全校课程', group: 'academic' },
   calendar: { title: '校历', group: 'academic' },
+  faculty: { title: '教师信息', group: 'academic' },
   card: { title: '校园卡', group: 'me' },
   library: { title: '图书馆', group: 'booking' },
+  libraryBooking: { title: '图书馆预约', group: 'booking' },
+  textbook: { title: '教材', group: 'academic' },
+  coupons: { title: '加餐券', group: 'me' },
+  sportsCourse: { title: '体育课成绩', group: 'me' },
   venues: { title: '场馆', group: 'booking' },
+  bus: { title: '校车', group: 'booking' },
   attendance: { title: '考勤', group: 'academic' },
   fitness: { title: '体测', group: 'me' },
+  fitnessBooking: { title: '体测预约', group: 'me' },
+  run: { title: '乐跑', group: 'me' },
+  inbox: { title: '门户', group: 'info' },
+  leave: { title: '请假', group: 'academic' },
   profile: { title: '学籍档案', group: 'me' },
 };
 
@@ -112,52 +148,69 @@ type Group = { id: string; title: string; children: string[] };
 // (see plugins/cn.xjtu.campus-*). 考勤 stays with 学业.
 const PRESET_GROUPS: Record<'all' | 'reservations' | 'profile', Group[]> = {
   all: [
+    { id: 'info', title: '信息', children: ['inbox', 'notices', 'yellowPage'] },
     { id: 'study', title: '学习', children: ['lms', 'courseFiles'] },
     {
       id: 'academic',
       title: '学业',
-      children: ['grades', 'exams', 'evaluations', 'rooms', 'calendar', 'attendance'],
+      children: [
+        'grades',
+        'exams',
+        'evaluations',
+        'rooms',
+        'calendar',
+        'attendance',
+        'textbook',
+        'leave',
+      ],
     },
   ],
-  reservations: [{ id: 'booking', title: '预约', children: ['library', 'venues'] }],
-  profile: [{ id: 'me', title: '个人画像', children: ['overview', 'card', 'fitness', 'profile'] }],
+  reservations: [
+    { id: 'booking', title: '预约', children: ['library', 'libraryBooking', 'venues', 'bus'] },
+  ],
+  profile: [
+    {
+      id: 'me',
+      title: '个人画像',
+      children: [
+        'overview',
+        'card',
+        'coupons',
+        'fitness',
+        'fitnessBooking',
+        'run',
+        'sportsCourse',
+        'profile',
+      ],
+    },
+  ],
 };
 const groups = computed(() => PRESET_GROUPS[props.preset]);
 
-// Remember the last open section so the campus page never lands on an empty
-// default. A disabled section is ignored, in case the list changed. Each
-// preset keeps its own preference.
-const LAST_SECTION = `campus.lastSection.${props.preset}`;
-const savedSection = (() => {
-  try {
-    // Older builds kept one shared key; 畅行校园 still honours it once so an
-    // upgrade does not reset the last section to 通知.
-    const stored =
-      localStorage.getItem(LAST_SECTION) ??
-      (props.preset === 'all' ? localStorage.getItem('campus.lastSection') : null) ??
-      '';
-    // Course materials were briefly called 资料库, and the user's own
-    // 资料库 used to live here; both now map to 课程资料 or the 工作台.
-    return stored === 'libraryFiles' || stored === 'localLibrary' ? 'courseFiles' : stored;
-  } catch {
-    return '';
-  }
-})();
-if (!groups.value.some((group) => group.children.includes(tool.value))) {
-  // Default to a section that can load without a direct login; 个人画像 would
-  // otherwise open on 校园卡, which a WebVPN-only session cannot read.
+// A fresh launch opens the first section; within one run the page remembers
+// where the user was, so leaving and coming back does not reset it. The memory
+// lives in module scope only, so quitting the app starts from the first page.
+const DEFAULT_TOOL: Record<'all' | 'reservations' | 'profile', string> = {
+  all: 'todo',
+  reservations: 'library',
+  profile: 'overview',
+};
+function firstAvailable(): string {
   const children = groups.value[0].children;
-  tool.value = children.find((id) => !vpnBlocked(id)) ?? children[0];
+  return children.find((id) => !vpnBlocked(id) && !HIDDEN_SECTIONS.has(id)) ?? children[0];
 }
-if (
-  savedSection &&
-  groups.value.some((group) => group.children.includes(savedSection)) &&
-  !HIDDEN_SECTIONS.has(savedSection) &&
-  !vpnBlocked(savedSection)
-) {
-  tool.value = savedSection;
-}
+const preferred = campusLastSection[props.preset] ?? DEFAULT_TOOL[props.preset];
+tool.value =
+  views[preferred] && !vpnBlocked(preferred) && !HIDDEN_SECTIONS.has(preferred)
+    ? preferred
+    : firstAvailable();
 
+const activeView = computed<Component | undefined>(() => {
+  if (tool.value === 'evaluations' && props.degree === 'postgraduate') {
+    return CampusGste;
+  }
+  return views[tool.value];
+});
 const activePrimary = computed(() => SECTIONS[tool.value]?.group ?? tool.value);
 const activeGroup = computed(() => groups.value.find((group) => group.id === activePrimary.value));
 const secondaryItems = computed(
@@ -172,7 +225,7 @@ const primaryTabs = computed<{ id: string; title: string; count?: number | null 
   props.preset === 'all'
     ? [
         { id: 'todo', title: '待办', count: campusTodoCount.value },
-        { id: 'notices', title: '通知', count: campusNoticeCount.value },
+        { id: 'info', title: '信息', count: campusNoticeCount.value },
         { id: 'study', title: '学习' },
         { id: 'academic', title: '学业' },
       ]
@@ -182,7 +235,6 @@ const primaryTabs = computed<{ id: string; title: string; count?: number | null 
 // Quick switches inside a group (学习 → 资料库 → 学习) return to the section the
 // user last had open there, not always the first child.
 const lastByGroup = new Map<string, string>();
-if (activeGroup.value && savedSection) lastByGroup.set(activeGroup.value.id, tool.value);
 
 /** Direct-only sections log in on demand; a failed login explains itself. */
 async function openDirect(id: string): Promise<boolean> {
@@ -207,11 +259,7 @@ async function select(id: string) {
   error.value = '';
   const group = SECTIONS[id]?.group;
   if (group) lastByGroup.set(group, id);
-  try {
-    localStorage.setItem(LAST_SECTION, id);
-  } catch {
-    // A missing preference only costs the default section on the next launch.
-  }
+  campusLastSection[props.preset] = id;
 }
 
 function selectPrimary(id: string) {
@@ -280,7 +328,7 @@ function selectPrimary(id: string) {
       />
       <CampusTodos v-else-if="tool === 'todo'" @open-section="select" />
       <CampusProfile v-else-if="tool === 'profile'" :avatar="avatar" />
-      <component :is="views[tool]" v-else @capture="emit('capture', $event)" />
+      <component :is="activeView" v-else @capture="emit('capture', $event)" />
     </div>
   </section>
 </template>

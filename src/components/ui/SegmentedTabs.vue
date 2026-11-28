@@ -50,6 +50,9 @@ function key(event: KeyboardEvent, index: number) {
   margin-bottom: 30px;
 }
 button {
+  /* Never shrink: a compressed tab keeps its nowrap label and the text runs
+     into the next one. The compact rail scrolls instead. */
+  flex: none;
   min-width: 112px;
   border: 0;
   border-radius: var(--radius-sm);

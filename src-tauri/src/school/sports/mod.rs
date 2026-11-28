@@ -97,6 +97,24 @@ impl Launch {
         })
     }
 
+    /// Fields the platform's AJAX endpoints repeat on every request.
+    fn base_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("uid", self.uid.clone()),
+            ("token", self.token.clone()),
+            ("school_id", self.school_id.clone()),
+            ("term_id", self.term_id.clone()),
+            ("student_num", self.student_num.clone()),
+            ("card_id", self.card_id.clone()),
+            ("user_type", self.user_type.clone()),
+            ("login_type", self.login_type.clone()),
+            ("visit_uid", String::new()),
+            ("course_id", "0".into()),
+            ("class_id", "0".into()),
+            ("type", "1".into()),
+        ]
+    }
+
     /// Serialize for `sites.fitness.token`.
     pub(crate) fn encode(&self) -> String {
         serde_json::json!({
@@ -206,6 +224,9 @@ pub(crate) async fn check_login(http: &Http, launch: &Launch) -> Result<(), Stri
 /// login redirect alone also succeeds when only the CAS cookie is present.
 pub(crate) struct Session {
     http: Http,
+    /// Launch tokens from `sites.fitness.token`; the legacy and v3 endpoints
+    /// expect them on every request, not just at login.
+    launch: Option<Launch>,
 }
 
 impl Session {
@@ -220,7 +241,10 @@ impl Session {
             Some(cookies) => super::direct::client(cookies)?,
             None => super::direct::account(account)?,
         };
-        let session = Self { http };
+        let launch = site
+            .and_then(|site| site.token.as_deref())
+            .and_then(Launch::decode);
+        let session = Self { http, launch };
         match session.fitness().years().await {
             Ok(_) => Ok(session),
             Err(error) if error == IDLE => {
@@ -294,14 +318,77 @@ impl Session {
         }
     }
 
+    pub(super) fn uid(&self) -> String {
+        self.launch
+            .as_ref()
+            .map(|launch| launch.uid.clone())
+            .unwrap_or_default()
+    }
+
+    /// Legacy PHP path for the personal run pages; still uses launch fields.
+    pub(super) async fn post_data(
+        &self,
+        path: &str,
+        form: &[(&str, &str)],
+    ) -> Result<Value, String> {
+        let value = self.post(path, form).await?;
+        Ok(data(&value))
+    }
+
+    /// Fetch one of the platform's HTML pages (run rule and reports) with the
+    /// launch query, for pages that have no JSON endpoint.
+    pub(super) async fn page_text(
+        &self,
+        path: &str,
+        form: &[(&str, &str)],
+    ) -> Result<String, String> {
+        let mut query: Vec<(String, String)> = Vec::new();
+        if let Some(launch) = &self.launch {
+            for (key, value) in launch.base_fields() {
+                query.push((key.to_string(), value));
+            }
+        }
+        for (key, value) in form {
+            query.push((key.to_string(), value.to_string()));
+        }
+        let response = self
+            .http
+            .get(endpoint(path)?)
+            .query(&query)
+            .header("Referer", H5_HOME)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .send()
+            .await
+            .map_err(|_| "体测页面未收到响应")?;
+        if !response.status().is_success() {
+            return Err(format!("体测页面返回 HTTP {}", response.status().as_u16()));
+        }
+        let bytes = limited_bytes(response, 2 * 1024 * 1024).await?;
+        String::from_utf8(bytes).map_err(|_| "体测页面编码不受支持".into())
+    }
+
+    /// Some platform endpoints answer a plain object with no envelope.
+    pub(super) async fn raw(&self, path: &str, form: &[(&str, &str)]) -> Result<Value, String> {
+        self.send(path, form).await
+    }
+
     async fn send(&self, path: &str, form: &[(&str, &str)]) -> Result<Value, String> {
+        let mut fields: Vec<(String, String)> = Vec::new();
+        if let Some(launch) = &self.launch {
+            for (key, value) in launch.base_fields() {
+                fields.push((key.to_string(), value));
+            }
+        }
+        for (key, value) in form {
+            fields.push((key.to_string(), value.to_string()));
+        }
         let response = self
             .http
             .post(endpoint(path)?)
             .header("Origin", HOST)
             .header("Referer", H5_HOME)
             .header("X-Requested-With", "XMLHttpRequest")
-            .form(form)
+            .form(&fields)
             .send()
             .await
             .map_err(|_| "体测请求未收到响应")?;
@@ -313,6 +400,15 @@ impl Session {
             return Err(format!("体测服务返回 HTTP {}", status.as_u16()));
         }
         let bytes = limited_bytes(response, 2 * 1024 * 1024).await?;
+        if std::env::var_os("XJTU_DEBUG_FITNESS").is_some() {
+            let limit = bytes.len().min(400);
+            eprintln!(
+                "fitness {} -> {}: {}",
+                path,
+                status.as_u16(),
+                String::from_utf8_lossy(&bytes[..limit])
+            );
+        }
         serde_json::from_slice(&bytes).map_err(|_| "体测返回了非预期数据".into())
     }
 }
@@ -402,6 +498,286 @@ mod tests {
         ] {
             assert!(Launch::parse(&Url::parse(bad).unwrap()).is_err(), "{bad}");
         }
+    }
+
+    fn dump(label: &str, value: Result<Value, String>) {
+        match value {
+            Ok(value) => println!(
+                "=== {label} ===\n{}",
+                serde_json::to_string_pretty(&value).unwrap_or_default()
+            ),
+            Err(error) => println!("=== {label} ERROR === {error}"),
+        }
+    }
+
+    /// Manual probe for one real account. Run with:
+    /// `cargo test --lib probe_live_sports_payloads -- --ignored --nocapture`
+    /// Requires a saved campus session; prints response shapes only, never
+    /// cookies, tokens or passwords.
+    /// Rebuild the fitness PHP session from the saved password, exactly like
+    /// the app's `renew_fitness_session`. Only the session is updated; the
+    /// password itself is never printed.
+    async fn login_fitness(account: &mut Account, visitor: &str) -> Result<(), String> {
+        let password = account
+            .password
+            .as_ref()
+            .ok_or("此账号未保存密码，无法自动登录体测系统")?;
+        let (transport, mut page) = crate::identity::auth::direct_login_landing(
+            crate::school::FITNESS_LOGIN,
+            &account.username,
+            &password.0,
+            visitor,
+        )
+        .await?;
+        let mut launch = Launch::parse(&page.url).ok();
+        if launch.is_none() {
+            let service =
+                Url::parse(crate::school::FITNESS_LOGIN).map_err(|_| "体测登录地址无效")?;
+            page = transport
+                .page(
+                    &service,
+                    crate::network::AccessMode::Direct,
+                    "undergraduate",
+                )
+                .await?;
+            launch = Launch::parse(&page.url).ok();
+        }
+        let launch = launch.ok_or("体测系统未返回登录参数")?;
+        check_login(&transport.client, &launch).await?;
+        let cookies = transport.snapshot()?;
+        account.sites.insert(
+            "fitness".into(),
+            crate::identity::accounts::SiteSession {
+                cookies: Some(cookies),
+                token: Some(launch.encode()),
+                system_type: None,
+            },
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "reads the locally saved campus session; run manually"]
+    fn probe_live_sports_payloads() {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let directory = std::path::PathBuf::from(home).join(".xjtu-launcher");
+        let _ = crate::vault::initialize(directory.clone());
+        let path = directory.join("auth.json");
+        let book = crate::identity::accounts::load(&path).expect("auth book");
+        let mut account = book.active().expect("active campus account").clone();
+        let visitor = std::fs::read_to_string(directory.join("state/device-id"))
+            .map(|text| text.trim().to_string())
+            .ok()
+            .filter(|text| text.len() == 32)
+            .unwrap_or_else(|| "0".repeat(32));
+        println!(
+            "saved sessions: fitness={} venue={} password={}",
+            account.sites.contains_key("fitness"),
+            account.sites.contains_key("venue"),
+            account.password.is_some()
+        );
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        runtime.block_on(async {
+            if Session::connect(&account).await.is_err() {
+                match login_fitness(&mut account, &visitor).await {
+                    Ok(()) => println!("fitness auto login: ok"),
+                    Err(error) => println!("fitness auto login failed: {error}"),
+                }
+            }
+            if let Ok(client) = crate::school::leave::Client::connect(&account) {
+                dump("leave.window", client.semester_window().await);
+                dump("leave.list", client.list(1, None).await);
+            }
+            if let Ok(client) = crate::school::library_booking::Client::connect(&account) {
+                dump("library.my", client.my_reservations().await);
+            }
+            dump(
+                "gste.list",
+                crate::school::gste::list(account.clone())
+                    .await
+                    .map(|rows| serde_json::json!(rows))
+                    .map_err(|error| error.to_string()),
+            );
+            match crate::school::coupon::login(&account, &visitor).await {
+                Ok(site) => println!(
+                    "coupon login ok token={}",
+                    site.token.as_deref().map(str::len).unwrap_or(0)
+                ),
+                Err(error) => println!("coupon login failed: {error}"),
+            }
+            match crate::school::textbook::login(&account, &visitor).await {
+                Ok(site) => println!(
+                    "textbook login ok cookies={}",
+                    site.cookies.as_deref().map(str::len).unwrap_or(0)
+                ),
+                Err(error) => println!("textbook login failed: {error}"),
+            }
+            dump(
+                "lms.todos",
+                crate::school::query(Some(account.clone()), crate::school::Query::LmsTodos)
+                    .await
+                    .map(|(value, _)| value)
+                    .map_err(|error| error.to_string()),
+            );
+            if let Some(password) = account.password.as_ref() {
+                match crate::identity::auth::hello_login(&account.username, &password.0, &visitor)
+                    .await
+                {
+                    Ok((cookies, token, system_type)) => {
+                        let path = directory.join("auth.json");
+                        if let Ok(mut book) = crate::identity::accounts::load(&path) {
+                            if let Some(active_id) = book.active_id.clone() {
+                                if let Some(record) = book
+                                    .accounts
+                                    .iter_mut()
+                                    .find(|account| account.id == active_id)
+                                {
+                                    record.sites.insert(
+                                        "profile".into(),
+                                        crate::identity::accounts::SiteSession {
+                                            cookies: Some(cookies),
+                                            token: Some(token.clone()),
+                                            system_type: Some(system_type),
+                                        },
+                                    );
+                                    let _ = crate::identity::accounts::save(&path, &book);
+                                }
+                            }
+                        }
+                        let exp = token
+                            .split('.')
+                            .nth(1)
+                            .and_then(|part| {
+                                use base64::Engine;
+                                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                    .decode(part)
+                                    .ok()
+                            })
+                            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                            .and_then(|value| value.get("exp").and_then(Value::as_i64));
+                        println!("hello token len={} exp={exp:?}", token.len());
+                    }
+                    Err(error) => println!("hello login failed: {error}"),
+                }
+            }
+            match crate::school::jwapp::extra_grades(&account, &visitor).await {
+                Ok(rows) => println!("jwapp extra rows: {} first={:?}", rows.len(), rows.first()),
+                Err(error) => println!("jwapp extra failed: {error}"),
+            }
+            match Session::connect(&account).await {
+                Ok(session) => {
+                    let years = session.fitness().years().await.unwrap_or_default();
+                    if let Some(year) = years
+                        .iter()
+                        .find_map(|row| row.get("year").and_then(|value| value.as_str()))
+                    {
+                        dump("fitness.score", session.fitness().score(year).await);
+                    }
+                    dump("fitness.plan", session.fitness().plan().await);
+                    dump(
+                        "fitness.slots",
+                        session
+                            .fitness()
+                            .plan_by_date("2099-01-01", "19", "2")
+                            .await,
+                    );
+                    dump(
+                        "fitness.slots.real",
+                        session
+                            .fitness()
+                            .plan_by_date("2026-11-28", "19", "2")
+                            .await,
+                    );
+                    if let Some(launch) = session.launch.as_ref() {
+                        let url = format!("{HOST}/v3/index.php/Rule/running");
+                        if let Ok(response) = session
+                            .http
+                            .get(&url)
+                            .query(&launch.base_fields())
+                            .header("Referer", H5_HOME)
+                            .header("X-Requested-With", "XMLHttpRequest")
+                            .send()
+                            .await
+                        {
+                            let status = response.status();
+                            let text = response.text().await.unwrap_or_default();
+                            println!(
+                                "run GET: {} {}",
+                                status.as_u16(),
+                                text.chars().take(2000).collect::<String>()
+                            );
+                            for page in [
+                                "view/kwdl/runscore_xajt.html",
+                                "view/run/index.html",
+                                "view/run/term_detail.html",
+                            ] {
+                                let url = format!("{HOST}/bdlp_h5_fitness_test/{page}");
+                                if let Ok(response) = session
+                                    .http
+                                    .get(&url)
+                                    .query(&launch.base_fields())
+                                    .header("Referer", H5_HOME)
+                                    .send()
+                                    .await
+                                {
+                                    let status = response.status();
+                                    let text = response.text().await.unwrap_or_default();
+                                    let name = page.replace('/', "-");
+                                    let _ = std::fs::write(format!("/tmp/fit-page-{name}"), &text);
+                                    println!("{page}: {} len={}", status.as_u16(), text.len());
+                                }
+                            }
+                            for path in [
+                                "v3/index.php/RunningData/termData",
+                                "v3/index.php/RunningData/show7dataNew",
+                                "v3/index.php/Run/getTermDetail",
+                            ] {
+                                let url = format!("{HOST}/{path}");
+                                if let Ok(response) = session
+                                    .http
+                                    .get(&url)
+                                    .query(&launch.base_fields())
+                                    .header("Referer", H5_HOME)
+                                    .header("X-Requested-With", "XMLHttpRequest")
+                                    .send()
+                                    .await
+                                {
+                                    let status = response.status();
+                                    let text = response.text().await.unwrap_or_default();
+                                    let name = path.rsplit('/').next().unwrap_or("run");
+                                    let _ = std::fs::write(format!("/tmp/fit-{name}.html"), &text);
+                                    println!("{path}: {} len={}", status.as_u16(), text.len());
+                                }
+                            }
+                        }
+                    }
+                    dump("fitness.freeYears", session.fitness().free_years().await);
+                    dump("run.terms", session.run().terms().await);
+                    dump("run.rule", session.run().rule().await);
+                    dump("run.term", session.run().term(None).await);
+                    dump("run.detail", session.run().term_detail(None, 1).await);
+
+                    dump("sports.course", session.course().gym_score().await);
+                    dump("venue.list", session.stadium().list().await);
+                }
+                Err(error) => println!("sports session failed: {error}"),
+            }
+            match crate::school::venue::Client::connect(&account) {
+                Ok(client) => {
+                    if let Ok(html) = client.page_text("/web/order/orderlist.html").await {
+                        let _ = std::fs::write("/tmp/venue-orders.html", &html);
+                        println!("venue order page len={}", html.len());
+                    }
+                    dump("venue.orders", client.orders().await);
+                    if let Ok(list) = client.venues().await {
+                        let venue = list["venues"][0]["id"].as_u64().unwrap_or(1);
+                        dump("venue.venues", Ok(list));
+                        dump("venue.slots", client.slots(venue, "2026-11-24").await);
+                    }
+                }
+                Err(error) => println!("venue session failed: {error}"),
+            }
+        });
     }
 
     #[test]

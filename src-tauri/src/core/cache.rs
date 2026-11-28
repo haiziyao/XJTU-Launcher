@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// A campus payload is small; anything larger is not worth reading back.
 const MAX_ENTRY: usize = 8 * 1024 * 1024;
@@ -30,10 +30,17 @@ fn digest(value: &str) -> String {
 /// Entries belong to the active account. With no account the entry can still
 /// be stored under [`ANONYMOUS`], but a later login uses another directory.
 pub fn active_scope(app: &AppHandle) -> String {
-    crate::accounts_path(app)
-        .and_then(|path| crate::accounts::load(&path))
-        .ok()
-        .and_then(|book| book.active_id)
+    let from_context = app
+        .try_state::<crate::AppState>()
+        .and_then(|state| state.auth_context.get().cloned())
+        .and_then(|ctx| ctx.active_id());
+    from_context
+        .or_else(|| {
+            crate::accounts_path(app)
+                .and_then(|path| crate::accounts::load(&path))
+                .ok()
+                .and_then(|book| book.active_id)
+        })
         .unwrap_or_else(|| ANONYMOUS.into())
 }
 

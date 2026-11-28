@@ -2,19 +2,28 @@
 //! This module never submits passwords or sends evaluation answers during a query.
 mod attendance;
 mod card;
+pub(crate) mod coupon;
 mod direct;
 pub mod evaluation;
+mod graduate;
+pub(crate) mod gste;
+pub(crate) mod inbox;
+pub(crate) mod jwapp;
+pub(crate) mod leave;
 mod library;
+pub(crate) mod library_booking;
 pub(crate) mod lms;
 pub(crate) mod notices;
 #[allow(dead_code)]
 pub(crate) mod portal;
 mod profile;
+pub(crate) mod public;
 mod queries;
 #[allow(dead_code)]
 pub(crate) mod sports;
+pub(crate) mod textbook;
 mod transport;
-mod venue;
+pub(crate) mod venue;
 
 /// SSO entry used when a direct session is created; the card service is the
 /// most common reason to need one.
@@ -52,7 +61,7 @@ pub fn catalog() -> Vec<Feature> {
             "grades",
             "成绩查询",
             "学习与教务",
-            "undergraduate",
+            "undergraduate/postgraduate",
             "jwxt/score.py; gmis/score.py",
         ),
         (

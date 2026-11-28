@@ -1,22 +1,34 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { CSSProperties } from 'vue';
-import { ArrowLeft, Search, Star } from 'lucide-vue-next';
+import { Search, Star } from 'lucide-vue-next';
 import { bridge } from '../../shared/bridge';
 import {
   AGENT_REASON_TEXT,
   COMMUNITY_FAVORITES_KEY,
   COMMUNITY_SECTIONS,
+  loginGateNotice,
   parseFavoriteIds,
   searchSections,
+  sectionAvailable,
   toggleFavoriteId,
 } from './community';
 import type { CommunitySection, CommunitySectionId } from './community';
 import ResourceSitesView from './ResourceSitesView.vue';
-import type { AgentSearchReason, AgentSearchStatus, ResourceCatalog } from '../../types';
+import CommunitySectionView from './CommunitySectionView.vue';
+import PostCenterView from './PostCenterView.vue';
+import CommunityLoginView from './CommunityLoginView.vue';
+import type {
+  AgentSearchReason,
+  AgentSearchStatus,
+  CommunityAuthStatus,
+  ResourceCatalog,
+} from '../../types';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
+
+const emit = defineEmits<{ accounts: [] }>();
 
 type SearchMode = 'normal' | 'agent';
 type SearchPanel =
@@ -52,6 +64,16 @@ const agentBusy = ref(false);
 let probeSucceededAt = 0;
 /** Ignores an Agent answer that finishes after the user changed the search. */
 let searchGeneration = 0;
+
+/** ApiHub community login. The gate owns the page until this says signed in. */
+const auth = ref<CommunityAuthStatus | null>(null);
+const authLoading = ref(true);
+const authBusy = ref(false);
+const authError = ref('');
+let unsubscribeAuth: (() => void) | null = null;
+
+/** Prebuilt-account hint or the 428 consent prompt for the signed-out gate. */
+const gateNotice = computed(() => loginGateNotice(auth.value));
 
 const favoriteSections = computed(() =>
   favorites.value
@@ -231,43 +253,147 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && activeSection.value) activeSection.value = null;
 }
 
+async function loadAuth() {
+  authLoading.value = true;
+  authError.value = '';
+  try {
+    auth.value = await bridge.communityAuthStatus();
+  } catch (error) {
+    // Stay behind the gate; a login attempt retries the backend.
+    auth.value = {
+      loggedIn: false,
+      studentNo: null,
+      nickname: null,
+      needsRegister: false,
+      hasAccount: true,
+      needsPrivacyConsent: false,
+      seeded: false,
+    };
+    authError.value = errorText(error, '无法检查社区登录状态');
+  } finally {
+    authLoading.value = false;
+  }
+}
+
+async function login(payload: { privacyAccepted: boolean }) {
+  if (authBusy.value) return;
+  authBusy.value = true;
+  authError.value = '';
+  try {
+    auth.value = await bridge.communityLogin(payload.privacyAccepted ? true : undefined);
+  } catch (error) {
+    authError.value = errorText(error, '登录失败，请稍后重试');
+  } finally {
+    authBusy.value = false;
+  }
+}
+
+async function register(payload: { nickname: string | null; privacyAccepted: boolean }) {
+  if (authBusy.value) return;
+  authBusy.value = true;
+  authError.value = '';
+  try {
+    auth.value = await bridge.communityRegister(payload.nickname, payload.privacyAccepted);
+  } catch (error) {
+    authError.value = errorText(error, '注册失败，请稍后重试');
+  } finally {
+    authBusy.value = false;
+  }
+}
+
+async function logout() {
+  // Switch to the checking state before the token round-trip so the community
+  // content never flashes between "signed in" and the gate.
+  authLoading.value = true;
+  try {
+    await bridge.communityLogout();
+  } catch {
+    // If the token could not be removed, keep the page as it was; the next
+    // status check would only sign the user back in.
+    authLoading.value = false;
+    return;
+  }
+  activeSection.value = null;
+  // Reload instead of guessing: the lookup refreshes the nickname and tells
+  // the gate whether this student needs to register.
+  await loadAuth();
+}
+
+let authDisposed = false;
+
 onMounted(() => {
   readFavorites();
   // Local checks only; opening the page must not request the model service.
   void fetchAgentStatus(false);
   window.addEventListener('keydown', onKeydown);
+  void loadAuth();
+  // Switching the campus account changes which community token applies.
+  void bridge
+    .onAuth(() => {
+      activeSection.value = null;
+      void loadAuth();
+    })
+    .then((stop) => {
+      if (authDisposed) stop();
+      else unsubscribeAuth = stop;
+    })
+    .catch(() => {
+      // The gate still works; live account switches just need a re-entry.
+    });
 });
 onBeforeUnmount(() => {
+  authDisposed = true;
   searchGeneration += 1;
   window.removeEventListener('keydown', onKeydown);
+  unsubscribeAuth?.();
 });
 </script>
 
 <template>
+  <section v-if="authLoading" class="desktop-page community-page" aria-busy="true">
+    <PageHeader title="社区广场" />
+    <p class="community-auth-loading" role="status">正在检查登录状态…</p>
+  </section>
+
+  <CommunityLoginView
+    v-else-if="!auth?.loggedIn"
+    :student-no="auth?.studentNo ?? null"
+    :nickname="auth?.nickname ?? null"
+    :has-account="auth?.hasAccount ?? false"
+    :needs-register="auth?.needsRegister ?? false"
+    :seeded="gateNotice === 'seeded'"
+    :needs-privacy-consent="gateNotice === 'privacy'"
+    :busy="authBusy"
+    :error="authError"
+    @login="login"
+    @register="register"
+    @settings="emit('accounts')"
+  />
+
   <ResourceSitesView
-    v-if="activeSection?.id === 'links'"
+    v-else-if="activeSection?.id === 'links'"
     :catalog="resourceCatalog"
     :loading="resourceLoading"
     :error="resourceError"
     @back="activeSection = null"
   />
 
-  <section v-else-if="activeSection" class="desktop-page community-page">
-    <UiButton variant="ghost" class="back-button" @click="activeSection = null">
-      <ArrowLeft :size="15" />返回社区广场
-    </UiButton>
-    <div class="community-placeholder" :style="sectionStyle(activeSection)">
-      <span class="community-placeholder-icon" aria-hidden="true">
-        <component :is="activeSection.icon" :size="26" :stroke-width="1.7" />
-      </span>
-      <h1>{{ activeSection.title }}</h1>
-      <p class="community-placeholder-description">{{ activeSection.description }}</p>
-      <p class="community-placeholder-note">该板块正在开发</p>
-    </div>
-  </section>
+  <PostCenterView v-else-if="activeSection?.id === 'posts'" @back="activeSection = null" />
+
+  <CommunitySectionView
+    v-else-if="activeSection"
+    :key="activeSection.id"
+    :section="activeSection"
+    @back="activeSection = null"
+  />
 
   <section v-else class="desktop-page community-page">
-    <PageHeader title="社区广场" />
+    <PageHeader title="社区广场">
+      <template #actions>
+        <span class="community-account">{{ auth?.nickname || auth?.studentNo || '' }}</span>
+        <UiButton variant="ghost" size="sm" @click="logout">退出登录</UiButton>
+      </template>
+    </PageHeader>
 
     <section class="community-block" aria-label="我的收藏">
       <h2 class="community-block-label">我的收藏</h2>
@@ -281,14 +407,17 @@ onBeforeUnmount(() => {
           v-for="section in favoriteSections"
           :key="section.id"
           class="favorite-tile"
-          :class="{ 'is-open': hoveredFavorite === section.id }"
+          :class="{
+            'is-open': hoveredFavorite === section.id,
+            'is-unavailable': !sectionAvailable(section.id),
+          }"
           :style="favoriteStyle(section)"
           role="button"
           tabindex="0"
-          :aria-label="`${section.title}，已收藏`"
-          @click="openSection(section)"
-          @keydown.enter.prevent="openSection(section)"
-          @keydown.space.prevent="openSection(section)"
+          :aria-label="`${section.title}，已收藏${sectionAvailable(section.id) ? '' : '，暂无内容'}`"
+          @click="sectionAvailable(section.id) && openSection(section)"
+          @keydown.enter.prevent="sectionAvailable(section.id) && openSection(section)"
+          @keydown.space.prevent="sectionAvailable(section.id) && openSection(section)"
           @mouseenter="openFavorite(section.id)"
           @mouseleave="hoveredFavorite = null"
           @focusin="openFavorite(section.id)"
@@ -323,7 +452,14 @@ onBeforeUnmount(() => {
           class="community-card-shell"
           :style="sectionStyle(section)"
         >
-          <button type="button" class="community-card" @click="openSection(section)">
+          <button
+            type="button"
+            class="community-card"
+            :class="{ 'is-unavailable': !sectionAvailable(section.id) }"
+            :disabled="!sectionAvailable(section.id)"
+            :title="sectionAvailable(section.id) ? undefined : '暂无内容，后续开放'"
+            @click="openSection(section)"
+          >
             <span class="community-card-body">
               <span class="community-card-heading">
                 <span class="community-card-icon" aria-hidden="true">
@@ -444,6 +580,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .community-page {
   padding-bottom: 8px;
+}
+
+.community-auth-loading {
+  margin: 24px 0;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.community-account {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .community-block + .community-block {
@@ -590,6 +741,15 @@ onBeforeUnmount(() => {
   display: grid;
 }
 
+.community-card:disabled,
+.favorite-tile.is-unavailable {
+  cursor: default;
+  opacity: 0.6;
+}
+.community-card:disabled .community-media,
+.favorite-tile.is-unavailable .favorite-badge {
+  filter: grayscale(1);
+}
 .community-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 92px;
@@ -911,43 +1071,6 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-
-/* Section placeholder: only the back action, heading and the pending note. */
-.community-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 64px;
-  text-align: center;
-}
-.community-placeholder-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--section-soft);
-  color: var(--section-accent);
-}
-.community-placeholder h1 {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.community-placeholder-description {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.community-placeholder-note {
-  margin-top: 28px;
-  padding: 12px 20px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--text-tertiary);
-  font-size: 12.5px;
 }
 
 @media (max-width: 980px) {

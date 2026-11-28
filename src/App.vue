@@ -38,6 +38,7 @@ import type {
   FontPluginSettings,
   NetworkCheck,
   PetState,
+  Plugin,
   PluginList,
   Timetable,
 } from './types';
@@ -61,8 +62,12 @@ import { applyCached } from './shared/cache';
 import { loadEntryIcons } from './shared/icons';
 import CampusView from './features/campus/CampusView.vue';
 import PptCaptureView from './features/plugins/PptCaptureView.vue';
+import HttpPanelView from './features/plugins/HttpPanelView.vue';
 import DesktopPetView from './features/appearance/DesktopPetView.vue';
 import FontBeautifyView from './features/appearance/FontBeautifyView.vue';
+import LibraryView from './features/library/LibraryView.vue';
+import TeamWorkView from './features/teamwork/TeamWorkView.vue';
+import AdminView from './features/admin/AdminView.vue';
 import type { CaptureTarget } from './features/plugins/capture/target';
 import EmptyState from './components/ui/EmptyState.vue';
 import EntryIcon from './components/ui/EntryIcon.vue';
@@ -92,6 +97,7 @@ import './styles/campus-v2.css';
 import './styles/desktop-shell.css';
 import './styles/pet-toast.css';
 import './styles/pet-art.css';
+import './styles/teamwork.css';
 
 const route = ref('home');
 /** Set when 思源学堂 hands a lesson to the capture page; that page reads it on mount. */
@@ -106,6 +112,12 @@ function openCapture(target: CaptureTarget) {
   route.value = plugin.id;
 }
 const navigation = ref<HTMLElement | null>(null);
+/** The wheel over the pinned entries still scrolls the list above them. */
+function scrollSidebarList(event: WheelEvent) {
+  const list = navigation.value;
+  if (!list) return;
+  list.scrollTop += event.deltaY;
+}
 const content = ref<HTMLElement | null>(null);
 const navIndicator = useSlidingIndicator(navigation, () => route.value);
 // Start each page at the top once the previous one has faded out.
@@ -206,6 +218,13 @@ type SidebarItem =
 // entries cross it instead of chasing the last main entry.
 const SIDEBAR_DIVIDER = 'nav.divider';
 
+/** Hidden only when the user turned the entry off from the plugin's own page. */
+function pluginSidebarVisible(plugin: Plugin) {
+  return (
+    !config.value.disabledPlugins.includes(plugin.id) &&
+    !config.value.sidebarHiddenPlugins.includes(plugin.id)
+  );
+}
 const sidebarCandidates = computed<SidebarEntry[]>(() => {
   const entries: SidebarEntry[] = [
     { id: 'home', title: '主页', iconName: 'nav.home', icon: Home, visible: true, primary: true },
@@ -233,7 +252,7 @@ const sidebarCandidates = computed<SidebarEntry[]>(() => {
       title: plugin.name,
       iconName: `plugin.${plugin.id}`,
       icon: pluginGlyph(plugin),
-      visible: !config.value.disabledPlugins.includes(plugin.id),
+      visible: pluginSidebarVisible(plugin),
       primary: true,
     });
   }
@@ -252,7 +271,7 @@ const sidebarCandidates = computed<SidebarEntry[]>(() => {
       title: plugin.name,
       iconName: `plugin.${plugin.id}`,
       icon: pluginGlyph(plugin),
-      visible: !config.value.disabledPlugins.includes(plugin.id),
+      visible: pluginSidebarVisible(plugin),
       primary: false,
     });
   }
@@ -705,6 +724,20 @@ async function openLink(url: string) {
     error.value = errorText(e);
   }
 }
+/**
+ * Hides only the sidebar entry of a settings-style plugin; the plugin keeps
+ * running (字体美化 keeps applying fonts). The switch lives on that plugin's
+ * own page, so 插件中心 still has a single on/off switch.
+ */
+async function togglePluginSidebar(id: string) {
+  const hidden = config.value.sidebarHiddenPlugins.includes(id);
+  await persist({
+    ...config.value,
+    sidebarHiddenPlugins: hidden
+      ? config.value.sidebarHiddenPlugins.filter((p) => p !== id)
+      : [...config.value.sidebarHiddenPlugins, id],
+  });
+}
 async function togglePlugin(id: string) {
   const disabled = config.value.disabledPlugins.includes(id);
   await persist({
@@ -712,6 +745,11 @@ async function togglePlugin(id: string) {
     disabledPlugins: disabled
       ? config.value.disabledPlugins.filter((p) => p !== id)
       : [...config.value.disabledPlugins, id],
+    // Turning a plugin off drops its hidden flag, so turning it back on
+    // brings the entry back instead of silently staying invisible.
+    sidebarHiddenPlugins: disabled
+      ? config.value.sidebarHiddenPlugins
+      : config.value.sidebarHiddenPlugins.filter((p) => p !== id),
   });
   if (!timetableEnabled.value) {
     timetable.value = null;
@@ -866,44 +904,48 @@ onBeforeUnmount(() => {
         :variant="petVariant"
         @check="checkNetwork"
       />
-      <nav ref="navigation" class="desktop-navigation" aria-label="主导航">
-        <span
-          class="nav-indicator"
-          :class="{ animated: navIndicator.animated.value }"
-          :style="navIndicator.style.value"
-          aria-hidden="true"
-        ></span>
-        <TransitionGroup
-          tag="div"
-          name="nav-swap"
-          class="nav-section"
-          :class="{ 'nav-dragging': !!draggedEntry }"
-        >
-          <template v-for="item in sidebarItems" :key="item.id">
-            <button
-              v-if="item.kind === 'entry'"
-              class="desktop-nav-item"
-              :class="{
-                selected: route === item.id,
-                dragging: draggedEntry === item.id,
-              }"
-              :data-indicator="item.id"
-              :data-nav-id="item.id"
-              :title="item.entry.title"
-              :aria-label="item.entry.title"
-              :aria-current="route === item.id ? 'page' : undefined"
-              @pointerdown="startSidebarDrag($event, item.entry)"
-              @click="activateNav(item.id)"
-            >
-              <EntryIcon :name="item.entry.iconName" :icon="item.entry.icon" :size="20" /><span>{{
-                item.entry.title
-              }}</span>
-            </button>
-            <div v-else class="nav-divider" role="separator" aria-hidden="true"></div>
-          </template>
-        </TransitionGroup>
-        <div class="nav-spacer"></div>
-        <div class="nav-section">
+      <nav class="desktop-navigation" aria-label="主导航">
+        <div ref="navigation" class="nav-scroll">
+          <span
+            class="nav-indicator"
+            :class="{ animated: navIndicator.animated.value }"
+            :style="navIndicator.style.value"
+            aria-hidden="true"
+          ></span>
+          <TransitionGroup
+            tag="div"
+            name="nav-swap"
+            class="nav-section"
+            :class="{ 'nav-dragging': !!draggedEntry }"
+          >
+            <template v-for="item in sidebarItems" :key="item.id">
+              <button
+                v-if="item.kind === 'entry'"
+                class="desktop-nav-item"
+                :class="{
+                  selected: route === item.id,
+                  dragging: draggedEntry === item.id,
+                }"
+                :data-indicator="item.id"
+                :data-nav-id="item.id"
+                :title="item.entry.title"
+                :aria-label="item.entry.title"
+                :aria-current="route === item.id ? 'page' : undefined"
+                @pointerdown="startSidebarDrag($event, item.entry)"
+                @click="activateNav(item.id)"
+              >
+                <EntryIcon :name="item.entry.iconName" :icon="item.entry.icon" :size="20" /><span>{{
+                  item.entry.title
+                }}</span>
+              </button>
+              <div v-else class="nav-divider" role="separator" aria-hidden="true"></div>
+            </template>
+          </TransitionGroup>
+          <div class="nav-spacer"></div>
+        </div>
+        <!-- 应用设置 and 插件中心 sit outside the scroller: they stay put however
+             long the plugin list above grows. -->
+        <div class="nav-section nav-pinned" @wheel="scrollSidebarList">
           <button
             v-for="item in footerItems"
             :key="item.id"
@@ -922,7 +964,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </nav>
-      <div class="sidebar-footer">
+      <div class="sidebar-footer" @wheel="scrollSidebarList">
         <button
           class="desktop-identity"
           :title="identity"
@@ -1016,7 +1058,10 @@ onBeforeUnmount(() => {
             'is-wide':
               route === 'workbench' ||
               activePlugin?.page.type === 'campus' ||
-              activePlugin?.page.type === 'pptCapture',
+              activePlugin?.page.type === 'pptCapture' ||
+              activePlugin?.page.type === 'library' ||
+              activePlugin?.page.type === 'teamWork' ||
+              activePlugin?.page.type === 'admin',
           }"
         >
           <Transition name="drop">
@@ -1074,7 +1119,7 @@ onBeforeUnmount(() => {
                 :saving="saving"
                 @update="persist"
               />
-              <CommunityView v-else-if="route === 'community'" />
+              <CommunityView v-else-if="route === 'community'" @accounts="route = 'accounts'" />
               <WorkbenchView v-else-if="route === 'workbench'" :key="campusScope" />
               <AgentView
                 v-else-if="route === 'agent'"
@@ -1107,6 +1152,7 @@ onBeforeUnmount(() => {
                 :config="config"
                 :saving="saving || !configLoaded"
                 @toggle="togglePlugin"
+                @open="route = $event"
               />
               <TimetableView
                 v-else-if="activePlugin?.page.type === 'timetable'"
@@ -1124,6 +1170,7 @@ onBeforeUnmount(() => {
                 :name="activePlugin.name"
                 :avatar="displayAvatar"
                 :preset="activePlugin.page.preset ?? 'all'"
+                :degree="account.degree"
                 :access-mode="account.accessMode ?? null"
                 :direct-session="account.directSession ?? false"
                 @direct-session="refreshAccountStatus"
@@ -1133,7 +1180,19 @@ onBeforeUnmount(() => {
               <FontBeautifyView
                 v-else-if="activePlugin?.page.type === 'fontBeautify'"
                 :settings="fontSettings"
+                :sidebar-visible="!config.sidebarHiddenPlugins.includes(FONT_PLUGIN_ID)"
+                :saving="saving || !configLoaded"
                 @update="fontSettings = $event"
+                @toggle-sidebar="togglePluginSidebar(activePlugin.id)"
+              />
+              <LibraryView v-else-if="activePlugin?.page.type === 'library'" />
+              <TeamWorkView v-else-if="activePlugin?.page.type === 'teamWork'" />
+              <AdminView v-else-if="activePlugin?.page.type === 'admin'" :key="campusScope" />
+              <HttpPanelView
+                v-else-if="activePlugin?.page.type === 'httpPanel'"
+                :key="activePlugin.id"
+                :student-no="account.studentId ?? ''"
+                :nickname="account.name ?? ''"
               />
               <PptCaptureView
                 v-else-if="activePlugin?.page.type === 'pptCapture'"

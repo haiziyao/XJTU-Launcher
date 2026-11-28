@@ -22,6 +22,8 @@ import IconTile, { type Tone } from '../../components/ui/IconTile.vue';
 import UiSwitch from '../../components/ui/UiSwitch.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
+import SegmentedTabs from '../../components/ui/SegmentedTabs.vue';
+import { pluginGlyph, pluginTone } from '../plugins/pluginGlyph';
 const props = defineProps<{
   config: AppConfig;
   plugins: Plugin[];
@@ -99,6 +101,9 @@ const noticeCategories = computed(() => {
     ...[...counts].map(([name, count]) => ({ id: name, name, count })),
   ];
 });
+const noticeTabs = computed(() =>
+  noticeCategories.value.map((entry) => ({ id: entry.id, title: `${entry.name} ${entry.count}` })),
+);
 const filteredNotices = computed<CampusNotice[]>(() => {
   const items = props.notices?.items ?? [];
   if (noticeFilter.value === 'all') return items;
@@ -257,19 +262,13 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
         </template>
         <Transition name="fade" mode="out-in">
           <div v-if="notices?.items.length" key="list" class="notice-panel">
-            <div class="notice-filter" role="tablist" aria-label="通知分类">
-              <button
-                v-for="category in noticeCategories"
-                :key="category.id"
-                type="button"
-                role="tab"
-                :aria-selected="noticeFilter === category.id"
-                :class="{ active: noticeFilter === category.id }"
-                @click="noticeFilter = category.id"
-              >
-                {{ category.name }}<span>{{ category.count }}</span>
-              </button>
-            </div>
+            <SegmentedTabs
+              v-model="noticeFilter"
+              :tabs="noticeTabs"
+              label="通知分类"
+              compact
+              class="notice-filter"
+            />
             <div class="notice-scroll" :class="{ scrollable: filteredNotices.length > 6 }">
               <button
                 v-for="item in filteredNotices"
@@ -327,11 +326,8 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
               :title="`打开${plugin.name}`"
               @click="emit('open', plugin.id)"
             >
-              <IconTile :tone="plugin.page.type === 'timetable' ? 'blue' : 'green'" :size="34">
-                <CalendarDays v-if="plugin.page.type === 'timetable'" :size="17" /><Compass
-                  v-else
-                  :size="17"
-                />
+              <IconTile :tone="pluginTone(plugin)" :size="34">
+                <component :is="pluginGlyph(plugin)" :size="17" />
               </IconTile>
               <span class="plugin-tile-copy">
                 <strong>{{ plugin.name }}</strong>
@@ -621,43 +617,7 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
   padding: 0 10px;
 }
 .notice-filter {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
   padding: 0 4px 2px;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
-}
-.notice-filter::-webkit-scrollbar {
-  display: none;
-}
-.notice-filter button {
-  flex: none;
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11.5px;
-  padding: 4px 10px;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast) ease,
-    color var(--duration-fast) ease;
-}
-.notice-filter button span {
-  margin-left: 6px;
-  opacity: 0.65;
-  font-size: 10.5px;
-}
-.notice-filter button:hover:not(.active) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.notice-filter button.active {
-  background: var(--accent-soft);
-  color: var(--accent-text);
 }
 .notice-scroll {
   display: grid;
@@ -692,9 +652,10 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
 .notice-date {
   flex: none;
   width: 38px;
-  padding-top: 2px;
+  /* Match the title's 12.5px × 1.6 first line so both sit on one baseline. */
+  line-height: 20px;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 .notice-body {

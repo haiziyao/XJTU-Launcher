@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>致谢 — XJTU Launcher</title>
+<meta name="description" content="XJTU Launcher 致谢与引用：校园协议参考的 XJTUToolBox、代码移植来源 XJTU-PPT-Capture-Extension、桌面宠物素材，以及用到的开源项目与字体。">
+<link rel="icon" href="../assets/favicon.png" sizes="32x32">
+<link rel="apple-touch-icon" href="../assets/icon.png">
+<link rel="stylesheet" href="../styles.css?v=20261112b">
+<link rel="canonical" href="https://xjtu-launcher.cn/thanks/">
+<meta name="theme-color" content="#ffffff">
+<style>
+  .th-sec { padding: 72px 0 96px; }
+  .th-intro { max-width: 760px; }
+  .th-intro h1 { margin: 0 0 14px; font-size: clamp(28px, 3.2vw, 38px); line-height: 1.2; letter-spacing: -.03em; }
+  .th-list { display: grid; gap: 18px; max-width: 860px; margin-top: 44px; }
+  .th-item { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 26px 28px; }
+  .th-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .th-head h2 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+  .th-item p { margin: 12px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.8; }
+  .th-links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .th-more { margin-top: 56px; }
+  @media (max-width: 860px) {
+    .th-sec { padding: 44px 0 64px; }
+    .th-item { padding: 20px; }
+    .th-more { margin-top: 40px; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="../">
+      <img src="../assets/icon.png" width="28" height="28" alt="">
+      <span>XJTU Launcher</span>
+    </a>
+    <nav aria-label="主导航">
+      <a href="../community/">社区广场</a>
+      <a href="../#direction" data-sm="hide">方向</a>
+      <a href="../#download">下载</a>
+      <a href="../#about" data-sm="hide">项目</a>
+      <a href="../doc/qa/" data-sm="hide">Q&amp;A</a>
+      <a href="../feedback/">反馈</a>
+      <a href="./" aria-current="page" style="color:var(--ink)">致谢</a>
+      <a class="ghost" href="https://github.com/haiziyao/XJTU-Launcher" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="th-sec">
+    <div class="wrap">
+      <div class="th-intro">
+        <p class="kicker">致谢</p>
+        <h1>致谢与引用</h1>
+        <p class="sub">校园功能的协议与交互来自对公开网页流程的研究，其中很多线索来自下面这些项目。没有它们，XJTU Launcher 不会存在。</p>
+      </div>
+
+      <div class="th-list">
+        <article class="th-item">
+          <div class="th-head">
+            <h2>XJTUToolBox · 仙交百宝箱</h2>
+            <span class="tag">GPL-3.0 · 协议参考</span>
+          </div>
+          <p>基于 PyQt5 的校园工具箱，覆盖课表、考勤、评教、成绩、思源学堂等场景。本项目的校园协议、接口行为与交互思路大量参考自它；代码按公开行为用 Rust 独立重写，不复制源码，也不把它作为运行时依赖。</p>
+          <div class="th-links">
+            <a class="doc-btn" href="https://github.com/yan-xiaoo/XJTUToolBox" rel="noopener">yan-xiaoo/XJTUToolBox</a>
+          </div>
+        </article>
+
+        <article class="th-item">
+          <div class="th-head">
+            <h2>XJTU-PPT-Capture-Extension</h2>
+            <span class="tag">MIT · 代码移植</span>
+          </div>
+          <p>「回放截取」插件的采样、翻页判定与 PDF / ZIP 导出移植自这个 Chrome 扩展，用 TypeScript 重写并适配本项目的插件页面与组件库。逐文件说明与许可证文本见项目的 THIRD_PARTY_NOTICES。</p>
+          <div class="th-links">
+            <a class="doc-btn" href="https://github.com/MeowSaint/XJTU-PPT-Capture-Extension" rel="noopener">MeowSaint/XJTU-PPT-Capture-Extension</a>
+            <a class="doc-btn" href="https://github.com/haiziyao/XJTU-Launcher/blob/main/THIRD_PARTY_NOTICES.md" rel="noopener">第三方代码说明</a>
+          </div>
+        </article>
+
+        <article class="th-item">
+          <div class="th-head">
+            <h2>桌面宠物素材</h2>
+            <span class="tag">CC BY-NC 4.0 / 单只 MIT</span>
+          </div>
+          <p>四张精灵图来自社区 Codex Pet 生态，都是 AI 生成的同人演绎，不是官方素材：DeepSeek 娘（legeling）、蓝色大肥鱼 · Q 版女仆（qimi）、GPT 龙娘（legeling，角色设计 ZipZipPipe）、Claude（XiangWang）。仅限非商业使用，保留作者署名。</p>
+          <div class="th-links">
+            <a class="doc-btn" href="https://github.com/legeling/awesome-codex-pet" rel="noopener">legeling/awesome-codex-pet</a>
+          </div>
+        </article>
+
+        <article class="th-item">
+          <div class="th-head">
+            <h2>开源项目与字体</h2>
+            <span class="tag">MIT / Apache-2.0 / OFL</span>
+          </div>
+          <p>Tauri、Vue、pdf.js、lucide、Noto Sans SC，以及 Rust 生态里的 reqwest、serde、tokio 等项目。内嵌字体按 SIL Open Font License 1.1 分发。</p>
+        </article>
+      </div>
+
+      <div class="th-more">
+        <p class="kicker">同行推荐</p>
+        <div class="th-list">
+          <article class="th-item">
+            <div class="th-head">
+              <h2>岱宗盒子 · 交兵安卓工具箱</h2>
+              <span class="tag">GPL-3.0 · 同行，未引用其代码</span>
+            </div>
+            <p>另一个面向交大人的开源校园工具箱，Kotlin Multiplatform 写成，Android 为主，也有桌面端与网页端；教务、图书馆、校园卡、思源学堂这些服务它做在手机上，我们把它们做在桌面端，两边互补。本项目没有引用它的代码——它用 GPL-3.0，本项目用 MIT，各自的实现都是独立写的。</p>
+            <div class="th-links">
+              <a class="doc-btn" href="https://github.com/yeliqin666/xjtu-toolbox-android" rel="noopener">yeliqin666/xjtu-toolbox-android</a>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <p class="fine">本项目以 MIT 许可证开源。角色形象与商标权利归各自所有者；本项目免费、非商业，与 DeepSeek、OpenAI、Anthropic 以及西安交通大学官方都没有隶属关系。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div class="fbrand">
+      <img src="../assets/icon.png" width="32" height="32" alt="">
+      <span>XJTU Launcher</span>
+    </div>
+    <p>MIT License · <a href="https://github.com/haiziyao/XJTU-Launcher" rel="noopener">GitHub</a> · <a href="../feedback/">反馈</a> · <a href="../doc/qa/">Q&amp;A</a><br>学生个人项目，与西安交通大学官方无关。凭据只保存在本机。</p>
+  </div>
+</footer>
+</body>
+</html>

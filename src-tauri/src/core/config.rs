@@ -38,11 +38,18 @@ pub struct AppConfig {
     pub widgets: Vec<String>,
     pub plugin_order: Vec<String>,
     pub disabled_plugins: Vec<String>,
+    /// Enabled settings-style plugins (主页主题, 字体美化) whose sidebar entry
+    /// is hidden. Their effect keeps running without an entry, so this is kept
+    /// separate from `disabled_plugins`.
+    #[serde(default)]
+    pub sidebar_hidden_plugins: Vec<String>,
     #[serde(default)]
     pub hidden_plugins: Vec<String>,
     /// Internal plugin-centre revision. 0 marks a config written before the
     /// internal plugin centre; `load` then applies the new plugins' defaults
-    /// once. The frontend carries the value through every save.
+    /// once. Revision 2 force-disables the desktop pet for every older config
+    /// until its remaining problems are fixed. The frontend carries the value
+    /// through every save.
     #[serde(default)]
     pub plugin_layout: u32,
     #[serde(default = "default_show_seconds")]
@@ -110,9 +117,8 @@ pub struct AppConfig {
     /// missing mode falls back to that mode's default on the frontend.
     #[serde(default = "default_wallpaper_panel")]
     pub wallpaper_panel: BTreeMap<String, u8>,
-    /// Optional HTTP(S) mirror of the update manifest; empty uses the endpoint
-    /// compiled into this build. Plain HTTP is a P0 stopgap until the mirror
-    /// gets a domain and certificate; see dev-docs/P0.md.
+    /// Optional HTTPS mirror of the update manifest; empty uses the endpoint
+    /// compiled into this build. Plain HTTP is rejected.
     #[serde(default)]
     pub update_endpoint: String,
 }
@@ -195,7 +201,30 @@ impl Default for AppConfig {
             version: 1,
             sidebar_collapsed: false,
             sidebar_width: default_sidebar_width(),
-            sidebar_order: vec![],
+            // The hand-tuned order from the reference install: campus entries
+            // next to 主页, then 工作台 and the rest below the divider.
+            sidebar_order: [
+                "home",
+                "agent",
+                "cn.xjtu.campus",
+                "community",
+                "cn.xjtu.campus-profile",
+                "workbench",
+                "cn.xjtu.library",
+                "cn.xjtu.team-work",
+                "cn.xjtu.campus-reservations",
+                "nav.divider",
+                "cn.xjtu.desktop-pet",
+                "cn.xjtu.timetable",
+                "cn.xjtu.agent-settings",
+                "cn.xjtu.home-theme",
+                "cn.xjtu.http-panel",
+                "cn.xjtu.font-beautify",
+                "cn.xjtu.admin",
+            ]
+            .iter()
+            .map(|id| id.to_string())
+            .collect(),
             agent_sidebar_visible: true,
             agent_search_enabled: false,
             nickname: String::new(),
@@ -213,14 +242,19 @@ impl Default for AppConfig {
                 "plugins".into(),
             ],
             plugin_order: vec![],
-            // The pet and the font tool are optional inventions; a fresh
-            // install turns them on only when the user asks.
+            // The pet and the font tool are optional inventions, and 接口调试
+            // is a developer tool; a fresh install turns them on only when the
+            // user asks.
             disabled_plugins: vec![
                 crate::plugins::DESKTOP_PET_ID.into(),
                 crate::plugins::FONT_BEAUTIFY_ID.into(),
+                crate::plugins::TEAM_WORK_ID.into(),
+                crate::plugins::HTTP_PANEL_ID.into(),
+                crate::plugins::ADMIN_ID.into(),
             ],
+            sidebar_hidden_plugins: vec![],
             hidden_plugins: vec![],
-            plugin_layout: 1,
+            plugin_layout: 2,
             plugin_server: None,
             check_plugin_updates: true,
             check_app_updates: true,
@@ -266,10 +300,9 @@ fn valid_tool_name(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-// P0: plain HTTP is accepted only as a temporary stopgap while the mirror has
-// no domain or certificate (dev-docs/P0.md). Credentials and malformed URLs are
-// rejected before the updater ever sees them. Restore HTTPS-only once the
-// mirror is served over TLS.
+// The update manifest must be served over HTTPS: the endpoint can change which
+// installer the app trusts, so plain HTTP is no longer accepted. Credentials
+// and malformed URLs are rejected before the updater ever sees them.
 fn bad_update_endpoint(value: &str) -> bool {
     let value = value.trim();
     if value.is_empty() {
@@ -280,7 +313,7 @@ fn bad_update_endpoint(value: &str) -> bool {
     }
     match url::Url::parse(value) {
         Ok(url) => {
-            !["http", "https"].contains(&url.scheme())
+            url.scheme() != "https"
                 || url.host_str().is_none()
                 || !url.username().is_empty()
                 || url.password().is_some()
@@ -343,16 +376,18 @@ impl AppConfig {
                 .widgets
                 .iter()
                 .any(|w| !["timetable", "links", "plugins", "notices"].contains(&w.as_str()))
-            || self.plugin_layout > 1
+            || self.plugin_layout > 2
             || self.sidebar_order.len() > 256
             || self.plugin_order.len() > 256
             || self.disabled_plugins.len() > 256
+            || self.sidebar_hidden_plugins.len() > 256
             || self.hidden_plugins.len() > 256
             || self
                 .sidebar_order
                 .iter()
                 .chain(&self.plugin_order)
                 .chain(&self.disabled_plugins)
+                .chain(&self.sidebar_hidden_plugins)
                 .chain(&self.hidden_plugins)
                 .any(|id| !crate::plugins::valid_id(id))
         {
@@ -390,32 +425,47 @@ fn canonical_tool_names(names: &[String]) -> Vec<String> {
 
 /// One-time defaults for the internal plugin centre. Older configs know only
 /// the five original plugins, so the pet and font tool must be added to the
-/// disabled list unless the pet was already in use. The marker is stored in
-/// the config and carried through saves, so this runs exactly once.
+/// disabled list unless the pet was already in use. Revision 2 then forces the
+/// desktop pet off for every config that predates it: the pet still has
+/// freezing and rendering problems, so no upgrade may keep it running until
+/// those are fixed and verified. The marker is stored in the config and carried
+/// through saves, so each step runs exactly once; a user who turns the pet back
+/// on afterwards keeps it on.
 fn migrate_plugin_layout(config: &mut AppConfig) {
-    if config.plugin_layout >= 1 {
-        return;
+    if config.plugin_layout < 1 {
+        if !config.pet_desktop_enabled
+            && !config
+                .disabled_plugins
+                .iter()
+                .any(|id| id == crate::plugins::DESKTOP_PET_ID)
+        {
+            config
+                .disabled_plugins
+                .push(crate::plugins::DESKTOP_PET_ID.into());
+        }
+        if !config
+            .disabled_plugins
+            .iter()
+            .any(|id| id == crate::plugins::FONT_BEAUTIFY_ID)
+        {
+            config
+                .disabled_plugins
+                .push(crate::plugins::FONT_BEAUTIFY_ID.into());
+        }
+        config.plugin_layout = 1;
     }
-    if !config.pet_desktop_enabled
-        && !config
+    if config.plugin_layout < 2 {
+        if !config
             .disabled_plugins
             .iter()
             .any(|id| id == crate::plugins::DESKTOP_PET_ID)
-    {
-        config
-            .disabled_plugins
-            .push(crate::plugins::DESKTOP_PET_ID.into());
+        {
+            config
+                .disabled_plugins
+                .push(crate::plugins::DESKTOP_PET_ID.into());
+        }
+        config.plugin_layout = 2;
     }
-    if !config
-        .disabled_plugins
-        .iter()
-        .any(|id| id == crate::plugins::FONT_BEAUTIFY_ID)
-    {
-        config
-            .disabled_plugins
-            .push(crate::plugins::FONT_BEAUTIFY_ID.into());
-    }
-    config.plugin_layout = 1;
 }
 
 pub fn load(path: &Path) -> Result<AppConfig, String> {
@@ -427,6 +477,12 @@ pub fn load(path: &Path) -> Result<AppConfig, String> {
         .map_err(|_| "配置文件损坏，已保留原文件，请修复后重试".to_string())?;
     config.mcp_server_disabled_tools = canonical_tool_names(&config.mcp_server_disabled_tools);
     migrate_plugin_layout(&mut config);
+    // Mirrors are HTTPS-only now. An older build could save a plain-HTTP
+    // mirror; clear it so the app uses the built-in HTTPS endpoint instead of
+    // refusing to load the whole config.
+    if !config.update_endpoint.trim().is_empty() && bad_update_endpoint(&config.update_endpoint) {
+        config.update_endpoint.clear();
+    }
     config.validate()?;
     Ok(config)
 }
@@ -555,13 +611,45 @@ mod tests {
     fn fresh_config_keeps_new_invention_plugins_off() {
         let config = AppConfig::default();
         config.validate().unwrap();
-        assert_eq!(config.plugin_layout, 1);
+        assert_eq!(config.plugin_layout, 2);
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::FONT_BEAUTIFY_ID.to_string()));
+    }
+
+    /// The hidden-entry list is independent of the disabled list: an older
+    /// config without the field loads with every entry shown, and a saved one
+    /// keeps the two lists apart.
+    #[test]
+    fn sidebar_hidden_plugins_stay_separate_from_disabled_plugins() {
+        let old = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[]}"##;
+        let parsed: AppConfig = serde_json::from_str(old).unwrap();
+        assert!(parsed.sidebar_hidden_plugins.is_empty());
+
+        let config = AppConfig {
+            sidebar_hidden_plugins: vec![crate::plugins::HOME_THEME_ID.into()],
+            ..AppConfig::default()
+        };
+        config.validate().unwrap();
+        let saved = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            saved["sidebarHiddenPlugins"][0],
+            crate::plugins::HOME_THEME_ID
+        );
+        assert!(!saved["disabledPlugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == crate::plugins::HOME_THEME_ID));
+
+        let bad = AppConfig {
+            sidebar_hidden_plugins: vec!["not a plugin id!".into()],
+            ..AppConfig::default()
+        };
+        assert!(bad.validate().is_err());
     }
 
     #[test]
@@ -571,7 +659,7 @@ mod tests {
         let path = directory.path().join("config.json");
         fs::write(&path, old).unwrap();
         let config = load(&path).unwrap();
-        assert_eq!(config.plugin_layout, 1);
+        assert_eq!(config.plugin_layout, 2);
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
@@ -582,17 +670,17 @@ mod tests {
         let saved = serde_json::to_value(&config).unwrap();
         assert!(saved.get("pluginServer").is_none());
         assert!(saved.get("petDesktopEnabled").is_none());
-        assert_eq!(saved["pluginLayout"], 1);
+        assert_eq!(saved["pluginLayout"], 2);
     }
 
     #[test]
-    fn an_in_use_desktop_pet_stays_enabled_across_the_upgrade() {
+    fn an_in_use_desktop_pet_is_forced_off_once() {
         let old = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[],"petDesktopEnabled":true,"petCharacter":"claude"}"##;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.json");
         fs::write(&path, old).unwrap();
         let config = load(&path).unwrap();
-        assert!(!config
+        assert!(config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
         assert!(config
@@ -601,6 +689,19 @@ mod tests {
         // Legacy values survive parsing so the pet-settings migration can read them.
         assert!(config.pet_desktop_enabled);
         assert_eq!(config.pet_character, "claude");
+    }
+
+    #[test]
+    fn revision_two_does_not_undo_a_later_enable() {
+        let current = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[],"pluginLayout":2}"##;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.json");
+        fs::write(&path, current).unwrap();
+        let config = load(&path).unwrap();
+        assert!(!config
+            .disabled_plugins
+            .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
+        assert_eq!(config.plugin_layout, 2);
     }
 
     #[test]
@@ -627,11 +728,10 @@ mod tests {
     }
 
     #[test]
-    fn update_mirror_accepts_http_until_the_p0_cleanup() {
+    fn update_mirror_requires_https_without_credentials() {
         for good in [
             "https://mirror.example/xjtu/latest.json",
-            // P0 stopgap: the mirror is reachable only by IP for now.
-            "http://192.0.2.10/xjtu-launcher/latest.json",
+            "https://xjtu-launcher.cn/latest.json",
         ] {
             let config = AppConfig {
                 update_endpoint: good.into(),
@@ -640,6 +740,7 @@ mod tests {
             config.validate().unwrap();
         }
         for bad in [
+            "http://192.0.2.10/xjtu-launcher/latest.json",
             "http://user:pass@mirror.example/latest.json",
             "https://user:pass@mirror.example/latest.json",
             "ftp://mirror.example/latest.json",
@@ -651,6 +752,21 @@ mod tests {
             };
             assert!(config.validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_old_http_mirror_falls_back_to_the_builtin_endpoint() {
+        let old = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[],"updateEndpoint":"http://mirror.example/latest.json"}"##;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.json");
+        fs::write(&path, old).unwrap();
+        let config = load(&path).unwrap();
+        assert!(config.update_endpoint.is_empty());
+
+        let keep = r##"{"version":1,"accent":"#1f6fe5","greeting":"","widgets":["links"],"pluginOrder":[],"disabledPlugins":[],"updateEndpoint":"https://mirror.example/latest.json"}"##;
+        fs::write(&path, keep).unwrap();
+        let config = load(&path).unwrap();
+        assert_eq!(config.update_endpoint, "https://mirror.example/latest.json");
     }
 
     #[test]

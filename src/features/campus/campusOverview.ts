@@ -54,7 +54,8 @@ export function loadLmsTodos(force = false): Promise<LmsTodos> {
     force,
   )
     .then((value) => {
-      if (own === generation) storedTodos = { at: Date.now(), value };
+      const valid = value && Array.isArray(value.items) ? value : null;
+      if (own === generation && valid) storedTodos = { at: Date.now(), value: valid };
       return value;
     })
     .finally(() => {

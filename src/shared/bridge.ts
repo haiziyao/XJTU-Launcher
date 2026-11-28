@@ -33,6 +33,11 @@ import type {
   ProviderInput,
   CampusAccount,
   CampusAccountList,
+  CommunityAuthStatus,
+  ForumMeta,
+  ForumPost,
+  ForumPostPage,
+  ForumPostQuery,
   CampusDegree,
   CampusLogin,
   CampusLoginAction,
@@ -61,6 +66,35 @@ import type {
   FontLibraryState,
   InstalledFont,
   ResourceCatalog,
+  CommunityPackResponse,
+  HttpPanelRefreshedProfile,
+  HttpPanelRequestInput,
+  HttpPanelResponse,
+  HttpPanelStatus,
+  LibraryDownload,
+  LibraryFacets,
+  LibraryFileLink,
+  LibraryOverview,
+  LibrarySearchPage,
+  AdminContent,
+  AdminGrantList,
+  AdminMe,
+  AdminStatus,
+  AdminTokenList,
+  AdminUserPage,
+  TeamCreateResult,
+  TeamExperiment,
+  TeamExperimentInput,
+  TeamFile,
+  TeamFileDownload,
+  TeamIdResult,
+  TeamOrgMember,
+  TeamOrganization,
+  TeamProject,
+  TeamStorage,
+  TeamTodo,
+  TeamTodoInput,
+  TeamTodoPatch,
 } from '../types';
 
 export const native = isTauri();
@@ -221,10 +255,95 @@ export const bridge = {
     requireNative();
     return invoke('community_agent_search', { query });
   },
+  // 社区中心登录：ApiHub 用学号 + 学籍 token 校验，accessToken 只留在后台。
+  async communityAuthStatus(): Promise<CommunityAuthStatus> {
+    requireNative();
+    return invoke('community_auth_status');
+  },
+  async communityLogin(privacyAccepted?: boolean): Promise<CommunityAuthStatus> {
+    requireNative();
+    return invoke('community_login', privacyAccepted === undefined ? {} : { privacyAccepted });
+  },
+  async communityRegister(
+    nickname: string | null,
+    privacyAccepted: boolean,
+  ): Promise<CommunityAuthStatus> {
+    requireNative();
+    return invoke('community_register', { nickname, privacyAccepted });
+  },
+  async communityLogout(): Promise<void> {
+    requireNative();
+    return invoke('community_logout');
+  },
   /** Resource sites bundled under `resources/community/`; no network request. */
   async resourceSites(): Promise<ResourceCatalog> {
     requireNative();
     return invoke('resource_sites');
+  },
+  // The built-in content pack, or a user copy when one exists. The backend
+  // revalidates either way and falls back to the built-in pack with a warning.
+  async communityPack(): Promise<CommunityPackResponse> {
+    requireNative();
+    return invoke('community_pack');
+  },
+  // 社区帖子中心：ApiHub 公开接口，不需要登录。只返回标题、摘要与原帖链接。
+  async forumPosts(query: ForumPostQuery = {}): Promise<ForumPostPage> {
+    requireNative();
+    return invoke('forum_posts', {
+      category: query.category ?? null,
+      tag: query.tag ?? null,
+      q: query.q ?? null,
+      sort: query.sort ?? null,
+      mode: query.mode ?? null,
+      limit: query.limit ?? null,
+      offset: query.offset ?? null,
+    });
+  },
+  async forumPost(id: number): Promise<ForumPost> {
+    requireNative();
+    return invoke('forum_post', { id: String(id) });
+  },
+  async forumMeta(category?: string): Promise<ForumMeta> {
+    requireNative();
+    return invoke('forum_meta', { category: category ?? null });
+  },
+  // 资料库: cached metadata from every source. `libraryRefresh` refreshes the
+  // indexes; a file is only touched when the page asks for a link or download.
+  async libraryOverview(): Promise<LibraryOverview> {
+    requireNative();
+    return invoke('library_overview');
+  },
+  async libraryFacets(): Promise<LibraryFacets> {
+    requireNative();
+    return invoke('library_facets');
+  },
+  async libraryFileUrl(entryId: string): Promise<LibraryFileLink> {
+    return invoke('library_file_url', { entryId });
+  },
+  async librarySaveFile(entryId: string): Promise<LibraryDownload> {
+    return invoke('library_save_file', { entryId });
+  },
+  async libraryRefresh(): Promise<LibraryOverview> {
+    requireNative();
+    return invoke('library_refresh');
+  },
+  async librarySearch(input: {
+    query: string;
+    source?: string;
+    folder?: string;
+    ext?: string;
+    offset?: number;
+    limit?: number;
+  }): Promise<LibrarySearchPage> {
+    requireNative();
+    return invoke('library_search', {
+      query: input.query,
+      source: input.source ?? null,
+      folder: input.folder ?? null,
+      ext: input.ext ?? null,
+      offset: input.offset ?? 0,
+      limit: input.limit ?? 50,
+    });
   },
   async providerBalance(id: string): Promise<ProviderBalance | null> {
     requireNative();
@@ -340,6 +459,256 @@ export const bridge = {
   async refreshVenueSession(): Promise<boolean> {
     requireNative();
     return invoke('refresh_venue_session');
+  },
+  async libraryBook(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('library_book', input);
+  },
+  async libraryChange(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('library_change', input);
+  },
+  async libraryAction(input: {
+    kind: string;
+    reserveId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('library_action', input);
+  },
+  async leaveApply(request: Record<string, unknown>, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_apply', { request, confirm });
+  },
+  async leaveWithdraw(id: string, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_withdraw', { id, confirm });
+  },
+  async leaveCancel(id: string, confirm: boolean): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_cancel', { id, confirm });
+  },
+  async leaveUpload(path: string): Promise<unknown> {
+    requireNative();
+    return invoke('school_leave_upload', { path });
+  },
+  async venueCancel(input: { orderId: string; confirm: boolean }): Promise<unknown> {
+    requireNative();
+    return invoke('venue_cancel', input);
+  },
+  async venueCaptcha(): Promise<string> {
+    requireNative();
+    return invoke('venue_captcha');
+  },
+  async venueBook(input: {
+    venue: number;
+    stocks: number[];
+    captcha: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('venue_book', input);
+  },
+  async fitnessAppoint(input: {
+    classId: string;
+    classTime: string;
+    locationId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('fitness_appoint', input);
+  },
+  async fitnessCancel(input: {
+    classId: string;
+    classTime: string;
+    locationId: string;
+    confirm: boolean;
+  }): Promise<unknown> {
+    requireNative();
+    return invoke('fitness_cancel', input);
+  },
+  async httpPanelReadDoc(path: string): Promise<string> {
+    requireNative();
+    return invoke('http_panel_read_doc', { path });
+  },
+  async httpPanelStatus(): Promise<HttpPanelStatus> {
+    requireNative();
+    return invoke('http_panel_status');
+  },
+  async httpPanelClear(): Promise<void> {
+    requireNative();
+    return invoke('http_panel_clear');
+  },
+  async httpPanelRefreshProfile(): Promise<HttpPanelRefreshedProfile> {
+    requireNative();
+    return invoke('http_panel_refresh_profile');
+  },
+  async httpPanelRequest(input: HttpPanelRequestInput): Promise<HttpPanelResponse> {
+    requireNative();
+    return invoke('http_panel_request', { input });
+  },
+  // 管理员: ApiHub 管理接口。accessToken 只在后台使用，页面只拿到数据。
+  async adminMe(): Promise<AdminMe> {
+    requireNative();
+    return invoke('admin_me');
+  },
+  async adminUsers(q: string, limit: number, offset: number): Promise<AdminUserPage> {
+    requireNative();
+    return invoke('admin_users', { q: q || null, limit, offset });
+  },
+  async adminSetUserDisabled(stuId: string, disabled: boolean): Promise<void> {
+    requireNative();
+    return invoke('admin_set_user_disabled', { stuId, disabled });
+  },
+  async adminDeleteUser(stuId: string): Promise<void> {
+    requireNative();
+    return invoke('admin_delete_user', { stuId });
+  },
+  async adminTokens(stuId: string): Promise<AdminTokenList> {
+    requireNative();
+    return invoke('admin_tokens', { stuId });
+  },
+  async adminRevokeToken(prefix: string): Promise<void> {
+    requireNative();
+    return invoke('admin_revoke_token', { prefix });
+  },
+  async adminStatus(): Promise<AdminStatus> {
+    requireNative();
+    return invoke('admin_status');
+  },
+  async adminContent(): Promise<AdminContent> {
+    requireNative();
+    return invoke('admin_content');
+  },
+  async adminAdmins(): Promise<AdminGrantList> {
+    requireNative();
+    return invoke('admin_admins');
+  },
+  async adminBind(studentNo: string): Promise<void> {
+    requireNative();
+    return invoke('admin_bind', { studentNo });
+  },
+  async adminUnbind(stuId: string): Promise<void> {
+    requireNative();
+    return invoke('admin_unbind', { stuId });
+  },
+  // Team Work: same community accessToken and route chain as the admin page.
+  // The backend unwraps the `{"code":200,"data":...}` envelope before returning.
+  async teamworkOrganizations(): Promise<TeamOrganization[]> {
+    requireNative();
+    return invoke('teamwork_organizations');
+  },
+  /** Leader-only: creates the team and its default project. */
+  async teamworkCreateOrg(name: string, projectName = ''): Promise<TeamCreateResult> {
+    requireNative();
+    return invoke('teamwork_create_org', { name, projectName: projectName || null });
+  },
+  /** Leader-only: dissolves the team; the server deletes its records. */
+  async teamworkDeleteOrg(orgId: string): Promise<void> {
+    requireNative();
+    return invoke('teamwork_delete_org', { orgId });
+  },
+  async teamworkMembers(orgId: string): Promise<TeamOrgMember[]> {
+    requireNative();
+    return invoke('teamwork_members', { orgId });
+  },
+  /** Leader-only: adds one student by number. */
+  async teamworkAddMember(orgId: string, studentNo: string): Promise<void> {
+    requireNative();
+    return invoke('teamwork_add_member', { orgId, studentNo });
+  },
+  /** Leader-only: removes one member; the server rejects removing the leader. */
+  async teamworkRemoveMember(orgId: string, stuId: string): Promise<void> {
+    requireNative();
+    return invoke('teamwork_remove_member', { orgId, stuId });
+  },
+  /** The team opened last, reused on the next launch. */
+  async teamworkLastOrg(): Promise<string | null> {
+    requireNative();
+    return invoke('teamwork_last_org');
+  },
+  async teamworkSetLastOrg(orgId: string): Promise<void> {
+    requireNative();
+    return invoke('teamwork_set_last_org', { orgId });
+  },
+  async teamworkProject(orgId: string): Promise<TeamProject> {
+    requireNative();
+    return invoke('teamwork_project', { orgId });
+  },
+  async teamworkExperiments(orgId: string, q = ''): Promise<TeamExperiment[]> {
+    requireNative();
+    return invoke('teamwork_experiments', { orgId, q: q || null });
+  },
+  async teamworkExperiment(orgId: string, id: string): Promise<TeamExperiment> {
+    requireNative();
+    return invoke('teamwork_experiment', { orgId, id });
+  },
+  async teamworkCreateExperiment(input: TeamExperimentInput): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_create_experiment', { input });
+  },
+  async teamworkUpdateExperiment(id: string, input: TeamExperimentInput): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_update_experiment', { id, input });
+  },
+  async teamworkDeleteExperiment(orgId: string, id: string): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_delete_experiment', { orgId, id });
+  },
+  async teamworkTodos(orgId: string): Promise<TeamTodo[]> {
+    requireNative();
+    return invoke('teamwork_todos', { orgId });
+  },
+  async teamworkCreateTodo(input: TeamTodoInput): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_create_todo', { input });
+  },
+  async teamworkPatchTodo(id: string, patch: TeamTodoPatch): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_patch_todo', { id, patch });
+  },
+  async teamworkFiles(orgId: string, q = '', kind = ''): Promise<TeamFile[]> {
+    requireNative();
+    return invoke('teamwork_files', { orgId, q: q || null, kind: kind || null });
+  },
+  async teamworkStorage(orgId: string): Promise<TeamStorage> {
+    requireNative();
+    return invoke('teamwork_storage', { orgId });
+  },
+  /** Multipart upload; the server stores it in the leader's 思源网盘. */
+  async teamworkUploadFile(orgId: string, path: string): Promise<TeamFile> {
+    requireNative();
+    return invoke('teamwork_upload_file', { orgId, path });
+  },
+  /** Download into the visible download folder and return its displayed path. */
+  async teamworkDownloadFile(
+    orgId: string,
+    fileId: string,
+    name: string,
+  ): Promise<TeamFileDownload> {
+    requireNative();
+    return invoke('teamwork_download_file', { orgId, fileId, name });
+  },
+  async teamworkDeleteFile(orgId: string, fileId: string): Promise<TeamIdResult> {
+    requireNative();
+    return invoke('teamwork_delete_file', { orgId, fileId });
+  },
+  /** Leader-only: hand the saved 思源学堂 session to ApiHub. Never returns it. */
+  async teamworkBindStorage(orgId: string): Promise<void> {
+    requireNative();
+    return invoke('teamwork_bind_storage', { orgId });
+  },
+  async refreshTextbookSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_textbook_session');
+  },
+  async refreshCouponSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_coupon_session');
+  },
+  async refreshPortalSession(): Promise<boolean> {
+    requireNative();
+    return invoke('refresh_portal_session');
   },
   async refreshFitnessSession(): Promise<boolean> {
     requireNative();

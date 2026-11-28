@@ -1,0 +1,56 @@
+/* Team Work 插件里跨组件复用的零件。页面自身排布写在各组件的 scoped 样式里；
+   这里只放多个组件都要用的东西，类名统一 .tw- 前缀，避免与其它页面冲突。 */
+
+/* 文件类型角标 */
+.tw-fi {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  color: var(--text-tertiary);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.tw-fi.pdf {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.tw-fi.sheet {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+.tw-fi.word {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.tw-fi.image {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+/* 紧急程度圆点 */
+.tw-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.tw-dot.critical {
+  background: var(--danger);
+}
+.tw-dot.high {
+  background: var(--warning);
+}
+
+/* 空数据行 */
+.tw-empty {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
