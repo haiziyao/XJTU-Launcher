@@ -75,6 +75,8 @@ section[id], main[id], #download { scroll-margin-top: 72px; }
   white-space: nowrap;
 }
 .hero-stat[hidden] { display: none; }
+a.hero-stat { color: inherit; text-decoration: none; cursor: pointer; transition: border-color .18s ease, color .18s ease; }
+a.hero-stat:hover { border-color: #cfd5e2; color: var(--ink); }
 .hero-stat svg { width: 13px; height: 13px; fill: currentColor; opacity: .5; }
 .hero-stat b { color: var(--ink); font-weight: 700; }
 
@@ -184,7 +186,7 @@ h1 {
   position: relative;
   /* The screenshots are 1280×869. The frame keeps that ratio (minus the 28px
      titlebar) so `cover` never has to crop them. */
-  --stage-h: clamp(250px, 40vh, 380px);
+  --stage-h: clamp(340px, 52vh, 560px);
   --shot-w: min(calc((var(--stage-h) - 28px) * 1.4729), 86vw);
   height: var(--stage-h);
   perspective: 1500px;
@@ -406,7 +408,7 @@ h1 {
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
   max-width: 900px;
-  margin-top: 22px;
+  margin-top: 34px;
 }
 
 /* Soft tint behind the cards so the frosted glass has something to pick up. */
@@ -900,9 +902,9 @@ footer a:hover { border-bottom-color: var(--ink); }
   h1 { font-size: 40px; }
   .lede { margin-top: 8px; font-size: 14px; }
   .carousel { margin-top: 18px; }
-  .stage { --stage-h: clamp(230px, 38vh, 330px); }
+  .stage { --stage-h: clamp(300px, 46vh, 470px); }
   .carousel-foot { margin-top: 22px; gap: 8px; }
-  .download { margin-top: 16px; }
+  .download { margin-top: 24px; }
 }
 
 @media (max-height: 760px) and (min-width: 721px) {
@@ -910,7 +912,7 @@ footer a:hover { border-bottom-color: var(--ink); }
   h1 { font-size: 34px; }
   .lede { display: none; }
   .carousel { margin-top: 14px; }
-  .stage { --stage-h: clamp(210px, 34vh, 290px); }
+  .stage { --stage-h: clamp(280px, 42vh, 400px); }
   .carousel-foot { margin-top: 18px; }
 }
 
