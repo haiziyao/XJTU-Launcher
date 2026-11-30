@@ -200,19 +200,25 @@ fn campus_address(campus: &crate::entrypoints::Campus) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip, campus.port))
 }
 
-/// The saved campus session, only when the account is on the WebVPN route.
-/// A missing or unreadable session skips this level; no login is started here.
+/// The saved WebVPN portal session. It is registered alongside the direct
+/// login, so either route can be used when the other one cannot be reached; an
+/// older account only has the WebVPN-mode jar. A missing or unreadable session
+/// skips this level; no login is started here.
 async fn webvpn_cookie(state: &State<'_, AppState>) -> Option<String> {
     let snapshot = state.login().snapshot().await.ok()?;
-    if snapshot.account.mode != AccessMode::Webvpn {
-        return None;
-    }
-    let cookies = snapshot.account.cookies.trim();
-    if cookies.is_empty() {
-        return None;
-    }
+    let account = &snapshot.account;
+    let cookies = account
+        .webvpn_cookies
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            (account.mode == AccessMode::Webvpn && !account.cookies.trim().is_empty())
+                .then(|| account.cookies.trim().to_string())
+        })?;
     cookie_store::serde::json::load(cookies.as_bytes()).ok()?;
-    Some(cookies.to_string())
+    Some(cookies)
 }
 
 /// Ordered fallback chain: campus direct, then WebVPN, then the public

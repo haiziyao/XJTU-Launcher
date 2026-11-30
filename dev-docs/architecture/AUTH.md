@@ -99,6 +99,14 @@ LoginContext {
 | Portal | 门户登录态失效 | 网通办 CAS |
 | Gste | 研究生评教登录失效 | GSTE CAS |
 
+## 双线路会话（2026-11-29）
+
+- 主会话登录时同时注册 WebVPN portal 会话：直连模式登录后额外做一次 portal 登录，写入 `webvpnCookies`；WebVPN 模式则直接把主会话的 cookie jar 记为 portal 会话。这次附加登录是尽力而为，遇到验证码 / MFA 时留空，不影响直连登录结果。
+- 主会话续登时同样重新注册；如果附加登录失败，保留原来的 `webvpnCookies`，不会因为一次续登丢掉 VPN 线路。
+- 社区接口（ApiHub）的线路顺序固定为 **校内直连 → WebVPN → 云端**。WebVPN 这一级只要求存在 portal 会话，不再要求账号 `mode` 是 WebVPN；校内路由器封掉 10 网段、直连探测失败时，会自动走 VPN，而不是直接落到云端。
+- 旧账号没有 `webvpnCookies` 字段，读取时默认空；WebVPN 模式的旧账号仍按 `mode` 回退使用主会话 jar。
+- 仍未覆盖：portal 会话在社区接口上过期时不会即时续登，请求会落到云端，直到下次主会话续登重新注册。
+
 ## 验证
 
 - `commands/session.rs` 单元测试覆盖服务键唯一性、明确失效触发、格式/网络错误不触发。
