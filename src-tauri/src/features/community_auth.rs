@@ -282,13 +282,27 @@ pub(crate) async fn endpoint_chain(app: &AppHandle, state: &State<'_, AppState>)
     chain
 }
 
+/// Only a JSON object or array is a real ApiHub answer. An expired WebVPN
+/// session answers with its login page at HTTP 200, and an empty or malformed
+/// body carries no data, so neither may count as a hit.
+fn trusted_json(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .filter(|value| value.is_object() || value.is_array())
+}
+
 /// Sends the request built by `build` to the first entry in `endpoints` that
 /// answers. A connection that never opened certainly never reached the server,
 /// so every method may move on; a timeout is only retried for idempotent
-/// requests, because a write may already have been applied.
+/// requests, because a write may already have been applied. A non-JSON body
+/// (proxy login page, empty 204, malformed payload) is treated as a miss so the
+/// next entry gets a chance instead of passing off a login page as success.
+/// `require_json` 为 true 表示读请求：只有可信 JSON 才算命中，代理登录页或空体会继续降级。
+/// 写请求传 false：一旦拿到任何响应就返回，避免在下一级重复执行写操作。
 pub(crate) async fn send_on_chain(
     endpoints: &[Endpoint],
     retry_timeouts: bool,
+    require_json: bool,
     build: impl Fn(&Endpoint) -> Result<reqwest::RequestBuilder, String>,
 ) -> Result<(StatusCode, Value), String> {
     let mut last = "无法连接社区服务，请稍后重试".to_string();
@@ -319,17 +333,48 @@ pub(crate) async fn send_on_chain(
                 continue;
             }
         };
-        if index > 0 {
-            eprintln!("community api: request served by fallback entry #{index}");
-        }
         let status = response.status();
         let bytes = crate::network::limited_bytes(response, MAX_BODY).await?;
-        let body = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
-        };
-        return Ok((status, body));
+        let body = trusted_json(&bytes);
+
+        // 写请求：拿到任何响应就结束，绝不因为状态码或响应体形态降级，避免重复执行。
+        if !require_json {
+            if index > 0 {
+                eprintln!("community api: request served by fallback entry #{index}");
+            }
+            return Ok((status, body.unwrap_or(Value::Null)));
+        }
+
+        // 读请求：4xx 是业务答复（如 404 没有这个组织），原样返回给调用方；
+        // 只有 5xx 才视为这一级不可用，继续尝试下一级。
+        if status.is_client_error() {
+            if index > 0 {
+                eprintln!("community api: request served by fallback entry #{index}");
+            }
+            return Ok((status, body.unwrap_or(Value::Null)));
+        }
+        if status.is_server_error() {
+            eprintln!(
+                "community api: entry #{} answered HTTP {}, falling back",
+                index,
+                status.as_u16()
+            );
+            last = format!("社区服务返回了非预期数据（HTTP {}）", status.as_u16());
+            continue;
+        }
+
+        if let Some(body) = body {
+            if index > 0 {
+                eprintln!("community api: request served by fallback entry #{index}");
+            }
+            return Ok((status, body));
+        }
+        eprintln!(
+            "community api: entry #{} returned non-JSON (HTTP {}), falling back",
+            index,
+            status.as_u16()
+        );
+        last = format!("社区服务返回了非预期数据（HTTP {}）", status.as_u16());
     }
     Err(last)
 }
@@ -397,7 +442,7 @@ async fn me(
     token: &str,
     endpoints: &[Endpoint],
 ) -> Result<Option<(String, Option<String>)>, String> {
-    let (status, body) = send_on_chain(endpoints, true, |endpoint| {
+    let (status, body) = send_on_chain(endpoints, true, true, |endpoint| {
         Ok(client_with(CHECK_TIMEOUT, endpoint)?
             .get(endpoint.url("api/me"))
             .bearer_auth(token))
@@ -446,7 +491,7 @@ fn lookup_seeded(body: &Value) -> bool {
 /// unauthenticated by design: it decides whether the page shows registration
 /// or "welcome back" before any sign-in attempt.
 async fn lookup(student_no: &str, endpoints: &[Endpoint]) -> Result<LookupOutcome, String> {
-    let (status, body) = send_on_chain(endpoints, false, |endpoint| {
+    let (status, body) = send_on_chain(endpoints, false, true, |endpoint| {
         Ok(client_with(CHECK_TIMEOUT, endpoint)?
             .post(endpoint.url("api/auth/register/lookup"))
             .json(&json!({ "studentNo": student_no })))
@@ -578,7 +623,7 @@ async fn sign_in(
     endpoints: &[Endpoint],
     privacy_accepted: Option<bool>,
 ) -> Result<CommunityAuth, SignInError> {
-    let (status, body) = send_on_chain(endpoints, false, |endpoint| {
+    let (status, body) = send_on_chain(endpoints, false, true, |endpoint| {
         let mut payload = json!({
             "studentNo": &credential.student_no,
             "campusCredential": &credential.profile_token,
@@ -703,7 +748,7 @@ async fn register_once(
     if let Some(value) = nickname {
         payload["nickname"] = Value::String(value.clone());
     }
-    let (status, _) = send_on_chain(endpoints, false, |endpoint| {
+    let (status, _) = send_on_chain(endpoints, false, false, |endpoint| {
         Ok(client(endpoint)?
             .post(endpoint.url("api/auth/register"))
             .json(&payload))
@@ -865,6 +910,21 @@ mod tests {
         assert!(!lookup_seeded(&json!({"seeded": true})));
     }
 
+    #[test]
+    fn only_json_objects_and_arrays_count_as_a_hit() {
+        assert_eq!(
+            trusted_json(r#"{"message":"维护中"}"#.as_bytes()),
+            Some(json!({"message": "维护中"}))
+        );
+        assert_eq!(trusted_json(br#"[{"id":1}]"#), Some(json!([{"id": 1}])));
+        // An expired WebVPN session answers with its login page at HTTP 200.
+        assert!(trusted_json(b"<!doctype html><html>login</html>").is_none());
+        assert!(trusted_json(b"").is_none());
+        assert!(trusted_json(b"null").is_none());
+        assert!(trusted_json(br#""ok""#).is_none());
+        assert!(trusted_json(b"not json").is_none());
+    }
+
     /// Live probe: signs in to ApiHub with the saved account's profile token.
     /// It prints the HTTP result and nickname, never the token or student data.
     #[tokio::test]
@@ -927,7 +987,7 @@ mod tests {
             ),
             Err(error) => println!("lookup error: {error}"),
         }
-        let (status, body) = send_on_chain(&endpoints, false, |endpoint| {
+        let (status, body) = send_on_chain(&endpoints, false, true, |endpoint| {
             Ok(client(endpoint)?
                 .post(endpoint.url("api/auth/login"))
                 .json(&json!({

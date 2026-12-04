@@ -1,5 +1,6 @@
 //! Shared infrastructure: paths, config, persistence, transport and credentials.
 
+pub(crate) mod applog;
 pub(crate) mod cache;
 pub(crate) mod config;
 pub(crate) mod entrypoints;

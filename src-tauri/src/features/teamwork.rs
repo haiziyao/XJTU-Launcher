@@ -13,6 +13,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, State, WebviewWindow};
+use xjtu_login_core::{AccessMode, ContextLogin};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// A 25 MB file can take longer than the 20-second API budget; uploads and
@@ -294,8 +295,11 @@ async fn request(
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
     let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
-    let (status, value) =
-        crate::features::community_auth::send_on_chain(&endpoints, retry_timeouts, |endpoint| {
+    let (status, value) = crate::features::community_auth::send_on_chain(
+        &endpoints,
+        retry_timeouts,
+        retry_timeouts,
+        |endpoint| {
             let mut builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
                 .request(method.clone(), endpoint.url(path))
                 .bearer_auth(&token)
@@ -307,8 +311,9 @@ async fn request(
                 builder = builder.json(body);
             }
             Ok(builder)
-        })
-        .await?;
+        },
+    )
+    .await?;
     if status.is_success() {
         return Ok(payload(value));
     }
@@ -1025,50 +1030,215 @@ pub(crate) async fn teamwork_delete_file(
     .await
 }
 
-/// Leader-only: hand the saved 思源学堂 cookie session to ApiHub so the server
-/// can upload and download on the group's behalf. The cookie stays inside this
-/// call; it is never returned to the page or written to logs.
-#[tauri::command]
-pub(crate) async fn teamwork_bind_storage(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: State<'_, crate::AppState>,
-    org_id: String,
-) -> Result<(), String> {
-    crate::main_only(&window)?;
-    let org_id = path_part(&org_id, "组织标识")?;
-    let snapshot = state
-        .login()
-        .snapshot()
-        .await
-        .map_err(|_| "请先在校园服务里登录思源学堂".to_string())?;
-    let cookies = snapshot
+/// Read the saved 思源学堂 cookie session from the active account. The cookie
+/// stays inside this call; it is never returned to the page or written to logs.
+async fn lms_cookies(state: &State<'_, crate::AppState>) -> Result<Option<String>, String> {
+    let snapshot = match state.login().snapshot().await {
+        Ok(snapshot) => snapshot,
+        // No active account yet: the unattended renewal reports the real reason.
+        Err(_) => return Ok(None),
+    };
+    Ok(snapshot
         .account
         .sites
         .get("lms")
         .and_then(|site| site.cookies.as_deref())
         .map(str::trim)
         .filter(|cookies| !cookies.is_empty())
-        .ok_or_else(|| "请先在校园服务里登录思源学堂".to_string())?
-        .to_string();
-    let body = json!({ "cookies": cookies, "expiresAt": Value::Null });
+        .map(str::to_string))
+}
+
+/// Run the app's existing unattended LMS login with the account's saved
+/// password. Only a missing password needs the user to act; every other
+/// failure keeps its original wording so the page can show it as-is.
+async fn renew_lms_for_storage(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+) -> Result<(), String> {
+    crate::commands::session::renew_lms_session(app, state, None)
+        .await
+        .map_err(|error| {
+            if error.contains("未保存密码") || error.contains("无法自动登录思源学堂")
+            {
+                "无法自动登录思源学堂，请在账号设置中保存密码".into()
+            } else {
+                error
+            }
+        })
+}
+
+/// Send one cookie session to ApiHub. The server verifies it immediately and
+/// returns `{status}`; the cookie never leaves the request.
+async fn save_storage_session(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    org_id: &str,
+    cookies: &str,
+) -> Result<Value, String> {
     request(
-        &app,
-        &state,
+        app,
+        state,
         Method::PUT,
         &format!("/api/team/organizations/{org_id}/storage/session"),
         &[],
-        Some(body),
+        Some(json!({ "cookies": cookies, "expiresAt": Value::Null })),
         false,
     )
-    .await?;
-    Ok(())
+    .await
+}
+
+/// Ask ApiHub to check the stored leader session against 思源 immediately.
+async fn check_storage_request(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    org_id: &str,
+) -> Result<Value, String> {
+    request(
+        app,
+        state,
+        Method::POST,
+        &format!("/api/team/organizations/{org_id}/storage/check"),
+        &[],
+        None,
+        false,
+    )
+    .await
+}
+
+/// `status` is the new field; `leaderToken` keeps older responses readable.
+fn saved_status(value: &Value) -> Option<&str> {
+    value
+        .get("status")
+        .and_then(Value::as_str)
+        .or_else(|| value.get("leaderToken").and_then(Value::as_str))
+}
+
+/// Best effort: log in to the LMS over the direct route and return only its
+/// cookies. Used when the saved site snapshot is WebVPN-scoped; any failure
+/// (off campus, captcha, timeout) returns `None` and the caller keeps the old
+/// snapshot so the server can report its own reason.
+async fn direct_lms_cookies(app: &AppHandle, state: &State<'_, crate::AppState>) -> Option<String> {
+    let snapshot = state.login().snapshot().await.ok()?;
+    let account = &snapshot.account;
+    let password = account.password.as_ref()?.0.clone();
+    let username = account
+        .student_id
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| account.username.clone());
+    let visitor = crate::state::device_visitor(app).ok()?;
+    let mut ctx = ContextLogin::new(username, Some(password));
+    ctx.set_device_id(&visitor).ok()?;
+    ctx.set_mode(AccessMode::Direct);
+    tokio::time::timeout(Duration::from_secs(15), ctx.login())
+        .await
+        .ok()?
+        .ok()?;
+    let jar = ctx.export_cookies(AccessMode::Direct).ok()?;
+    let entries: Vec<Value> = serde_json::from_str(&jar).ok()?;
+    let lms: Vec<Value> = entries
+        .into_iter()
+        .filter(|entry| {
+            let domain = entry.get("domain").cloned().unwrap_or_default().to_string();
+            domain.contains("lms.xjtu.edu.cn") || domain.contains("media.xjtu.edu.cn")
+        })
+        .collect();
+    if lms.is_empty() {
+        return None;
+    }
+    serde_json::to_string(&lms).ok()
+}
+
+/// Leader-only: hand the saved 思源学堂 cookie session to ApiHub so the server
+/// can upload and download on the group's behalf. If the saved session is
+/// missing or the server reports it expired, the existing unattended LMS login
+/// renews it and binding is retried once. The cookie stays inside this call.
+#[tauri::command]
+pub(crate) async fn teamwork_bind_storage(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, crate::AppState>,
+    org_id: String,
+) -> Result<Value, String> {
+    crate::main_only(&window)?;
+    let org_id = path_part(&org_id, "组织标识")?;
+    // Binding writes through the community token; check that first so a
+    // missing community login is reported before an LMS login is attempted.
+    access_token(&state).await?;
+
+    let mut cookies = match lms_cookies(&state).await? {
+        Some(cookies) => cookies,
+        None => {
+            renew_lms_for_storage(&app, &state).await?;
+            lms_cookies(&state)
+                .await?
+                .ok_or_else(|| "无法获取思源学堂会话，请稍后重试".to_string())?
+        }
+    };
+    let mut saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
+    // The server just verified the new session. If it says expired, the local
+    // cookie is stale: renew once and bind again, but never loop.
+    if saved_status(&saved) != Some("active") {
+        if let Some(direct) = direct_lms_cookies(&app, &state).await {
+            cookies = direct;
+            saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
+        }
+    }
+    if saved_status(&saved) != Some("active") {
+        renew_lms_for_storage(&app, &state).await?;
+        cookies = lms_cookies(&state)
+            .await?
+            .ok_or_else(|| "无法获取思源学堂会话，请稍后重试".to_string())?;
+        saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
+    }
+
+    // Explicitly call the check command's request once more so the page gets a
+    // fresh, directly actionable status even if the PUT response is missing.
+    let status = match check_storage_request(&app, &state, &org_id).await {
+        Ok(value) => value
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| saved_status(&saved).map(str::to_string)),
+        Err(_) => saved_status(&saved).map(str::to_string),
+    };
+    let status = match status.as_deref() {
+        Some("active") => "active",
+        _ => "expired",
+    };
+    Ok(json!({ "status": status }))
+}
+
+/// Any member can ask ApiHub to test the leader's stored 思源 session right now.
+#[tauri::command]
+pub(crate) async fn teamwork_check_storage(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, crate::AppState>,
+    org_id: String,
+) -> Result<Value, String> {
+    crate::main_only(&window)?;
+    let org_id = path_part(&org_id, "组织标识")?;
+    check_storage_request(&app, &state, &org_id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn storage_status_prefers_status_then_leader_token() {
+        assert_eq!(
+            saved_status(&json!({"status": "active", "leaderToken": "expired"})),
+            Some("active")
+        );
+        assert_eq!(
+            saved_status(&json!({"leaderToken": "expired"})),
+            Some("expired")
+        );
+        assert_eq!(saved_status(&json!({})), None);
+    }
 
     #[test]
     fn unwraps_data_envelopes_only_when_present() {

@@ -95,6 +95,13 @@
   - 未实现：`/api/team` 接口（后端未上线，契约见 [API.md](docs/design/team-work-v1/API.md)）；把 `demo.ts` 换成 `bridge` 读取；新建待办、上传、下载、改名、删除、导出 `.md`；组织选择页；标签与筛选；社区登录态复用。
   - 写操作接入时必须按「先预览、用户要求、再确认」处理，失败不自动重试。
 
+- [ ] **思源网盘插件（cn.xjtu.lms-drive）**（进行中，待真机验收）
+  - 2026-12-02 实现、2026-12-04 补充分片下载与 WebDAV 开关：个人资源库浏览、搜索、类型筛选、排序、分页；上传（≤400 MB 整文件，更大自动分片）、分片合并下载、新建文件夹、重命名（分片除外）、删除（分片整组）、关联处反查。
+  - WebDAV 网关：只监听 `127.0.0.1`，Basic Auth，本地虚拟目录，浏览/上传/下载/新建/删除/移动；分片文件按顺序流式合并下载。
+  - 默认关闭；插件中心开关与插件页底部「启用思源网盘 / 在侧栏显示」都能控制入口。
+  - 待真机验收：Finder 挂载、真实账号上传/下载/删除、2 GB 分片下载、Windows。
+  - v1 已知限制：分片文件不支持重命名；跨文件夹 MOVE 只改本地索引；无断点续传/Range；锁不持久化；索引最多 5000 项、32 层。
+
 - [ ] **资料库插件（cn.xjtu.library）**（进行中）
   - 2026-11-18 用户决定：侧栏独立入口、内置插件、默认启用；插件内可配置多个资料源；索引要**动态更新**，不做构建期快照。
   - 已实现：`features/library.rs` 只请求 `https://zyxf.top/api/folders/tree`（约 88 KB 元信息），缓存到 `~/.xjtu-launcher/cache/library/zyxf.json`，超过 24 小时或手动「同步」时刷新，离线继续用缓存；命令 `library_overview` / `library_facets` / `library_search` / `library_refresh`；页面 `LibraryView.vue`；只读工具 `library_search` 同时供本地 Agent 与个人页 MCP 端点使用。

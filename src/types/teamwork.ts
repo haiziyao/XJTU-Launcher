@@ -107,17 +107,30 @@ export interface TeamFileDownload {
   size: number;
 }
 
+/** 组长思源会话状态：active 可用，expired 已失效，missing 还没授权。 */
+export type TeamLeaderToken = 'active' | 'expired' | 'missing';
+
 export interface TeamStorage {
   /** 存储来源，当前服务端默认 `syxt-media`。 */
   kind: string;
   fileCount: number;
   totalBytes: number;
-  /** missing：组长还没有把思源网盘授权给服务端。 */
-  leaderToken: 'active' | 'expired' | 'missing';
+  /** missing：组长还没有把思源网盘授权给服务端；其余以服务端实际校验结果为准。 */
+  leaderToken: TeamLeaderToken;
   /** 令牌到期日，`YYYY-MM-DD`；没有令牌时为 null。 */
   expiresAt: string | null;
   /** 最近一次同步时间，`YYYY-MM-DD HH:MM`；从未同步为空。 */
   lastSyncAt: string | null;
+}
+
+/** 「测试连接」的返回；任一成员都可以调用。 */
+export interface TeamStorageCheck {
+  status: TeamLeaderToken;
+}
+
+/** 授权成功后服务端当场校验的结果；授权已经保存，不会是 missing。 */
+export interface TeamStorageBindResult {
+  status: Exclude<TeamLeaderToken, 'missing'>;
 }
 
 /** 新建 / 编辑实验记录的请求体，与 `ExperimentInput` 一致。 */

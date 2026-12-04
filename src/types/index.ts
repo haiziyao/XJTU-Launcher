@@ -19,4 +19,5 @@ export * from './storage';
 export * from './icons';
 export * from './httpPanel';
 export * from './teamwork';
+export * from './lmsDrive';
 export * from './admin';

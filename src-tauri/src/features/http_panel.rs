@@ -7,7 +7,7 @@
 //! `accessToken` 不落盘、不进日志；返回给页面的响应体与响应头都会把完整
 //! token 替换成 `****abcd`。关闭面板时页面调用 `http_panel_clear` 清空。
 
-use crate::{accounts, context::LoginContext, identity::auth};
+use crate::{accounts, commands::session, context::LoginContext, identity::auth};
 use reqwest::{header::HeaderMap, Client, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -100,6 +100,55 @@ async fn valid_profile(
     app_state: &tauri::State<'_, crate::AppState>,
 ) -> Result<crate::commands::session::ProfileCredential, String> {
     crate::commands::session::profile_credential(app, app_state).await
+}
+
+/// Saved value for one template marker. The 学籍 markers are resolved earlier
+/// through `valid_profile`, which already renews an expired JWT.
+fn marker_value(account: &accounts::Account, marker: &str) -> Option<String> {
+    match marker {
+        "{{campusToken}}" => Some(account.token.clone()),
+        "{{portalToken}}" => account
+            .sites
+            .get("portal")
+            .and_then(|site| site.token.clone()),
+        "{{couponToken}}" => account
+            .sites
+            .get("coupon")
+            .and_then(|site| site.token.clone()),
+        "{{lmsCookie}}" => account
+            .sites
+            .get("lms")
+            .and_then(|site| site.cookies.clone()),
+        _ => None,
+    }
+}
+
+/// True when a template credential is absent, empty or visibly expired. A
+/// cookie jar is not a JWT, so only its presence can be checked locally.
+fn marker_needs_renewal(marker: &str, value: Option<&str>) -> bool {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return true;
+    };
+    marker != "{{lmsCookie}}" && session::jwt_expired(value)
+}
+
+/// Name the credential a failed renewal needs, so the page never tells the
+/// user to open some other page instead.
+fn renew_failure(label: &str, error: String) -> String {
+    let hint = if error.contains("未保存密码") || error.contains("无法自动登录") {
+        "需要保存密码"
+    } else if error.contains("手动")
+        || error.contains("验证码")
+        || error.contains("二次验证")
+        || error.contains("MFA")
+    {
+        "需要完成验证码或二次验证"
+    } else if error.contains("学籍") {
+        "需要学籍授权"
+    } else {
+        "需要保存密码或完成验证码/二次验证"
+    };
+    format!("缺少{label}，自动续期失败（{hint}）：{error}")
 }
 
 fn json_object(body: Option<&str>) -> Result<serde_json::Map<String, Value>, String> {
@@ -479,66 +528,62 @@ pub(crate) async fn http_panel_request(
             value.contains("{{campusCredential}}") || value.contains("{{profileToken}}")
         });
     let profile_token = if uses_profile {
-        Some(valid_profile(&app, &app_state).await?.token)
+        let token = valid_profile(&app, &app_state)
+            .await
+            .map_err(|error| format!("缺少学籍 token（学籍授权），自动续期失败：{error}"))?;
+        secrets.push(token.token.clone());
+        Some(token.token)
     } else {
         None
     };
+    if let Some(token) = &profile_token {
+        body_text = body_text.replace("{{campusCredential}}", token);
+        body_text = body_text.replace("{{profileToken}}", token);
+        for (_, header) in headers.iter_mut() {
+            *header = header.replace("{{campusCredential}}", token);
+            *header = header.replace("{{profileToken}}", token);
+        }
+    }
 
-    // Resolve system markers only when the request actually uses them.
-    let account = ctx.snapshot().await.ok().map(|snapshot| snapshot.account);
-    let marker_tokens: Vec<(&str, &str, Option<String>)> = vec![
-        ("{{campusCredential}}", "学籍 token", profile_token.clone()),
-        ("{{profileToken}}", "学籍 token", profile_token),
-        (
-            "{{campusToken}}",
-            "校园业务 token",
-            account.as_ref().map(|account| account.token.clone()),
-        ),
+    // Resolve system markers only when the request actually uses them. A
+    // missing or visibly expired credential is renewed once through the shared
+    // session layer, then re-read from the refreshed account snapshot.
+    let mut account = ctx.snapshot().await.ok().map(|snapshot| snapshot.account);
+    let marker_tokens: [(&str, &str, session::Service); 4] = [
+        ("{{campusToken}}", "校园业务 token", session::Service::Main),
         (
             "{{portalToken}}",
             "一网通办 token",
-            account.as_ref().and_then(|account| {
-                account
-                    .sites
-                    .get("portal")
-                    .and_then(|site| site.token.clone())
-            }),
+            session::Service::Portal,
         ),
-        (
-            "{{couponToken}}",
-            "加餐券 token",
-            account.as_ref().and_then(|account| {
-                account
-                    .sites
-                    .get("coupon")
-                    .and_then(|site| site.token.clone())
-            }),
-        ),
-        (
-            "{{lmsCookie}}",
-            "思源学堂会话",
-            account.as_ref().and_then(|account| {
-                account
-                    .sites
-                    .get("lms")
-                    .and_then(|site| site.cookies.clone())
-            }),
-        ),
+        ("{{couponToken}}", "加餐券 token", session::Service::Coupon),
+        ("{{lmsCookie}}", "思源学堂会话", session::Service::Lms),
     ];
-    let used_flags: Vec<bool> = marker_tokens
-        .iter()
-        .map(|(marker, _, _)| {
-            body_text.contains(marker) || headers.iter().any(|(_, value)| value.contains(marker))
-        })
-        .collect();
-    for ((marker, label, value), used) in marker_tokens.into_iter().zip(used_flags) {
+    let mut renewed: Vec<session::Service> = Vec::new();
+    for (marker, label, service) in marker_tokens {
+        let used =
+            body_text.contains(marker) || headers.iter().any(|(_, value)| value.contains(marker));
         if !used {
             continue;
         }
+        let mut value = account
+            .as_ref()
+            .and_then(|account| marker_value(account, marker));
+        if marker_needs_renewal(marker, value.as_deref()) && !renewed.contains(&service) {
+            let seen = Some(ctx.revision(service.key()));
+            session::renew(&app, &app_state, service, seen)
+                .await
+                .map_err(|error| renew_failure(label, error))?;
+            renewed.push(service);
+            account = ctx.snapshot().await.ok().map(|snapshot| snapshot.account);
+            value = account
+                .as_ref()
+                .and_then(|account| marker_value(account, marker));
+        }
         let token = value
-            .map(|token| token.trim().to_string())
-            .filter(|token| !token.is_empty())
-            .ok_or_else(|| format!("当前账号没有{label}，请先打开对应页面刷新"))?;
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("缺少{label}，自动续期后仍不可用"))?;
         body_text = body_text.replace(marker, &token);
         for (_, header) in headers.iter_mut() {
             *header = header.replace(marker, &token);
@@ -777,6 +822,53 @@ mod tests {
         assert!(pairs
             .iter()
             .any(|(name, value)| name == "content-type" && value == "application/json"));
+    }
+
+    #[test]
+    fn missing_or_expired_credentials_ask_for_one_renewal() {
+        use base64::Engine;
+        let jwt = |exp: i64| {
+            let payload = serde_json::to_vec(&json!({ "exp": exp })).unwrap();
+            format!(
+                "x.{}.y",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
+            )
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        // Missing or blank values need renewal.
+        assert!(marker_needs_renewal("{{campusToken}}", None));
+        assert!(marker_needs_renewal("{{portalToken}}", Some("   ")));
+        // A non-JWT value cannot be judged locally, so presence is enough.
+        assert!(!marker_needs_renewal(
+            "{{couponToken}}",
+            Some("plain-token")
+        ));
+        // An expired JWT is visibly stale; a fresh one is not.
+        assert!(marker_needs_renewal(
+            "{{campusToken}}",
+            Some(jwt(now - 60).as_str())
+        ));
+        assert!(!marker_needs_renewal(
+            "{{campusToken}}",
+            Some(jwt(now + 3600).as_str())
+        ));
+        // A cookie jar is not a JWT.
+        assert!(!marker_needs_renewal(
+            "{{lmsCookie}}",
+            Some("JSESSIONID=abc")
+        ));
+    }
+
+    #[test]
+    fn renewal_errors_name_the_missing_credential() {
+        let password = renew_failure("校园业务 token", "此账号未保存密码，无法自动登录".into());
+        assert!(password.contains("缺少校园业务 token"));
+        assert!(password.contains("保存密码"));
+        let captcha = renew_failure("一网通办 token", "校园会话需要手动重新登录".into());
+        assert!(captcha.contains("验证码"));
     }
 
     #[test]

@@ -67,6 +67,7 @@ import DesktopPetView from './features/appearance/DesktopPetView.vue';
 import FontBeautifyView from './features/appearance/FontBeautifyView.vue';
 import LibraryView from './features/library/LibraryView.vue';
 import TeamWorkView from './features/teamwork/TeamWorkView.vue';
+import LmsDriveView from './features/lms-drive/LmsDriveView.vue';
 import AdminView from './features/admin/AdminView.vue';
 import type { CaptureTarget } from './features/plugins/capture/target';
 import EmptyState from './components/ui/EmptyState.vue';
@@ -140,6 +141,7 @@ watch(() => config.value.accent, applyAccent, { immediate: true });
 // are still loaded while it is off so turning it on applies them at once.
 const fontSettings = ref<FontPluginSettings>(DEFAULT_FONT_SETTINGS);
 const fontPluginEnabled = computed(() => !config.value.disabledPlugins.includes(FONT_PLUGIN_ID));
+const LMS_DRIVE_PLUGIN_ID = 'cn.xjtu.lms-drive';
 watch(
   [fontSettings, fontPluginEnabled],
   ([settings, enabled]) => void applyFonts(settings, enabled),
@@ -756,6 +758,12 @@ async function togglePlugin(id: string) {
     scheduleError.value = '';
   }
 }
+/** 插件页内的「关闭插件」开关：关闭后回到主页，入口从侧栏消失。 */
+async function disablePlugin(id: string) {
+  if (!config.value.disabledPlugins.includes(id)) await togglePlugin(id);
+  if (route.value === id) route.value = 'home';
+}
+
 async function refreshTimetable() {
   if (scheduleLoading.value || !timetableEnabled.value || !account.value.connected) return;
   const generation = accountGeneration;
@@ -1061,6 +1069,7 @@ onBeforeUnmount(() => {
               activePlugin?.page.type === 'pptCapture' ||
               activePlugin?.page.type === 'library' ||
               activePlugin?.page.type === 'teamWork' ||
+              activePlugin?.page.type === 'lmsDrive' ||
               activePlugin?.page.type === 'admin',
           }"
         >
@@ -1187,6 +1196,13 @@ onBeforeUnmount(() => {
               />
               <LibraryView v-else-if="activePlugin?.page.type === 'library'" />
               <TeamWorkView v-else-if="activePlugin?.page.type === 'teamWork'" />
+              <LmsDriveView
+                v-else-if="activePlugin?.page.type === 'lmsDrive'"
+                :sidebar-visible="!config.sidebarHiddenPlugins.includes(LMS_DRIVE_PLUGIN_ID)"
+                :saving-plugin="saving || !configLoaded"
+                @toggle-sidebar="togglePluginSidebar(activePlugin.id)"
+                @disable-plugin="disablePlugin(activePlugin.id)"
+              />
               <AdminView v-else-if="activePlugin?.page.type === 'admin'" :key="campusScope" />
               <HttpPanelView
                 v-else-if="activePlugin?.page.type === 'httpPanel'"

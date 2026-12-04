@@ -493,7 +493,7 @@ async fn direct_login_page(
     Err("自动登录需要验证码，请稍后重试或手动登录".into())
 }
 
-const HELLO_LOGIN: &str = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=966&redirectUri=http%3A%2F%2Fhello.xjtu.edu.cn%2Fyingxin%2Flogin%2Fxjtu%2Foauth%2Fpc&responseType=code&scope=user_info&state=pc";
+const HELLO_LOGIN: &str = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=966&redirectUri=https%3A%2F%2Fhello.xjtu.edu.cn%2Fyingxin%2Flogin%2Fxjtu%2Foauth%2Fpc&responseType=code&scope=user_info&state=pc";
 
 /// Signs in to the profile (hello) system and returns its cookie jar, bearer
 /// token and the JWT-provided system type. The token is not logged.

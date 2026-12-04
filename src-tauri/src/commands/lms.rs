@@ -1,7 +1,7 @@
 //! Tauri commands for the lms domain.
 
 use super::network::open_campus_url;
-use super::school::{require_school_feature, school_account};
+use super::school::{require_school_feature, run_lms_read_with_renew};
 use crate::*;
 use tauri::WebviewWindow;
 
@@ -15,10 +15,10 @@ pub(crate) async fn lms_open_file(
     main_only(&window)?;
     require_school_feature(&app, "lms")?;
     let _service_guard = state.school_lock.lock().await;
-    let (account, _) = school_account(&app, &state).await?;
-    let url = school::lms::Client::connect(&account)?
-        .open_file(upload_id)
-        .await?;
+    let url = run_lms_read_with_renew(&app, &state, None, |client| async move {
+        client.open_file(upload_id).await
+    })
+    .await?;
     open_campus_url(&app, &state, url).await
 }
 
@@ -38,11 +38,14 @@ pub(crate) async fn lms_save_file(
         return Err("请选择有效的保存位置".into());
     }
     // No school lock here: the body comes from the public media host and a
-    // large download must not block other campus queries for minutes.
-    let (account, _) = school_account(&app, &state).await?;
-    school::lms::Client::connect(&account)?
-        .save_file(upload_id, &path)
-        .await
+    // large download must not block other campus queries for minutes. The
+    // session is checked and renewed before any bytes are written.
+    let download = path.clone();
+    run_lms_read_with_renew(&app, &state, None, |client| {
+        let path = download.clone();
+        async move { client.save_file(upload_id, &path).await }
+    })
+    .await
 }
 
 /// Resolve the direct replay videos for one lesson. The addresses are
@@ -58,8 +61,8 @@ pub(crate) async fn lms_replay_videos(
     main_only(&window)?;
     require_school_feature(&app, "lms")?;
     let _service_guard = state.school_lock.lock().await;
-    let (account, _) = school_account(&app, &state).await?;
-    school::lms::Client::connect(&account)?
-        .replay_videos(activity)
-        .await
+    run_lms_read_with_renew(&app, &state, None, |client| async move {
+        client.replay_videos(activity).await
+    })
+    .await
 }

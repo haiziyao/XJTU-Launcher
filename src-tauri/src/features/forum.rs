@@ -107,7 +107,7 @@ async fn get(
 ) -> Result<Value, String> {
     let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
     let (status, value) =
-        crate::features::community_auth::send_on_chain(&endpoints, true, |endpoint| {
+        crate::features::community_auth::send_on_chain(&endpoints, true, true, |endpoint| {
             let builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
                 .request(Method::GET, endpoint.url(path))
                 .header(reqwest::header::ACCEPT, "application/json");

@@ -507,6 +507,7 @@ it('ships the optional inventions and the developer and admin tools off by defau
     'cn.xjtu.desktop-pet',
     'cn.xjtu.font-beautify',
     'cn.xjtu.team-work',
+    'cn.xjtu.lms-drive',
     'cn.xjtu.http-panel',
     'cn.xjtu.admin',
   ]);

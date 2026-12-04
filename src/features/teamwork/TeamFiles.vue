@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { ask, open } from '@tauri-apps/plugin-dialog';
 import { Download, LoaderCircle, Search, Trash2, Upload } from 'lucide-vue-next';
 import type { TeamFile, TeamStorage } from '../../types';
@@ -32,11 +32,28 @@ const query = ref('');
 const kind = ref<'all' | FileKind>('all');
 const uploading = ref(false);
 const binding = ref(false);
+const checking = ref(false);
+const autoBinding = ref(false);
 const downloading = ref('');
 const deleting = ref('');
 const busy = computed(
-  () => uploading.value || binding.value || !!downloading.value || !!deleting.value,
+  () =>
+    uploading.value ||
+    binding.value ||
+    checking.value ||
+    autoBinding.value ||
+    !!downloading.value ||
+    !!deleting.value,
 );
+
+const status = computed(() => props.storage.leaderToken);
+const statusText = computed(() => {
+  if (status.value === 'active') {
+    return props.storage.expiresAt ? `会话有效，${props.storage.expiresAt} 到期` : '会话有效';
+  }
+  if (status.value === 'expired') return '会话已失效，需要组长重新授权';
+  return '尚未授权';
+});
 
 const kinds: { id: 'all' | FileKind; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -127,13 +144,37 @@ async function remove(item: TeamFile) {
   }
 }
 
-/** 组长把当前账号保存的思源会话交给服务端；cookie 不经过页面。 */
+/** 任一成员都能让服务端立即校验组长会话，结果直接反馈。 */
+async function checkConnection() {
+  if (busy.value || !props.orgId) return;
+  checking.value = true;
+  try {
+    const result = await bridge.teamworkCheckStorage(props.orgId);
+    if (result.status === 'active') {
+      emit('notice', '连接正常，组长会话有效');
+    } else if (result.status === 'expired') {
+      emit('error', '组长会话已失效，需要组长重新授权');
+    } else {
+      emit('error', '尚未授权思源网盘');
+    }
+    emit('refresh');
+  } catch (value) {
+    emit('error', errorText(value));
+  } finally {
+    checking.value = false;
+  }
+}
+
+/** 组长把当前账号的思源会话交给服务端；cookie 不经过页面。 */
 async function bindStorage() {
   if (!props.isLeader || busy.value) return;
   binding.value = true;
   try {
-    await bridge.teamworkBindStorage(props.orgId);
-    emit('notice', '思源网盘授权已更新');
+    const result = await bridge.teamworkBindStorage(props.orgId);
+    emit(
+      'notice',
+      result.status === 'active' ? '授权成功，会话有效' : '授权成功，但思源拒绝了这个会话',
+    );
     emit('refresh');
   } catch (value) {
     emit('error', errorText(value));
@@ -142,6 +183,23 @@ async function bindStorage() {
   }
 }
 
+/**
+ * 进入文件页时如果组长会话不是有效状态，就在后台用账号保存的密码自动续期
+ * 思源登录并重新绑定一次。失败保持原状态，不弹错误，用户仍可手动授权。
+ */
+onMounted(async () => {
+  if (!props.isLeader || !props.orgId || props.storage.leaderToken === 'active') return;
+  autoBinding.value = true;
+  try {
+    await bridge.teamworkBindStorage(props.orgId);
+    emit('refresh');
+  } catch {
+    /* 自动重绑失败不打扰；状态维持原样，等用户手动授权或测试连接 */
+  } finally {
+    autoBinding.value = false;
+  }
+});
+
 defineExpose({ upload });
 </script>
 
@@ -149,19 +207,22 @@ defineExpose({ upload });
   <div class="tw-scroll">
     <div class="tw-storage">
       <span>思源学堂网盘</span><span class="sep"></span>
-      <span>{{ storage.fileCount }} 个文件 · {{ formatSize(storage.totalBytes) }}</span>
+      <span class="tw-token" :class="status">
+        <span class="tw-token-dot" aria-hidden="true"></span>
+        <span>{{ statusText }}</span>
+      </span>
       <span class="sep"></span>
-      <span v-if="storage.leaderToken === 'active'">
-        组长令牌有效{{ storage.expiresAt ? `，${storage.expiresAt} 到期` : '' }}
+      <span>{{ storage.fileCount }} 个文件 · {{ formatSize(storage.totalBytes) }}</span>
+      <span class="tw-storage-actions">
+        <UiButton size="sm" :disabled="busy" @click="checkConnection">
+          <LoaderCircle v-if="checking" :size="13" class="spinning" />
+          <span>{{ checking ? '测试中…' : '测试连接' }}</span>
+        </UiButton>
+        <UiButton v-if="isLeader" size="sm" :disabled="busy" @click="bindStorage">
+          <LoaderCircle v-if="binding" :size="13" class="spinning" />
+          <span>{{ binding ? '授权中…' : '授权思源网盘' }}</span>
+        </UiButton>
       </span>
-      <span v-else-if="storage.leaderToken === 'expired'" class="expired">
-        组长令牌已过期，需要组长重新授权
-      </span>
-      <span v-else class="expired">尚未授权思源网盘</span>
-      <UiButton v-if="isLeader" size="sm" class="tw-bind" :disabled="busy" @click="bindStorage">
-        <LoaderCircle v-if="binding" :size="13" class="spinning" />
-        <span>{{ binding ? '授权中…' : '授权思源网盘' }}</span>
-      </UiButton>
     </div>
 
     <div class="tw-tools">
@@ -266,10 +327,39 @@ defineExpose({ upload });
   height: 11px;
   background: var(--border);
 }
-.tw-storage .expired {
+.tw-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tw-token-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.tw-token.active {
+  color: var(--success-text);
+}
+.tw-token.active .tw-token-dot {
+  background: var(--success);
+}
+.tw-token.expired {
   color: var(--danger);
 }
-.tw-storage .tw-bind {
+.tw-token.expired .tw-token-dot {
+  background: var(--danger);
+}
+.tw-token.missing {
+  color: var(--text-tertiary);
+}
+.tw-token.missing .tw-token-dot {
+  background: var(--text-tertiary);
+}
+.tw-storage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 .tw-tools {

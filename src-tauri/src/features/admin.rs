@@ -81,6 +81,13 @@ fn search_term(raw: Option<String>) -> Result<Option<String>, String> {
     Ok((!value.is_empty()).then(|| value.to_string()))
 }
 
+/// Surface the reason ApiHub puts in its error envelope instead of the bare
+/// status code. 401/403 keep their dedicated messages in `request`.
+fn status_error(status: StatusCode, value: &Value) -> String {
+    crate::network::server_reason(value)
+        .unwrap_or_else(|| format!("社区服务请求失败（HTTP {}）", status.as_u16()))
+}
+
 async fn request(
     app: &AppHandle,
     state: &State<'_, crate::AppState>,
@@ -92,8 +99,11 @@ async fn request(
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
     let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
-    let (status, value) =
-        crate::features::community_auth::send_on_chain(&endpoints, retry_timeouts, |endpoint| {
+    let (status, value) = crate::features::community_auth::send_on_chain(
+        &endpoints,
+        retry_timeouts,
+        retry_timeouts,
+        |endpoint| {
             let mut builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
                 .request(method.clone(), endpoint.url(path))
                 .bearer_auth(&token)
@@ -105,13 +115,14 @@ async fn request(
                 builder = builder.json(body);
             }
             Ok(builder)
-        })
-        .await?;
+        },
+    )
+    .await?;
     match status {
         StatusCode::UNAUTHORIZED => Err("登录已失效，请重新登录社区".into()),
         StatusCode::FORBIDDEN => Err("当前账号不是管理员".into()),
         status if status.is_success() => Ok(payload(value)),
-        status => Err(format!("社区服务请求失败（HTTP {}）", status.as_u16())),
+        status => Err(status_error(status, &value)),
     }
 }
 
@@ -397,5 +408,25 @@ mod tests {
             Some("梧桐")
         );
         assert!(search_term(Some("x".repeat(MAX_QUERY_CHARS + 1))).is_err());
+    }
+
+    #[test]
+    fn status_errors_prefer_the_server_envelope_reason() {
+        assert_eq!(
+            status_error(StatusCode::BAD_REQUEST, &json!({"message": "学号已被禁用"})),
+            "学号已被禁用"
+        );
+        assert_eq!(
+            status_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &json!({"error": "数据库繁忙"})
+            ),
+            "数据库繁忙"
+        );
+        // No readable reason: keep the existing status-code message.
+        assert_eq!(
+            status_error(StatusCode::INTERNAL_SERVER_ERROR, &json!({"code": 1})),
+            "社区服务请求失败（HTTP 500）"
+        );
     }
 }
