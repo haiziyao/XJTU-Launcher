@@ -1281,7 +1281,15 @@ pub(crate) async fn lms_drive_list(
     query: DriveListQuery,
 ) -> Result<DrivePage, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
+    list_inner(&app, &state, query).await
+}
+
+pub(crate) async fn list_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    query: DriveListQuery,
+) -> Result<DrivePage, String> {
+    ensure_enabled(app)?;
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query.page_size.unwrap_or(50).clamp(1, PAGE_LIMIT);
     let parent = query.parent_id.unwrap_or(0);
@@ -1302,7 +1310,7 @@ pub(crate) async fn lms_drive_list(
         "sortPredicate": sort,
         "reverse": reverse,
     });
-    let result = run_with_context(&app, &state, |ctx| {
+    let result = run_with_context(app, state, |ctx| {
         let conditions = conditions.clone();
         async move {
             ctx.api()
@@ -1324,10 +1332,19 @@ pub(crate) async fn lms_drive_storage(
     state: State<'_, crate::AppState>,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
-    run_with_context(&app, &state, |ctx| async move {
-        ctx.api().lms().storage().await
-    })
+    storage_inner(&app, &state).await
+}
+
+pub(crate) async fn storage_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
+    run_with_context(
+        app,
+        state,
+        |ctx| async move { ctx.api().lms().storage().await },
+    )
     .await
 }
 
@@ -1338,8 +1355,15 @@ pub(crate) async fn lms_drive_limits(
     state: State<'_, crate::AppState>,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
-    run_with_context(&app, &state, |ctx| async move {
+    limits_inner(&app, &state).await
+}
+
+pub(crate) async fn limits_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
+    run_with_context(app, state, |ctx| async move {
         ctx.api().lms().upload_limits().await
     })
     .await
@@ -1354,10 +1378,19 @@ pub(crate) async fn lms_drive_create_folder(
     name: String,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
-    let name = clean_name(&name, "文件夹名称")?;
+    create_folder_inner(&app, &state, parent_id, &name).await
+}
+
+pub(crate) async fn create_folder_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    parent_id: Option<u64>,
+    name: &str,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
+    let name = clean_name(name, "文件夹名称")?;
     let parent = parent_id.unwrap_or(0);
-    run_with_context(&app, &state, |ctx| {
+    run_with_context(app, state, |ctx| {
         let name = name.clone();
         async move { ctx.api().lms().create_folder(parent, &name).await }
     })
@@ -1371,13 +1404,20 @@ pub(crate) async fn lms_drive_probe(
     path: String,
 ) -> Result<DriveFileInfo, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
-    let path = upload_path(&path)?;
+    probe_inner(&app, &path)
+}
+
+pub(crate) fn probe_inner(app: &AppHandle, path: &str) -> Result<DriveFileInfo, String> {
+    ensure_enabled(app)?;
+    let path = upload_path(path)?;
     let name = file_name(&path)?;
     let size = std::fs::metadata(&path)
         .map_err(|_| "无法读取所选文件".to_string())?
         .len();
     check_upload_size(&name, size)?;
+    if size == 0 {
+        return Err("不能上传空文件".into());
+    }
     let extension = file_extension(&name);
     Ok(DriveFileInfo {
         path: path.to_string_lossy().into_owned(),
@@ -1456,8 +1496,17 @@ pub(crate) async fn lms_drive_upload(
     path: String,
 ) -> Result<DriveUpload, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
-    let path = upload_path(&path)?;
+    upload_inner(&app, &state, parent_id, &path).await
+}
+
+pub(crate) async fn upload_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    parent_id: Option<u64>,
+    path: &str,
+) -> Result<DriveUpload, String> {
+    ensure_enabled(app)?;
+    let path = upload_path(path)?;
     let name = file_name(&path)?;
     let size = std::fs::metadata(&path)
         .map_err(|_| "无法读取所选文件".to_string())?
@@ -1469,7 +1518,7 @@ pub(crate) async fn lms_drive_upload(
     let parent = parent_id.unwrap_or(0);
     let chunked = size > SMALL_UPLOAD_LIMIT;
     let expected_chunks = chunk_count(size);
-    run_with_context(&app, &state, move |ctx| {
+    run_with_context(app, state, move |ctx| {
         let path = path.clone();
         let name = name.clone();
         async move {
@@ -1527,18 +1576,36 @@ pub(crate) async fn lms_drive_download(
     parent_id: Option<u64>,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
+    download_inner(
+        &app,
+        &state,
+        upload_id,
+        &name,
+        chunked.unwrap_or(false),
+        parent_id,
+    )
+    .await
+}
+
+pub(crate) async fn download_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    upload_id: u64,
+    name: &str,
+    chunked: bool,
+    parent_id: Option<u64>,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
     if upload_id == 0 {
         return Err("文件标识无效".into());
     }
-    let chunked = chunked.unwrap_or(false);
     let parent = parent_id.unwrap_or(0);
-    if chunked || chunk_manifest_name(&name).is_some() {
-        let target = crate::storage::unique_download_target(&app, &name)?;
+    if chunked || chunk_manifest_name(name).is_some() {
+        let target = crate::storage::unique_download_target(app, name)?;
         let temp = temp_download_path(&target);
-        let result = run_with_context(&app, &state, |ctx| {
+        let result = run_with_context(app, state, |ctx| {
             let temp = temp.clone();
-            let name = name.clone();
+            let name = name.to_string();
             async move {
                 let api = ctx.api().lms();
                 let manifest_id = if chunked {
@@ -1577,11 +1644,11 @@ pub(crate) async fn lms_drive_download(
             "bytes": bytes,
         }));
     }
-    let bytes = run_with_context(&app, &state, move |ctx| async move {
+    let bytes = run_with_context(app, state, move |ctx| async move {
         ctx.api().lms().download(upload_id).await
     })
     .await?;
-    let target = crate::storage::unique_download_target(&app, &name)?;
+    let target = crate::storage::unique_download_target(app, name)?;
     crate::config::write_atomic(&target, &bytes)?;
     Ok(json!({
         "path": target.to_string_lossy(),
@@ -1599,15 +1666,25 @@ pub(crate) async fn lms_drive_rename(
     chunked: Option<bool>,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
+    rename_inner(&app, &state, upload_id, &name, chunked.unwrap_or(false)).await
+}
+
+pub(crate) async fn rename_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    upload_id: u64,
+    name: &str,
+    chunked: bool,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
     if upload_id == 0 {
         return Err("文件标识无效".into());
     }
-    if chunked.unwrap_or(false) {
+    if chunked {
         return Err("分片文件暂不支持重命名，请下载后重新上传".into());
     }
-    let name = clean_name(&name, "名称")?;
-    run_with_context(&app, &state, move |ctx| {
+    let name = clean_name(name, "名称")?;
+    run_with_context(app, state, move |ctx| {
         let name = name.clone();
         async move { ctx.api().lms().rename(upload_id, &name).await }
     })
@@ -1625,16 +1702,34 @@ pub(crate) async fn lms_drive_delete(
     name: Option<String>,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
+    delete_inner(
+        &app,
+        &state,
+        upload_id,
+        chunked.unwrap_or(false),
+        parent_id,
+        name.as_deref(),
+    )
+    .await
+}
+
+pub(crate) async fn delete_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    upload_id: u64,
+    chunked: bool,
+    parent_id: Option<u64>,
+    name: Option<&str>,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
     if upload_id == 0 {
         return Err("文件标识无效".into());
     }
-    let chunked = chunked.unwrap_or(false);
-    let looks_chunked = chunked || name.as_deref().and_then(chunk_manifest_name).is_some();
+    let looks_chunked = chunked || name.and_then(chunk_manifest_name).is_some();
     if looks_chunked {
         let parent = parent_id.unwrap_or(0);
-        let display = name.unwrap_or_default();
-        return run_with_context(&app, &state, move |ctx| {
+        let display = name.unwrap_or_default().to_string();
+        return run_with_context(app, state, move |ctx| {
             let display = display.clone();
             async move {
                 let api = ctx.api().lms();
@@ -1671,7 +1766,7 @@ pub(crate) async fn lms_drive_delete(
         })
         .await;
     }
-    run_with_context(&app, &state, move |ctx| async move {
+    run_with_context(app, state, move |ctx| async move {
         ctx.api().lms().delete_upload(upload_id).await?;
         Ok(json!({ "deleted": upload_id }))
     })
@@ -1686,11 +1781,19 @@ pub(crate) async fn lms_drive_references(
     upload_id: u64,
 ) -> Result<Value, String> {
     crate::main_only(&window)?;
-    ensure_enabled(&app)?;
+    references_inner(&app, &state, upload_id).await
+}
+
+pub(crate) async fn references_inner(
+    app: &AppHandle,
+    state: &State<'_, crate::AppState>,
+    upload_id: u64,
+) -> Result<Value, String> {
+    ensure_enabled(app)?;
     if upload_id == 0 {
         return Err("文件标识无效".into());
     }
-    let result = run_with_context(&app, &state, move |ctx| async move {
+    let result = run_with_context(app, state, move |ctx| async move {
         ctx.api().lms().upload_references(upload_id).await
     })
     .await?;

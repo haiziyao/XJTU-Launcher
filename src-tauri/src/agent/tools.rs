@@ -3,7 +3,7 @@
 use crate::{mcp, school};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// Tool output above this size is truncated before it reaches the model.
 const OUTPUT_LIMIT: usize = 24_000;
@@ -451,6 +451,51 @@ pub fn builtin() -> Vec<ToolDef> {
                 "confirm": { "type": "boolean", "description": "默认 false，只预览；用户明确要求提交且预览无误时设为 true" }
             }),
             &["activity"],
+        ),
+        campus(
+            "campus_lms_drive",
+            "思源网盘（个人资源库，只读）。action=list（默认）按文件夹列出资源，返回 id、名称、大小、isFolder、kind（分片文件为 chunked）、parentId 与分页总数；action=storage 返回已用 / 分配容量；action=limits 返回上传类型与大小限制；action=references 返回某个文件被哪些课程作业或公告引用（需要 uploadId）；action=webdav 返回本机 WebDAV 网关状态。上传、新建、重命名、删除用 campus_lms_drive_edit，下载用 campus_lms_drive_download。",
+            json!({
+                "action": choice(&["list", "storage", "limits", "references", "webdav"], "要查询的内容"),
+                "parentId": { "type": "integer", "minimum": 0, "description": "list 可选，文件夹 id；根目录传 0 或省略" },
+                "keyword": { "type": "string", "description": "list 可选，按文件名搜索" },
+                "kind": choice(&["all", "document", "image", "video", "audio", "other"], "list 可选，按类型筛选"),
+                "page": { "type": "integer", "minimum": 1, "maximum": 500, "description": "list 可选，页码，从 1 开始" },
+                "pageSize": { "type": "integer", "minimum": 1, "maximum": 100, "description": "list 可选，每页条数，默认 50" },
+                "sort": choice(&["created_at", "updated_at", "name", "size"], "list 可选，排序字段"),
+                "reverse": { "type": "boolean", "description": "list 可选，是否倒序；默认按上传时间倒序" },
+                "uploadId": { "type": "integer", "minimum": 1, "description": "references 必填，文件编号，来自 list 的 id" }
+            }),
+            &[],
+        ),
+        campus(
+            "campus_lms_drive_download",
+            "把思源网盘里的文件下载到本机可见的下载文件夹（默认 `~/Documents/xjtu-launcher-file/download`，重名自动加序号）。分片文件会按清单合并成一个完整文件。uploadId、name、parentId 来自 campus_lms_drive 的 list；kind=chunked 的分片行把 chunked 设为 true。只下载用户明确要求且本人有权访问的文件，不要批量抓取。",
+            json!({
+                "uploadId": { "type": "integer", "minimum": 1, "description": "文件编号，来自 campus_lms_drive 的 list" },
+                "name": { "type": "string", "description": "保存用的文件名，来自 list 的 name；只取文件名，不带路径" },
+                "chunked": { "type": "boolean", "description": "list 中 kind=chunked 时传 true；普通文件省略" },
+                "parentId": { "type": "integer", "minimum": 0, "description": "文件所在文件夹 id，来自 list 的 parentId；根目录省略" }
+            }),
+            &["uploadId", "name"],
+        ),
+        campus(
+            "campus_lms_drive_edit",
+            "修改思源网盘（写操作）。默认只返回预览，不上传、不新建、不改名、不删除；把预览向用户复述，用户明确要求后再带 confirm=true 调用。action=upload 把用户明确指定的本地绝对路径上传到 parentId；mkdir 新建文件夹；rename 修改 uploadId 的名称（分片文件不支持）；delete 删除文件或文件夹（分片会整组删除）。不要重试结果不明的写操作。",
+            json!({
+                "action": {
+                    "type": "string",
+                    "enum": ["upload", "mkdir", "rename", "delete"],
+                    "description": "要执行的操作"
+                },
+                "parentId": { "type": "integer", "minimum": 0, "description": "upload / mkdir 的上级文件夹 id；根目录省略" },
+                "path": { "type": "string", "description": "upload 必填，本地文件绝对路径，只用用户明确指定的文件" },
+                "uploadId": { "type": "integer", "minimum": 1, "description": "rename / delete 必填，文件编号，来自 list" },
+                "name": { "type": "string", "description": "mkdir 必填，新文件夹名称；rename 必填，新名称（不含扩展名）" },
+                "chunked": { "type": "boolean", "description": "delete 可选：list 中 kind=chunked 时传 true，整组删除" },
+                "confirm": { "type": "boolean", "description": "默认 false，只预览；用户明确同意后才设为 true" }
+            }),
+            &["action"],
         ),
         campus(
             "campus_library",
@@ -1143,6 +1188,197 @@ impl ToolDef {
                         serde_json::to_string_pretty(&data).map_err(|_| "无法序列化评教结果")?,
                     ))
                 }
+                "campus_lms_drive" => {
+                    let state = app.state::<crate::AppState>();
+                    let action = action_of(&args, "list");
+                    let result = match action.as_str() {
+                        "list" => {
+                            let query = crate::features::lms_drive::DriveListQuery {
+                                parent_id: args.get("parentId").and_then(Value::as_u64),
+                                keyword: text(&args, "keyword"),
+                                kind: text(&args, "kind"),
+                                page: args
+                                    .get("page")
+                                    .and_then(Value::as_u64)
+                                    .map(|value| value as u32),
+                                page_size: args
+                                    .get("pageSize")
+                                    .and_then(Value::as_u64)
+                                    .map(|value| value as u32),
+                                sort: text(&args, "sort"),
+                                reverse: args.get("reverse").and_then(Value::as_bool),
+                            };
+                            let page =
+                                crate::features::lms_drive::list_inner(app, &state, query).await?;
+                            serde_json::to_value(page)
+                                .map_err(|_| "无法序列化网盘列表".to_string())?
+                        }
+                        "storage" => crate::features::lms_drive::storage_inner(app, &state).await?,
+                        "limits" => crate::features::lms_drive::limits_inner(app, &state).await?,
+                        "references" => {
+                            let upload = id(&args, "uploadId")?;
+                            crate::features::lms_drive::references_inner(app, &state, upload)
+                                .await?
+                        }
+                        "webdav" => serde_json::to_value(
+                            crate::features::lms_drive_webdav::status_snapshot(),
+                        )
+                        .map_err(|_| "无法序列化 WebDAV 状态".to_string())?,
+                        other => {
+                            return Err(invalid_action(
+                                "campus_lms_drive",
+                                other,
+                                "list、storage、limits、references、webdav",
+                            ))
+                        }
+                    };
+                    Ok(truncate(
+                        json!({ "action": action, "result": result }).to_string(),
+                    ))
+                }
+                "campus_lms_drive_download" => {
+                    let state = app.state::<crate::AppState>();
+                    let upload = id(&args, "uploadId")?;
+                    let name = required(&args, "name")?;
+                    let chunked = args
+                        .get("chunked")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let parent = args.get("parentId").and_then(Value::as_u64);
+                    let data = crate::features::lms_drive::download_inner(
+                        app, &state, upload, &name, chunked, parent,
+                    )
+                    .await?;
+                    Ok(truncate(
+                        serde_json::to_string_pretty(&data).map_err(|_| "无法序列化下载结果")?,
+                    ))
+                }
+                "campus_lms_drive_edit" => {
+                    let state = app.state::<crate::AppState>();
+                    let action = required(&args, "action")?;
+                    let confirm = args
+                        .get("confirm")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let parent = args.get("parentId").and_then(Value::as_u64);
+                    let chunked = args
+                        .get("chunked")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    match action.as_str() {
+                        "upload" => {
+                            let path = required(&args, "path")?;
+                            let info = crate::features::lms_drive::probe_inner(app, &path)?;
+                            if !confirm {
+                                return Ok(truncate(
+                                    json!({
+                                        "confirmRequired": true,
+                                        "action": "upload",
+                                        "parentId": parent.unwrap_or(0),
+                                        "file": serde_json::to_value(info)
+                                            .map_err(|_| "无法序列化文件信息")?,
+                                        "message": "尚未上传。请把文件名、大小和是否分片告知用户；用户明确要求上传后再带 confirm=true 调用。"
+                                    })
+                                    .to_string(),
+                                ));
+                            }
+                            let data = crate::features::lms_drive::upload_inner(
+                                app, &state, parent, &path,
+                            )
+                            .await?;
+                            Ok(truncate(
+                                serde_json::to_string_pretty(&data)
+                                    .map_err(|_| "无法序列化上传结果")?,
+                            ))
+                        }
+                        "mkdir" => {
+                            let name = required(&args, "name")?;
+                            if !confirm {
+                                return Ok(truncate(
+                                    json!({
+                                        "confirmRequired": true,
+                                        "action": "mkdir",
+                                        "parentId": parent.unwrap_or(0),
+                                        "name": name,
+                                        "message": "尚未新建。请向用户复述文件夹名称；用户明确要求后再带 confirm=true 调用。"
+                                    })
+                                    .to_string(),
+                                ));
+                            }
+                            let data = crate::features::lms_drive::create_folder_inner(
+                                app, &state, parent, &name,
+                            )
+                            .await?;
+                            Ok(truncate(
+                                serde_json::to_string_pretty(&data)
+                                    .map_err(|_| "无法序列化新建结果")?,
+                            ))
+                        }
+                        "rename" => {
+                            let upload = id(&args, "uploadId")?;
+                            let name = required(&args, "name")?;
+                            if chunked {
+                                return Err("分片文件暂不支持重命名，请下载后重新上传".into());
+                            }
+                            if !confirm {
+                                return Ok(truncate(
+                                    json!({
+                                        "confirmRequired": true,
+                                        "action": "rename",
+                                        "uploadId": upload,
+                                        "name": name,
+                                        "message": "尚未重命名。请向用户复述旧名称与新名称；用户明确要求后再带 confirm=true 调用。"
+                                    })
+                                    .to_string(),
+                                ));
+                            }
+                            let data = crate::features::lms_drive::rename_inner(
+                                app, &state, upload, &name, false,
+                            )
+                            .await?;
+                            Ok(truncate(
+                                serde_json::to_string_pretty(&data)
+                                    .map_err(|_| "无法序列化重命名结果")?,
+                            ))
+                        }
+                        "delete" => {
+                            let upload = id(&args, "uploadId")?;
+                            let name = text(&args, "name");
+                            if !confirm {
+                                return Ok(truncate(
+                                    json!({
+                                        "confirmRequired": true,
+                                        "action": "delete",
+                                        "uploadId": upload,
+                                        "name": name,
+                                        "chunked": chunked,
+                                        "parentId": parent.unwrap_or(0),
+                                        "message": "尚未删除。请向用户复述要删除的文件；分片文件会整组删除。用户明确要求后再带 confirm=true 调用。"
+                                    })
+                                    .to_string(),
+                                ));
+                            }
+                            let data = crate::features::lms_drive::delete_inner(
+                                app,
+                                &state,
+                                upload,
+                                chunked,
+                                parent,
+                                name.as_deref(),
+                            )
+                            .await?;
+                            Ok(truncate(
+                                serde_json::to_string_pretty(&data)
+                                    .map_err(|_| "无法序列化删除结果")?,
+                            ))
+                        }
+                        other => Err(invalid_action(
+                            "campus_lms_drive_edit",
+                            other,
+                            "upload、mkdir、rename、delete",
+                        )),
+                    }
+                }
                 "campus_lms_download" => {
                     let upload = id(&args, "upload")?;
                     let name = required(&args, "name")?;
@@ -1451,6 +1687,9 @@ mod tests {
                 "campus_lms",
                 "campus_lms_download",
                 "campus_lms_submit",
+                "campus_lms_drive",
+                "campus_lms_drive_download",
+                "campus_lms_drive_edit",
                 "campus_library",
                 "campus_venues",
                 "workbench_files",

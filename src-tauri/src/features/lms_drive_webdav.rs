@@ -180,6 +180,10 @@ pub(crate) struct Status {
     pub last_refresh: Option<String>,
 }
 
+pub(crate) fn status_snapshot() -> Status {
+    status()
+}
+
 fn status() -> Status {
     let running = server()
         .running

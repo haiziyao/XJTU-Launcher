@@ -8,7 +8,7 @@
   "license": "MIT",
   "description": "思源学堂个人资源库：浏览、上传、下载与整理文件",
   "details": "在应用内管理思源学堂个人资源库：文件夹浏览、搜索与类型筛选，上传（大文件自动分片）、下载、新建文件夹、重命名、删除，以及查看文件被哪些课程作业或公告引用。文件操作直接使用当前账号的思源会话，不经过第三方服务器。",
-  "enabledByDefault": false,
+  "enabledByDefault": true,
   "icon": "hard-drive",
   "page": { "type": "lmsDrive" },
   "widget": false,
