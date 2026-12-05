@@ -20,9 +20,10 @@ pub const FONT_BEAUTIFY_ID: &str = "cn.xjtu.font-beautify";
 pub const LIBRARY_ID: &str = "cn.xjtu.library";
 pub const HTTP_PANEL_ID: &str = "cn.xjtu.http-panel";
 pub const TEAM_WORK_ID: &str = "cn.xjtu.team-work";
+pub const LMS_DRIVE_ID: &str = "cn.xjtu.lms-drive";
 pub const ADMIN_ID: &str = "cn.xjtu.admin";
 
-const BUILTIN_IDS: [&str; 13] = [
+const BUILTIN_IDS: [&str; 14] = [
     TIMETABLE_ID,
     CAMPUS_ID,
     CAMPUS_RESERVATIONS_ID,
@@ -35,6 +36,7 @@ const BUILTIN_IDS: [&str; 13] = [
     LIBRARY_ID,
     HTTP_PANEL_ID,
     TEAM_WORK_ID,
+    LMS_DRIVE_ID,
     ADMIN_ID,
 ];
 
@@ -159,6 +161,9 @@ pub enum Page {
     /// Team Work: 课题组的实验记录、待办与共享文件.
     #[serde(rename = "teamWork")]
     TeamWork,
+    /// 思源网盘: 思源学堂个人资源库.
+    #[serde(rename = "lmsDrive")]
+    LmsDrive,
     /// 管理员: ApiHub 数据管理.
     Admin,
 }
@@ -306,6 +311,10 @@ pub fn list() -> Result<PluginList, String> {
         builtin(
             include_str!("../../../plugins/cn.xjtu.team-work/plugin.json"),
             "内置 Team Work 插件损坏",
+        )?,
+        builtin(
+            include_str!("../../../plugins/cn.xjtu.lms-drive/plugin.json"),
+            "内置思源网盘插件损坏",
         )?,
         builtin(
             include_str!("../../../plugins/cn.xjtu.admin/plugin.json"),

@@ -75,6 +75,8 @@ section[id], main[id], #download { scroll-margin-top: 72px; }
   white-space: nowrap;
 }
 .hero-stat[hidden] { display: none; }
+a.hero-stat { color: inherit; text-decoration: none; cursor: pointer; transition: border-color .18s ease, color .18s ease; }
+a.hero-stat:hover { border-color: #cfd5e2; color: var(--ink); }
 .hero-stat svg { width: 13px; height: 13px; fill: currentColor; opacity: .5; }
 .hero-stat b { color: var(--ink); font-weight: 700; }
 
@@ -120,8 +122,9 @@ section[id], main[id], #download { scroll-margin-top: 72px; }
 
 h1 {
   margin: 14px auto 0;
-  max-width: 16em;
-  font-size: clamp(30px, 3.8vw, 52px);
+  max-width: none;
+  font-size: clamp(20px, 3.1vw, 44px);
+  white-space: nowrap;
   line-height: 1.12;
   letter-spacing: -.035em;
   font-weight: 760;
@@ -182,7 +185,11 @@ h1 {
 
 .stage {
   position: relative;
-  height: clamp(250px, 40vh, 380px);
+  /* The screenshots are 1280×869. The frame keeps that ratio (minus the 28px
+     titlebar) so `cover` never has to crop them. */
+  --shot-w: min(70vw, 860px, calc((58vh - 28px) * 1.4729));
+  --stage-h: calc(var(--shot-w) / 1.4729 + 28px);
+  height: var(--stage-h);
   perspective: 1500px;
   perspective-origin: 50% 45%;
 }
@@ -207,8 +214,9 @@ h1 {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 19%;
-  right: 19%;
+  left: calc(50% - var(--shot-w) / 2);
+  right: auto;
+  width: var(--shot-w);
   margin: 0;
   opacity: 0;
   transform: translate3d(0, 0, -260px) scale(.6);
@@ -272,18 +280,6 @@ h1 {
   transition: box-shadow .6s ease;
 }
 
-/* Soften where the tall screenshot is clipped by the card. */
-.window::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 64px;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 90%);
-  pointer-events: none;
-}
-
 .slide.is-prev .window,
 .slide.is-next .window {
   border-color: rgba(16, 18, 24, .16);
@@ -312,7 +308,7 @@ h1 {
 .titlebar i { width: 8px; height: 8px; border-radius: 50%; background: #e2e3e9; }
 .titlebar span { margin-left: 7px; font-size: 10.5px; color: #9aa0ad; letter-spacing: .04em; }
 
-.window img { width: 100%; height: calc(100% - 28px); object-fit: cover; object-position: top center; }
+.window img { width: 100%; height: calc(100% - 28px); object-fit: contain; object-position: center; }
 
 .arrow {
   position: absolute;
@@ -413,7 +409,7 @@ h1 {
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
   max-width: 900px;
-  margin-top: 22px;
+  margin-top: 34px;
 }
 
 /* Soft tint behind the cards so the frosted glass has something to pick up. */
@@ -904,20 +900,16 @@ footer a:hover { border-bottom-color: var(--ink); }
 /* Short laptop screens: keep title, carousel and all downloads above the fold. */
 @media (max-height: 860px) and (min-width: 721px) {
   .hero { padding-top: 16px; }
-  h1 { font-size: 40px; }
   .lede { margin-top: 8px; font-size: 14px; }
   .carousel { margin-top: 18px; }
-  .stage { height: clamp(230px, 38vh, 330px); }
   .carousel-foot { margin-top: 22px; gap: 8px; }
-  .download { margin-top: 16px; }
+  .download { margin-top: 24px; }
 }
 
 @media (max-height: 760px) and (min-width: 721px) {
   .hero { padding-top: 12px; }
-  h1 { font-size: 34px; }
   .lede { display: none; }
   .carousel { margin-top: 14px; }
-  .stage { height: clamp(210px, 34vh, 290px); }
   .carousel-foot { margin-top: 18px; }
 }
 
@@ -952,6 +944,7 @@ footer a:hover { border-bottom-color: var(--ink); }
 }
 
 @media (max-width: 720px) {
+  h1 { white-space: normal; }
   .wrap { width: calc(100% - 36px); }
   .top nav { gap: 16px; font-size: 13px; }
   .top nav a { white-space: nowrap; }
@@ -959,10 +952,8 @@ footer a:hover { border-bottom-color: var(--ink); }
   .top nav a[data-sm="hide"] { display: none; }
   .hero { padding-top: 20px; }
   .hero-stat { position: static; display: flex; width: max-content; margin: 0 0 14px auto; }
-  h1 { font-size: 30px; }
   .lede { font-size: 14px; }
-  .stage { height: 220px; }
-  .slide { left: 6%; right: 6%; }
+  
   .slide.is-prev { opacity: .4; transform: translate3d(-58%, 0, -140px) scale(.84) rotateY(14deg); }
   .slide.is-next { opacity: .4; transform: translate3d(58%, 0, -140px) scale(.84) rotateY(-14deg); }
   .arrow { display: none; }

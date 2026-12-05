@@ -91,6 +91,8 @@ pub fn run() {
                     }
                 }
             }
+            // Local WebDAV gateway for 思源网盘. Off unless the user left it on.
+            features::lms_drive_webdav::init(app.handle());
             Ok(())
         })
         .on_menu_event(|app, event| campus_browser::menu_event(app, event.id().as_ref()))
@@ -157,6 +159,22 @@ pub fn run() {
             commands::lms::lms_open_file,
             commands::lms::lms_save_file,
             commands::lms::lms_replay_videos,
+            features::lms_drive::lms_drive_list,
+            features::lms_drive::lms_drive_storage,
+            features::lms_drive::lms_drive_limits,
+            features::lms_drive::lms_drive_probe,
+            features::lms_drive::lms_drive_create_folder,
+            features::lms_drive::lms_drive_upload,
+            features::lms_drive::lms_drive_upload_data,
+            features::lms_drive::lms_drive_download,
+            features::lms_drive::lms_drive_rename,
+            features::lms_drive::lms_drive_delete,
+            features::lms_drive::lms_drive_references,
+            features::lms_drive_webdav::lms_drive_webdav_status,
+            features::lms_drive_webdav::lms_drive_webdav_start,
+            features::lms_drive_webdav::lms_drive_webdav_stop,
+            features::lms_drive_webdav::lms_drive_webdav_mount,
+            features::lms_drive_webdav::lms_drive_webdav_refresh,
             commands::system::save_export,
             capture_store::capture_session_load,
             capture_store::capture_session_save,
@@ -263,6 +281,7 @@ pub fn run() {
             features::teamwork::teamwork_download_file,
             features::teamwork::teamwork_delete_file,
             features::teamwork::teamwork_bind_storage,
+            features::teamwork::teamwork_check_storage,
             commands::expose::expose_status,
             commands::expose::expose_tools,
             commands::expose::expose_set_enabled,

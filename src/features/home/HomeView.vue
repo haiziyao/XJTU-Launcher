@@ -618,6 +618,10 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
 }
 .notice-filter {
   padding: 0 4px 2px;
+  /* Many categories scroll sideways; fade the edge so a cut-off tab reads as
+     "there is more" instead of a clipped label. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
 .notice-scroll {
   display: grid;

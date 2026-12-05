@@ -226,6 +226,8 @@ fn access(name: &str) -> &'static [&'static str] {
         "library_download" => &["write"],
         // The workbench tool copies, renames and deletes the user's files.
         "workbench_edit" => &["write", "update", "delete"],
+        // 思源网盘 upload / mkdir / rename / delete.
+        "campus_lms_drive_edit" => &["write", "update", "delete"],
         _ => &["read"],
     }
 }
@@ -241,6 +243,9 @@ fn label(name: &str) -> (&'static str, &'static str, &'static str) {
         "campus_lms" => ("学习", "思源学堂", "查看课程、活动、作业与课程资料"),
         "campus_lms_download" => ("学习", "下载课程资料", "把课程资料附件保存到本机下载文件夹"),
         "campus_lms_submit" => ("学习", "提交作业", "上传并提交思源学堂作业"),
+        "campus_lms_drive" => ("学习", "思源网盘", "浏览资源库、容量与关联处"),
+        "campus_lms_drive_download" => ("学习", "下载网盘文件", "保存网盘文件，分片自动合并"),
+        "campus_lms_drive_edit" => ("学习", "编辑网盘", "上传、新建、重命名或删除资源"),
         "campus_evaluation" => ("学习", "评教", "查看待评问卷并生成预览"),
         "campus_evaluations_submit" => ("学习", "提交评教", "提交已确认的评教"),
         "campus_attendance" => ("校园生活", "考勤", "查询考勤记录"),

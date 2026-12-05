@@ -216,6 +216,11 @@ pub(crate) async fn renew_main_session(
     if account.direct_cookies.is_none() {
         account.direct_cookies = previous.direct_cookies;
     }
+    // The renewal may not have been able to register the portal session (for
+    // example a captcha on that second login); keep the stored one.
+    if account.webvpn_cookies.is_none() {
+        account.webvpn_cookies = previous.webvpn_cookies;
+    }
     if account.password.is_none() {
         account.password = previous.password;
     }

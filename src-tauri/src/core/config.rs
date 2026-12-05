@@ -254,7 +254,7 @@ impl Default for AppConfig {
             ],
             sidebar_hidden_plugins: vec![],
             hidden_plugins: vec![],
-            plugin_layout: 2,
+            plugin_layout: 4,
             plugin_server: None,
             check_plugin_updates: true,
             check_app_updates: true,
@@ -376,7 +376,7 @@ impl AppConfig {
                 .widgets
                 .iter()
                 .any(|w| !["timetable", "links", "plugins", "notices"].contains(&w.as_str()))
-            || self.plugin_layout > 2
+            || self.plugin_layout > 4
             || self.sidebar_order.len() > 256
             || self.plugin_order.len() > 256
             || self.disabled_plugins.len() > 256
@@ -428,9 +428,11 @@ fn canonical_tool_names(names: &[String]) -> Vec<String> {
 /// disabled list unless the pet was already in use. Revision 2 then forces the
 /// desktop pet off for every config that predates it: the pet still has
 /// freezing and rendering problems, so no upgrade may keep it running until
-/// those are fixed and verified. The marker is stored in the config and carried
-/// through saves, so each step runs exactly once; a user who turns the pet back
-/// on afterwards keeps it on.
+/// those are fixed and verified. Revision 3 only records that step. Revision 4
+/// turns 思源网盘 on by default and removes the id an earlier build added to the
+/// disabled list. The marker is stored in the config and carried through saves,
+/// so each step runs exactly once; a user who turns a plugin back on afterwards
+/// keeps it on.
 fn migrate_plugin_layout(config: &mut AppConfig) {
     if config.plugin_layout < 1 {
         if !config.pet_desktop_enabled
@@ -465,6 +467,20 @@ fn migrate_plugin_layout(config: &mut AppConfig) {
                 .push(crate::plugins::DESKTOP_PET_ID.into());
         }
         config.plugin_layout = 2;
+    }
+    // Revision 3 only records that the layout was checked; the 思源网盘 plugin
+    // briefly shipped off by default, then the product decision changed.
+    if config.plugin_layout < 3 {
+        config.plugin_layout = 3;
+    }
+    // 思源网盘 is on by default. Remove the id an earlier build added to the
+    // disabled list; a user who turns it off afterwards keeps it off because
+    // the marker stays at 4.
+    if config.plugin_layout < 4 {
+        config
+            .disabled_plugins
+            .retain(|id| id != crate::plugins::LMS_DRIVE_ID);
+        config.plugin_layout = 4;
     }
 }
 
@@ -611,13 +627,16 @@ mod tests {
     fn fresh_config_keeps_new_invention_plugins_off() {
         let config = AppConfig::default();
         config.validate().unwrap();
-        assert_eq!(config.plugin_layout, 2);
+        assert_eq!(config.plugin_layout, 4);
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::FONT_BEAUTIFY_ID.to_string()));
+        assert!(!config
+            .disabled_plugins
+            .contains(&crate::plugins::LMS_DRIVE_ID.to_string()));
     }
 
     /// The hidden-entry list is independent of the disabled list: an older
@@ -659,18 +678,21 @@ mod tests {
         let path = directory.path().join("config.json");
         fs::write(&path, old).unwrap();
         let config = load(&path).unwrap();
-        assert_eq!(config.plugin_layout, 2);
+        assert_eq!(config.plugin_layout, 4);
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
         assert!(config
             .disabled_plugins
             .contains(&crate::plugins::FONT_BEAUTIFY_ID.to_string()));
+        assert!(!config
+            .disabled_plugins
+            .contains(&crate::plugins::LMS_DRIVE_ID.to_string()));
         // The retired plugin-service fields are read once and never written.
         let saved = serde_json::to_value(&config).unwrap();
         assert!(saved.get("pluginServer").is_none());
         assert!(saved.get("petDesktopEnabled").is_none());
-        assert_eq!(saved["pluginLayout"], 2);
+        assert_eq!(saved["pluginLayout"], 4);
     }
 
     #[test]
@@ -701,7 +723,10 @@ mod tests {
         assert!(!config
             .disabled_plugins
             .contains(&crate::plugins::DESKTOP_PET_ID.to_string()));
-        assert_eq!(config.plugin_layout, 2);
+        assert!(!config
+            .disabled_plugins
+            .contains(&crate::plugins::LMS_DRIVE_ID.to_string()));
+        assert_eq!(config.plugin_layout, 4);
     }
 
     #[test]

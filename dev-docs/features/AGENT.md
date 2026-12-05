@@ -13,7 +13,7 @@
 
 ## 工具与写操作
 
-- 当前内置 17 个工具：13 个只读查询 + 4 个写工具。
+- 当前内置 20 个工具：15 个只读查询 + 5 个写工具（2026-12-04 新增思源网盘浏览、下载与编辑）。
 - 只读查询按领域合并，用 `action` 参数选择具体能力。
 - 4 个写工具：`campus_timetable_edit`、`campus_lms_submit`、`campus_evaluations_submit`、`workbench_edit`。
 - 写工具默认只返回预览；用户明确要求后才带 `confirm=true`。结果不明时不自动重试，也不宣称撤回。

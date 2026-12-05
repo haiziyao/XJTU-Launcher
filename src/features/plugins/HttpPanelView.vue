@@ -1,3 +1,33 @@
+<script lang="ts">
+import type { PanelRequest as PanelRequestShape } from '../../types';
+
+/**
+ * A failed settings read leaves the stored state unknown. Writing defaults
+ * back after that would replace the user's saved requests, so persistence is
+ * only allowed after a successful load.
+ */
+export function canPersistSettings(loaded: boolean): boolean {
+  return loaded;
+}
+
+function comparableRequest(request: PanelRequestShape): PanelRequestShape {
+  return {
+    ...request,
+    headers: request.headers.map((header) => ({ ...header })),
+    followRedirects: request.followRedirects !== false,
+  };
+}
+
+/** True only when the editor holds an actual edit over the stored request. */
+export function requestChanged(
+  stored: PanelRequestShape | null | undefined,
+  draft: PanelRequestShape | null | undefined,
+): boolean {
+  if (!stored || !draft) return false;
+  return JSON.stringify(comparableRequest(stored)) !== JSON.stringify(comparableRequest(draft));
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -34,6 +64,8 @@ const LMS_BASE = 'https://lms.xjtu.edu.cn';
 const LMS_COOKIE_MARKER = '{{lmsCookie}}';
 
 const settings = ref<PanelSettings>({ collections: [] });
+/** True only after the stored settings read succeeded; gates every save. */
+const loaded = ref(false);
 const selected = ref<{ collection: string; request: string } | null>(null);
 const draft = ref<PanelRequest | null>(null);
 const status = ref<HttpPanelStatus>({ credential: null, accessToken: null, tokens: [] });
@@ -72,6 +104,10 @@ const statusTone = computed(() => {
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function reason(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function makeRequest(name: string, method = 'POST', url = '', body = ''): PanelRequest {
@@ -311,12 +347,18 @@ function saveDraft() {
   Object.assign(request, cloneRequest(value));
 }
 
-async function persist() {
+async function persist(): Promise<boolean> {
+  if (!canPersistSettings(loaded.value)) {
+    error.value = '插件设置尚未加载成功，本次修改没有保存。请重新打开接口调试页面。';
+    return false;
+  }
   saveDraft();
   try {
     await bridge.savePluginSettings(PLUGIN_ID, settings.value);
+    return true;
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = `保存插件设置失败：${reason(e)}`;
+    return false;
   }
 }
 
@@ -433,14 +475,28 @@ function migrate(settings: PanelSettings): boolean {
 }
 
 async function load() {
+  error.value = '';
+  let stored: PanelSettings | null = null;
   try {
-    const stored = await bridge.pluginSettings<PanelSettings>(PLUGIN_ID);
-    settings.value =
-      stored && Array.isArray(stored.collections) && stored.collections.length ? stored : seed();
-    for (const collection of settings.value.collections) normalizeFolders(collection);
-    if (migrate(settings.value)) await bridge.savePluginSettings(PLUGIN_ID, settings.value);
-  } catch {
-    settings.value = seed();
+    stored = await bridge.pluginSettings<PanelSettings>(PLUGIN_ID);
+  } catch (e) {
+    // Keep the unknown state instead of seeding defaults that would overwrite
+    // the user's saved requests on the next persist.
+    loaded.value = false;
+    settings.value = { collections: [] };
+    error.value = `读取插件设置失败：${reason(e)}。为避免覆盖已保存的请求，本次不会自动保存。`;
+    return;
+  }
+  settings.value =
+    stored && Array.isArray(stored.collections) && stored.collections.length ? stored : seed();
+  for (const collection of settings.value.collections) normalizeFolders(collection);
+  loaded.value = true;
+  if (migrate(settings.value)) {
+    try {
+      await bridge.savePluginSettings(PLUGIN_ID, settings.value);
+    } catch (e) {
+      error.value = `迁移插件设置失败：${reason(e)}`;
+    }
   }
   const first = settings.value.collections[0];
   const request = first ? allRequests(first)[0] : undefined;
@@ -866,8 +922,19 @@ onMounted(async () => {
   await refreshDocs(true);
 });
 onBeforeUnmount(() => {
-  saveDraft();
-  void bridge.savePluginSettings(PLUGIN_ID, settings.value);
+  // Never flush a partial/default state after a failed read, and only write
+  // when the editor actually differs from what is already stored.
+  if (canPersistSettings(loaded.value)) {
+    const position = selected.value;
+    const collection = position
+      ? settings.value.collections.find((item) => item.id === position.collection)
+      : undefined;
+    const stored = collection && position ? findRequest(collection, position.request) : undefined;
+    if (requestChanged(stored, draft.value)) {
+      saveDraft();
+      void bridge.savePluginSettings(PLUGIN_ID, settings.value);
+    }
+  }
   // The accessToken lives only in the backend while this panel is open.
   void bridge.httpPanelClear();
 });

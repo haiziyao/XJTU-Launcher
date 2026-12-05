@@ -248,7 +248,13 @@ pub fn sanitize(id: &str, value: &Value) -> Result<Value, String> {
     match id {
         plugins::DESKTOP_PET_ID => Ok(sanitize_pet(Some(value))),
         plugins::FONT_BEAUTIFY_ID => Ok(sanitize_font(Some(value))),
-        _ if plugins::is_builtin(id) => Ok(json!({})),
+        // 其余内置插件没有专门的结构校验：保留调用方写入的对象，
+        // 否则保存时会被清空（接口调试面板的请求集合曾因此丢失）。
+        _ if plugins::is_builtin(id) => Ok(if value.is_object() {
+            value.clone()
+        } else {
+            json!({})
+        }),
         _ => Err("未知插件".into()),
     }
 }
@@ -344,6 +350,16 @@ pub fn migrate_pet(app: &AppHandle, config: &crate::config::AppConfig) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_settings_keep_their_object_payload() {
+        let id = crate::plugins::HTTP_PANEL_ID;
+        let saved = sanitize(id, &json!({"collections": [{"name": "示例"}]})).unwrap();
+        assert_eq!(saved["collections"][0]["name"], "示例");
+
+        // 非对象一律落成空对象，避免把数组/标量写进设置文件。
+        assert_eq!(sanitize(id, &json!([1, 2, 3])).unwrap(), json!({}));
+    }
 
     #[test]
     fn pet_defaults_are_valid_and_legacy_values_are_kept() {

@@ -385,6 +385,84 @@ pub(crate) fn is_lms_login_error(error: &str) -> bool {
     error == school::lms::LOGIN_EXPIRED || error == school::lms::LOGIN_REQUIRED
 }
 
+/// Whether a read that failed should renew its session and retry.
+///
+/// `retried` is true after the one automatic retry, so a second identical
+/// failure is reported instead of starting another login. This is the boundary
+/// shared by the LMS, GSTE and school query read paths.
+pub(crate) fn should_renew_read(service: session::Service, retried: bool, error: &str) -> bool {
+    !retried && session::is_login_error(service, error)
+}
+
+async fn renew_lms_for_read(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    seen: Option<u64>,
+) -> Result<(), String> {
+    session::renew_lms_session(app, state, seen)
+        .await
+        .map_err(|error| format!("思源学堂会话已失效且自动续期失败：{error}"))
+}
+
+fn lms_retry_failed(error: String) -> String {
+    if is_lms_login_error(&error) {
+        "思源学堂会话已失效且自动续期失败，请稍后重试或在账号设置重新登录校园账号".into()
+    } else {
+        error
+    }
+}
+
+/// Run one LMS read with the saved session. A missing or expired LMS session is
+/// renewed once and the operation retried once; a second login failure is
+/// reported instead of renewed again.
+///
+/// Only reads and user-triggered downloads use this. Writes that may already
+/// have reached the school must never be retried.
+pub(crate) async fn run_lms_read_with_renew<T, F, Fut>(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    expected_account: Option<&str>,
+    task: F,
+) -> Result<T, String>
+where
+    F: Fn(school::lms::Client) -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let service = session::Service::Lms;
+    // Capture the revision before the request: if another page refreshes the
+    // LMS session while this request waits, renew() can skip a second login.
+    let seen = Some(state.login().revision(service.key()));
+    let (account, _) = school_account(app, state).await?;
+    if expected_account.is_some_and(|expected| account.id != expected) {
+        return Err("校园账号已切换，请重新查询".into());
+    }
+    let client = match school::lms::Client::connect(&account) {
+        Ok(client) => client,
+        Err(error) if should_renew_read(service, false, &error) => {
+            renew_lms_for_read(app, state, seen).await?;
+            let (next, _) = school_account(app, state).await?;
+            if expected_account.is_some_and(|expected| next.id != expected) {
+                return Err("校园账号已切换，请重新查询".into());
+            }
+            school::lms::Client::connect(&next)?
+        }
+        Err(error) => return Err(error),
+    };
+    match task(client).await {
+        Err(error) if should_renew_read(service, false, &error) => {
+            renew_lms_for_read(app, state, seen).await?;
+            let (next, _) = school_account(app, state).await?;
+            if expected_account.is_some_and(|expected| next.id != expected) {
+                return Err("校园账号已切换，请重新查询".into());
+            }
+            let client = school::lms::Client::connect(&next)?;
+            // This is the one retry; a login failure here is final.
+            task(client).await.map_err(lms_retry_failed)
+        }
+        other => other,
+    }
+}
+
 pub(crate) async fn lms_homework_once(
     client: &school::lms::Client,
     request: &school::lms::Homework,
@@ -502,8 +580,30 @@ pub(crate) async fn school_gste_list(
     crate::main_only(&window)?;
     require_school_feature(&app, "evaluations")?;
     let _service = state.school_lock.lock().await;
+    let service = session::Service::Gste;
+    let seen = Some(state.login().revision(service.key()));
     let (account, _) = school_account(&app, &state).await?;
-    school::gste::list(account).await
+    let mut outcome = school::gste::list(account.clone()).await;
+    if outcome
+        .as_ref()
+        .err()
+        .is_some_and(|error| should_renew_read(service, false, error))
+    {
+        // Reads may renew once; a second failure is reported as-is.
+        session::renew(&app, &state, service, seen).await?;
+        let next = state.login().snapshot().await?;
+        if next.account.id != account.id {
+            return Err("校园账号已切换，请重新查询".into());
+        }
+        outcome = school::gste::list(next.account).await;
+    }
+    outcome.map_err(|error| {
+        if session::is_login_error(service, &error) {
+            "研究生评教会话已失效且自动续期失败，请稍后重试或在账号设置重新登录校园账号".to_string()
+        } else {
+            error
+        }
+    })
 }
 
 #[tauri::command]
@@ -1052,9 +1152,13 @@ pub(crate) async fn archive_folder(
             .map(Some);
         }
     }
-    // Not synced yet: ask the LMS for the course list (one request).
-    let client = school::lms::Client::connect(account)?;
-    let value = client.courses().await?;
+    // Not synced yet: ask the LMS for the course list (one request). The
+    // active account must still be the one the submission ran under.
+    let state = app.state::<AppState>();
+    let value = run_lms_read_with_renew(app, &state, Some(&account.id), |client| async move {
+        client.courses().await
+    })
+    .await?;
     let course = value["courses"]
         .as_array()
         .and_then(|courses| {
@@ -1254,6 +1358,53 @@ pub(crate) fn school_cancel_evaluations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_failures_renew_only_once() {
+        // First failure: renew and retry.
+        assert!(should_renew_read(
+            session::Service::Lms,
+            false,
+            school::lms::LOGIN_EXPIRED
+        ));
+        assert!(should_renew_read(
+            session::Service::Gste,
+            false,
+            school::gste::LOGIN_EXPIRED
+        ));
+        // Second identical failure: report it, never renew again.
+        assert!(!should_renew_read(
+            session::Service::Lms,
+            true,
+            school::lms::LOGIN_EXPIRED
+        ));
+        assert!(!should_renew_read(
+            session::Service::Gste,
+            true,
+            school::gste::LOGIN_EXPIRED
+        ));
+        // Non-login errors (network, format change) never renew.
+        assert!(!should_renew_read(
+            session::Service::Lms,
+            false,
+            "思源学堂课程列表格式已变化"
+        ));
+        assert!(!should_renew_read(
+            session::Service::Gste,
+            false,
+            "研究生评教问卷暂不可用（HTTP 500）"
+        ));
+    }
+
+    #[test]
+    fn lms_retry_failure_names_the_expired_session() {
+        let message = lms_retry_failed(school::lms::LOGIN_EXPIRED.into());
+        assert!(message.contains("思源学堂会话已失效且自动续期失败"));
+        assert_eq!(
+            lms_retry_failed("思源学堂服务暂不可用（HTTP 500）".into()),
+            "思源学堂服务暂不可用（HTTP 500）"
+        );
+    }
 
     #[test]
     fn reads_map_to_their_own_service() {

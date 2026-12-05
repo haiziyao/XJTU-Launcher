@@ -87,6 +87,7 @@ export interface Plugin {
     | { type: 'library' }
     | { type: 'httpPanel' }
     | { type: 'teamWork' }
+    | { type: 'lmsDrive' }
     | { type: 'admin' };
   widget: boolean;
   /** Sidebar entry; absent means true. Pages opened from a workflow set false. */

@@ -1,6 +1,8 @@
 //! Tauri commands for the workbench domain.
 
-use super::school::{require_school_feature, run_lms_homework_checked, school_account};
+use super::school::{
+    require_school_feature, run_lms_homework_checked, run_lms_read_with_renew, school_account,
+};
 use crate::*;
 use std::path::PathBuf;
 use tauri::WebviewWindow;
@@ -497,10 +499,11 @@ pub(crate) async fn workbench_sync(
     main_only(&window)?;
     require_school_feature(&app, "lms")?;
     let (root, account_id) = workbench_root(&app, &state).await?;
-    let (account, _) = school_account(&app, &state).await?;
     let _service_guard = state.school_lock.lock().await;
-    let client = school::lms::Client::connect(&account)?;
-    let data = client.workbench().await?;
+    let data = run_lms_read_with_renew(&app, &state, Some(&account_id), |client| async move {
+        client.workbench().await
+    })
+    .await?;
     let term = data["term"].as_str().unwrap_or_default().trim().to_string();
     if term.is_empty() {
         return Err("思源学堂没有返回当前学期，暂时无法建立学期文件夹".into());

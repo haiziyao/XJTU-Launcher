@@ -616,15 +616,46 @@ pub async fn limited_bytes(mut response: Response, limit: usize) -> Result<Vec<u
     Ok(bytes)
 }
 
+/// Pull a readable reason out of a JSON error envelope. ApiHub and the campus
+/// systems use slightly different keys; the first non-empty string wins. The
+/// text is capped so a misbehaving server cannot flood the UI.
+pub(crate) fn server_reason(value: &serde_json::Value) -> Option<String> {
+    ["message", "msg", "detail", "error"]
+        .iter()
+        .find_map(|key| {
+            value
+                .get(*key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(|text| text.chars().take(200).collect())
+        })
+}
+
+fn reason_from_bytes(bytes: &[u8]) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()
+        .as_ref()
+        .and_then(server_reason)
+}
+
 pub async fn json(response: Response) -> Result<serde_json::Value, String> {
-    if !response.status().is_success() {
-        return Err("校园请求失败，请重新登录或重试".into());
+    let status = response.status();
+    if !status.is_success() {
+        // Keep the server's own reason when it sends a JSON error envelope;
+        // only fall back to the generic text when the body has none.
+        let reason = limited_bytes(response, 2 * 1024 * 1024)
+            .await
+            .ok()
+            .and_then(|bytes| reason_from_bytes(&bytes));
+        return Err(reason.unwrap_or_else(|| "校园请求失败，请重新登录或重试".into()));
     }
     let value: serde_json::Value =
         serde_json::from_slice(&limited_bytes(response, 2 * 1024 * 1024).await?)
             .map_err(|_| "校园系统返回了非预期数据")?;
     if value.get("code").and_then(|v| v.as_i64()) != Some(0) {
-        return Err("校园系统未接受请求，请检查输入或重新登录".into());
+        return Err(server_reason(&value)
+            .unwrap_or_else(|| "校园系统未接受请求，请检查输入或重新登录".into()));
     }
     Ok(value
         .get("data")
@@ -900,5 +931,44 @@ mod tests {
         assert_eq!(b.cookies.lock().unwrap().iter_unexpired().count(), 0);
         let restored = Transport::new(Some(&a.snapshot().unwrap())).unwrap();
         assert_eq!(restored.cookies.lock().unwrap().iter_unexpired().count(), 1);
+    }
+
+    #[test]
+    fn server_reasons_prefer_a_non_empty_envelope_message() {
+        assert_eq!(
+            server_reason(&serde_json::json!({"message": "  学号格式错误  "})).as_deref(),
+            Some("学号格式错误")
+        );
+        assert_eq!(
+            server_reason(&serde_json::json!({"msg": "参数缺失"})).as_deref(),
+            Some("参数缺失")
+        );
+        assert_eq!(
+            server_reason(&serde_json::json!({"detail": "会话已过期"})).as_deref(),
+            Some("会话已过期")
+        );
+        assert_eq!(
+            server_reason(&serde_json::json!({"error": "服务繁忙"})).as_deref(),
+            Some("服务繁忙")
+        );
+        // A blank or non-string value does not count as a reason.
+        assert!(server_reason(&serde_json::json!({"message": "   "})).is_none());
+        assert!(server_reason(&serde_json::json!({"message": 500})).is_none());
+        assert!(server_reason(&serde_json::json!({"code": 1})).is_none());
+    }
+
+    #[test]
+    fn error_bodies_without_a_message_use_the_generic_fallback() {
+        assert_eq!(
+            reason_from_bytes(r#"{"code":1,"message":"缺少参数"}"#.as_bytes()).as_deref(),
+            Some("缺少参数")
+        );
+        assert_eq!(
+            reason_from_bytes(br#"{"code":1,"data":null}"#).as_deref(),
+            None
+        );
+        // HTML error pages and empty bodies carry no readable reason.
+        assert_eq!(reason_from_bytes(b"<html>login</html>").as_deref(), None);
+        assert_eq!(reason_from_bytes(b"").as_deref(), None);
     }
 }

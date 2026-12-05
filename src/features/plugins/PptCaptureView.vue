@@ -1,3 +1,26 @@
+<script lang="ts">
+/**
+ * Apply a drag result to a copy of the list. The backend order is written
+ * before the page adopts this copy, so a failed save keeps the old order.
+ */
+export function reorderFrames<T>(frames: readonly T[], from: number, to: number): T[] {
+  const next = [...frames];
+  if (from < 0 || from >= next.length || from === to) return next;
+  const [moved] = next.splice(from, 1);
+  next.splice(Math.min(Math.max(to, 0), next.length), 0, moved);
+  return next;
+}
+
+/** Page rows the backend can order; pages without a stored id are skipped. */
+export function pageOrders(
+  frames: readonly { pageId: number | null }[],
+): { id: number; order: number }[] {
+  return frames
+    .map((frame, order) => ({ id: frame.pageId ?? 0, order }))
+    .filter((entry) => entry.id > 0);
+}
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -140,6 +163,8 @@ let frameId = 0;
 let dragStart: { x: number; y: number } | null = null;
 let activeVideo: HTMLVideoElement | null = null;
 let recoveries = 0;
+/** Pages captured in memory but rejected by the local store this run. */
+let storeFailures = 0;
 let canvases: {
   canvas: HTMLCanvasElement;
   context: CanvasRenderingContext2D;
@@ -224,6 +249,10 @@ function clock(seconds: number): string {
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
+function reason(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 function base64(bytes: Uint8Array): string {
   const chunks: string[] = [];
   const size = 0x8000;
@@ -253,26 +282,44 @@ function beginUndo() {
   undo.value = [...frames.value];
 }
 
-function forgetPages(removed: Frame[]) {
+/**
+ * Remove stored pages before the grid drops them. A rejection means the
+ * backend still has them, so the caller must keep the page on screen.
+ */
+async function removeStoredPages(activity: number, removed: Frame[]): Promise<void> {
   const ids = removed
     .map((frame) => frame.pageId)
     .filter((id): id is number => typeof id === 'number');
-  if (!ids.length || !activityId.value) return;
-  deletePages(Number(activityId.value), ids).catch((e) =>
-    console.warn('[capture] delete pages', e),
-  );
+  if (!ids.length || !activity) return;
+  await deletePages(activity, ids);
 }
 
 async function undoDelete() {
   if (!undo.value) return;
   const restored = undo.value;
   const present = new Set(frames.value.map((frame) => frame.id));
-  undo.value = null;
+  const missing = restored.filter((frame) => !present.has(frame.id));
+  if (!missing.length) {
+    undo.value = null;
+    return;
+  }
+  const activity = Number(activityId.value);
+  error.value = '';
+  notice.value = '';
+  if (!activity) {
+    const restoredIds = new Set(restored.map((frame) => frame.id));
+    frames.value = [...restored, ...frames.value.filter((frame) => !restoredIds.has(frame.id))];
+    undo.value = null;
+    notice.value = `已恢复 ${missing.length} 页。`;
+    return;
+  }
+  const failures: string[] = [];
+  const recovered = new Set<number>();
   for (const [index, frame] of restored.entries()) {
     if (present.has(frame.id)) continue;
     try {
       frame.pageId = await appendPage(
-        Number(activityId.value),
+        activity,
         index,
         {
           time: frame.time,
@@ -282,18 +329,44 @@ async function undoDelete() {
         },
         frame.blob,
       );
+      recovered.add(frame.id);
     } catch (e) {
-      console.warn('[capture] restore page', e);
+      failures.push(`第 ${index + 1} 页：${reason(e)}`);
     }
   }
-  frames.value = restored;
-  await updateOrder(
-    Number(activityId.value),
-    restored
-      .map((frame, index) => ({ id: frame.pageId ?? 0, order: index }))
-      .filter((entry) => entry.id > 0),
-  );
-  notice.value = `已恢复 ${restored.length - present.size} 页。`;
+  if (activity !== Number(activityId.value)) return;
+  const restoredIds = new Set(restored.map((frame) => frame.id));
+  const extras = frames.value.filter((frame) => !restoredIds.has(frame.id));
+  if (failures.length) {
+    // Keep the pages that did come back and leave the rest undoable.
+    undo.value = restored.filter((frame) => !present.has(frame.id) && !recovered.has(frame.id));
+    frames.value = [
+      ...restored.filter((frame) => present.has(frame.id) || recovered.has(frame.id)),
+      ...extras,
+    ];
+  } else {
+    frames.value = [...restored, ...extras];
+    undo.value = null;
+  }
+  const orders = pageOrders(frames.value);
+  let orderError = '';
+  if (orders.length) {
+    try {
+      await updateOrder(activity, orders);
+    } catch (e) {
+      orderError = reason(e);
+    }
+  }
+  if (activity !== Number(activityId.value)) return;
+  if (failures.length) {
+    error.value = `撤销失败：${failures.join('；')}。${
+      orderError ? `页序保存失败：${orderError}。` : ''
+    }`;
+  } else if (orderError) {
+    error.value = `页面已恢复，但页序保存失败：${orderError}。刷新后顺序可能不同。`;
+  } else {
+    notice.value = `已恢复 ${missing.length} 页。`;
+  }
 }
 
 function addFrame(capture: ScanCapture, pageId: number | null = null): Frame {
@@ -316,8 +389,11 @@ function addFrame(capture: ScanCapture, pageId: number | null = null): Frame {
   return frame;
 }
 
-/** Add a page and persist it; IndexedDB failure only loses resume support. */
-async function addCaptured(capture: ScanCapture): Promise<Frame> {
+/**
+ * Add a page and persist it. During a scan a storage failure only loses resume
+ * support, so it stays non-fatal; manual saves pass `strict` and report it.
+ */
+async function addCaptured(capture: ScanCapture, strict = false): Promise<Frame> {
   if (frames.value.length >= MAX_FRAMES) {
     throw new Error(`已达到 ${MAX_FRAMES} 页上限，请先导出或删除一部分再继续。`);
   }
@@ -336,6 +412,8 @@ async function addCaptured(capture: ScanCapture): Promise<Frame> {
     );
   } catch (e) {
     console.warn('[capture] local store', e);
+    if (strict) throw e;
+    storeFailures += 1;
   }
   return addFrame(capture, pageId);
 }
@@ -706,6 +784,7 @@ async function startScan(continueRun = true) {
   scanning.value = true;
   cancelRequested = false;
   recoveries = 0;
+  storeFailures = 0;
   activeVideo = video;
   try {
     if (!duration.value) {
@@ -752,6 +831,9 @@ async function startScan(continueRun = true) {
     notice.value = result.cancelled
       ? `已停止，保留 ${frames.value.length} 页${suffix}。`
       : `截取完成，保留 ${frames.value.length} 页${suffix}。`;
+    if (storeFailures) {
+      error.value = `${storeFailures} 页未能写入本地存储，刷新后会丢失；请先导出。`;
+    }
   } catch (e) {
     await persistSession({ checkpoint: resumeAt.value, suspects: suspects.value });
     console.error('[capture] frames', e);
@@ -767,6 +849,7 @@ async function rescanSuspect(range: SuspectRange) {
   scanning.value = true;
   cancelRequested = false;
   recoveries = 0;
+  storeFailures = 0;
   activeVideo = video;
   error.value = '';
   try {
@@ -790,6 +873,9 @@ async function rescanSuspect(range: SuspectRange) {
       (item) => item.start > range.end || item.end < range.start,
     );
     notice.value = added ? `已在这一段补回 ${added} 页。` : '这一段没有稳定的新画面。';
+    if (storeFailures) {
+      error.value = `${storeFailures} 页未能写入本地存储，刷新后会丢失；请先导出。`;
+    }
   } catch (e) {
     console.error('[capture] rescan', e);
     error.value = e instanceof Error ? e.message : String(e);
@@ -803,13 +889,15 @@ async function saveCurrent() {
   if (!video || savingPage.value || scanning.value) return;
   savingPage.value = true;
   error.value = '';
+  notice.value = '';
   try {
     const capture = await guarded(video, (element) => captureAt(element, element.currentTime));
-    await addCaptured(capture);
+    // The page only counts as saved once the backend stored it.
+    await addCaptured(capture, true);
     notice.value = `已保存 ${clock(capture.time)} 的画面。`;
   } catch (e) {
     console.error('[capture] manual page', e);
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = `保存当前页失败：${reason(e)}。`;
   } finally {
     savingPage.value = false;
   }
@@ -830,24 +918,46 @@ function toggleAll(selected: boolean) {
   for (const frame of frames.value) frame.selected = selected;
 }
 
-function deleteSelected() {
+async function deleteSelected() {
   if (!selectedCount.value) return;
   const removed = frames.value.filter((frame) => frame.selected);
+  const activity = Number(activityId.value);
+  error.value = '';
+  notice.value = '';
+  try {
+    await removeStoredPages(activity, removed);
+  } catch (e) {
+    if (activity === Number(activityId.value)) {
+      error.value = `删除失败：${reason(e)}。页面仍保留。`;
+    }
+    return;
+  }
+  if (activity && activity !== Number(activityId.value)) return;
   beginUndo();
   frames.value = frames.value.filter((frame) => !frame.selected);
-  forgetPages(removed);
   notice.value = `已删除 ${removed.length} 页，可撤销。`;
 }
 
-function removeFrame(frame: Frame) {
+async function removeFrame(frame: Frame) {
+  const activity = Number(activityId.value);
+  error.value = '';
+  notice.value = '';
+  try {
+    await removeStoredPages(activity, [frame]);
+  } catch (e) {
+    if (activity === Number(activityId.value)) {
+      error.value = `删除失败：${reason(e)}。页面仍保留。`;
+    }
+    return;
+  }
+  if (activity && activity !== Number(activityId.value)) return;
   beginUndo();
   frames.value = frames.value.filter((item) => item.id !== frame.id);
-  forgetPages([frame]);
   if (preview.value != null && preview.value >= frames.value.length) preview.value = null;
   notice.value = '已删除 1 页，可撤销。';
 }
 
-function cleanSimilar() {
+async function cleanSimilar() {
   if (frames.value.length < 2) return;
   const limit = Number(threshold.value);
   const kept = [...frames.value];
@@ -868,9 +978,20 @@ function cleanSimilar() {
     return;
   }
   const gone = frames.value.filter((frame) => removed.has(frame.id));
+  const activity = Number(activityId.value);
+  error.value = '';
+  notice.value = '';
+  try {
+    await removeStoredPages(activity, gone);
+  } catch (e) {
+    if (activity === Number(activityId.value)) {
+      error.value = `合并失败：${reason(e)}。页面仍保留。`;
+    }
+    return;
+  }
+  if (activity && activity !== Number(activityId.value)) return;
   beginUndo();
   frames.value = frames.value.filter((frame) => !removed.has(frame.id));
-  forgetPages(gone);
   notice.value = `已合并 ${removed.size} 个过渡页，保留每组最后一张，可撤销。`;
 }
 
@@ -878,20 +999,27 @@ function onDragStart(index: number) {
   dragIndex.value = index;
 }
 
-function onDrop(index: number) {
+async function onDrop(index: number) {
   const from = dragIndex.value;
   dragIndex.value = null;
   if (from == null || from === index) return;
-  const [moved] = frames.value.splice(from, 1);
-  frames.value.splice(index, 0, moved);
-  if (activityId.value) {
-    void updateOrder(
-      Number(activityId.value),
-      frames.value
-        .map((frame, order) => ({ id: frame.pageId ?? 0, order }))
-        .filter((entry) => entry.id > 0),
-    ).catch((e) => console.warn('[capture] reorder pages', e));
+  const activity = Number(activityId.value);
+  const next = reorderFrames(frames.value, from, index);
+  const orders = pageOrders(next);
+  error.value = '';
+  notice.value = '';
+  if (activity && orders.length) {
+    try {
+      await updateOrder(activity, orders);
+    } catch (e) {
+      if (activity === Number(activityId.value)) {
+        error.value = `调整页序失败：${reason(e)}。页序未保存。`;
+      }
+      return;
+    }
   }
+  if (activity && activity !== Number(activityId.value)) return;
+  frames.value = next;
   notice.value = '已调整页序。';
 }
 

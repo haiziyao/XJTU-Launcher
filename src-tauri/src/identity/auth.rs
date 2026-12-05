@@ -493,7 +493,7 @@ async fn direct_login_page(
     Err("自动登录需要验证码，请稍后重试或手动登录".into())
 }
 
-const HELLO_LOGIN: &str = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=966&redirectUri=http%3A%2F%2Fhello.xjtu.edu.cn%2Fyingxin%2Flogin%2Fxjtu%2Foauth%2Fpc&responseType=code&scope=user_info&state=pc";
+const HELLO_LOGIN: &str = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=966&redirectUri=https%3A%2F%2Fhello.xjtu.edu.cn%2Fyingxin%2Flogin%2Fxjtu%2Foauth%2Fpc&responseType=code&scope=user_info&state=pc";
 
 /// Signs in to the profile (hello) system and returns its cookie jar, bearer
 /// token and the JWT-provided system type. The token is not logged.
@@ -838,6 +838,20 @@ impl Login {
                     .ok_or("校园业务未返回会话")?
                     .to_string();
                 let (name, student_id) = self.profile().await.unwrap_or((None, None));
+                let cookies = self.transport.snapshot()?;
+                // Register the WebVPN portal session too, so a later request can
+                // use the VPN when a campus route is blocked without signing in
+                // again. Best effort: a captcha or MFA step on this second login
+                // simply leaves it out, and direct access keeps working.
+                let webvpn_cookies = if self.mode == AccessMode::Webvpn {
+                    Some(cookies.clone())
+                } else if let Some(password) = self.retained_password.as_ref() {
+                    portal_login(&self.username, password.0.as_str(), &self.visitor)
+                        .await
+                        .ok()
+                } else {
+                    None
+                };
                 self.completed = Some(Account {
                     id: Uuid::new_v4().to_string(),
                     username: self.username.clone(),
@@ -848,8 +862,9 @@ impl Login {
                     password: self.retained_password.take(),
                     mode: self.mode,
                     token,
-                    cookies: self.transport.snapshot()?,
+                    cookies,
                     direct_cookies: None,
+                    webvpn_cookies,
                     sites: Default::default(),
                 });
                 self.phase = Phase::Success;

@@ -1,6 +1,6 @@
 [package]
 name = "xjtu-launcher"
-version = "0.8.0"
+version = "0.8.2"
 license = "MIT"
 description = "A local campus workspace"
 edition = "2021"
@@ -13,10 +13,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Vendored so CI and release builds are self-contained; upstream lives in a
+# separate local repository with no remote history yet.
+xjtu-login-core = { path = "../vendor/xjtu-login-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+percent-encoding = "2"
 sha2 = "0.10"
 md-5 = "0.10"
 # Font library: read the family name out of a local TTF/OTF and extract the
@@ -38,6 +43,7 @@ tempfile = "3"
 # adds only direct edges, not new downloads.
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["server", "http1", "tokio"] }
+http-body = "1"
 http-body-util = "0.1"
 bytes = "1"
 

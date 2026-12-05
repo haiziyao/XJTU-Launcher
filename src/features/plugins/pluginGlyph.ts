@@ -4,6 +4,7 @@ import {
   Cat,
   Compass,
   GraduationCap,
+  HardDrive,
   Library,
   Palette,
   Presentation,
@@ -35,6 +36,7 @@ const GLYPHS: Record<string, typeof Compass> = {
   type: Type,
   'settings-2': Settings2,
   library: Library,
+  'hard-drive': HardDrive,
   terminal: Terminal,
   'users-round': UsersRound,
   'shield-check': ShieldCheck,
@@ -51,6 +53,7 @@ const BY_PAGE: Record<string, typeof Compass> = {
   library: Library,
   httpPanel: Terminal,
   teamWork: UsersRound,
+  lmsDrive: HardDrive,
   admin: ShieldCheck,
 };
 
@@ -75,6 +78,7 @@ const TONES: Record<string, Tone> = {
   'cn.xjtu.font-beautify': 'orange',
   'cn.xjtu.ppt-capture': 'green',
   'cn.xjtu.team-work': 'green',
+  'cn.xjtu.lms-drive': 'blue',
   'cn.xjtu.agent-settings': 'gray',
   'cn.xjtu.http-panel': 'gray',
   'cn.xjtu.admin': 'gray',

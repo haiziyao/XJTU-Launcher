@@ -75,7 +75,7 @@
 - **多人协作流程（2026-11-11 起）**：分支命名不做要求，可以按主题或 issue 自建。每个功能或修复完成后，必须并入当前版本分支，不要长期停留在个人分支；不要凭记忆假设分支名，先看 `git branch -a`。
 - 版本分支在开发期可以自由提交；到发版时间点**冻结**，不再接受新功能。冻结后把版本分支同步到 `dev`，由测试人员做集成测试。`dev` 只做集成与测试，不直接开发。
 - 测试通过后，由 `dev` 创建 PR 合入 `main`，测试人员给 PR 加 `tested` 标签。`main` 更新后自动构建发布。
-- `main` 为 GitHub 默认分支，也是发布分支；改名会断掉 `release.yml` 与 `main-guard.yml`，当前不改。`main` 只接受从 `dev` 合入的 PR，禁止其他来源、直接推送、删除与强推。GitHub 规则 `main-protection` 要求 `dev-only`、`tested-label` 与三平台 `desktop` 检查通过，只允许 merge 提交；当前最新发布版为 **0.7.0**，`main` 应与它一致。
+- `main` 为 GitHub 默认分支，也是发布分支；改名会断掉 `release.yml` 与 `main-guard.yml`，当前不改。`main` 只接受从 `dev` 合入的 PR，禁止其他来源、直接推送、删除与强推。GitHub 规则 `main-protection` 要求 `dev-only`、`tested-label` 与三平台 `desktop` 检查通过，只允许 merge 提交；当前最新发布版为 **0.8.2**，`main` 应与它一致。
 - 需要隔离改动时新建 worktree，不因开始新任务随意覆盖现有工作。功能代码和开发专用资料尽量分别提交，按功能提交，发布前检查最终树。
 - 推送个人分支与合入当前版本分支可按当次任务执行；合入 `dev`（集成测试）、`main`、发版与撤回 Release 仍**按用户当次明确要求执行**。`main` 更新后由发布工作流自动发版，见 [RELEASING.md](operations/RELEASING.md)。
 - GitHub 使用 `git@github.com:haiziyao/XJTU-Launcher.git`。每位开发者使用自己的 Git 身份（仓库级配置），不改全局身份和 SSH 密钥，不要覆盖原密钥，也不要冒用他人姓名或邮箱。不要在共享文档、skill 或提交模板里写死某个人的姓名与邮箱。

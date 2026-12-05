@@ -53,6 +53,11 @@ pub struct Account {
     /// Separate CAS session for services that refuse WebVPN (card, fitness, profile).
     #[serde(default)]
     pub direct_cookies: Option<String>,
+    /// WebVPN portal session, registered alongside the direct one so callers
+    /// (the community API) can use the VPN when a campus route is unreachable
+    /// even though the account normally uses direct access.
+    #[serde(default)]
+    pub webvpn_cookies: Option<String>,
     /// Per-service sessions keyed by feature id (for example `profile`).
     #[serde(default)]
     pub sites: std::collections::HashMap<String, SiteSession>,
@@ -340,9 +345,11 @@ mod tests {
         let mut old = serde_json::to_value(&account).unwrap();
         old.as_object_mut().unwrap().remove("password");
         old.as_object_mut().unwrap().remove("directCookies");
+        old.as_object_mut().unwrap().remove("webvpnCookies");
         let loaded = serde_json::from_value::<Account>(old).unwrap();
         assert!(loaded.password.is_none());
         assert!(loaded.direct_cookies.is_none());
+        assert!(loaded.webvpn_cookies.is_none());
         account.password = Some(SavedPassword("saved".into()));
         let mut book = Book::default();
         let id = book.upsert(account).unwrap().id;
@@ -362,6 +369,7 @@ mod tests {
             token: format!("token-{user}"),
             cookies: "[]".into(),
             direct_cookies: None,
+            webvpn_cookies: None,
             sites: Default::default(),
             password: None,
         }
