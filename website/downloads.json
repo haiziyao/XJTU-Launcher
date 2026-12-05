@@ -1,32 +1,32 @@
 {
-  "version": "0.8.0",
-  "date": "2026-11-28",
+  "version": "0.8.2",
+  "date": "2026-12-05",
   "releases_url": "https://github.com/haiziyao/XJTU-Launcher/releases",
-  "base_url": "/download/v0.8.0/",
+  "base_url": "/download/v0.8.2/",
   "files": [
     {
       "platform": "macOS",
       "arch": "arm64",
       "arch_label": "Apple 芯片",
-      "name": "XJTU.Launcher_0.8.0_aarch64.dmg",
-      "size": 26971695,
-      "sha256": "ea0f95d40fefa3a03f50084bed885293ebd7aebb5055a0b94ee516d57c2840cf"
+      "name": "XJTU.Launcher_0.8.2_aarch64.dmg",
+      "size": 27918283,
+      "sha256": "06e4c736b7ed8b2f2f2d047a1047860059ae529fb3d560a4dfd9e0d077ea5d61"
     },
     {
       "platform": "macOS",
       "arch": "x64",
       "arch_label": "Intel 芯片",
-      "name": "XJTU.Launcher_0.8.0_x64.dmg",
-      "size": 28054594,
-      "sha256": "07b34244062e471a5f845137df5e65b6527080f41b640d6e1a9a693172263526"
+      "name": "XJTU.Launcher_0.8.2_x64.dmg",
+      "size": 29062407,
+      "sha256": "2b3af1a85a0065e85ecba8659f22a942b8d3167edf559eb1ce8795586b420095"
     },
     {
       "platform": "Windows",
       "arch": "x64",
       "arch_label": "64 位",
-      "name": "XJTU.Launcher_0.8.0_x64-setup.exe",
-      "size": 23790632,
-      "sha256": "92773951d9bb418b8a1139c568b88620eee560d5eb11d08a6d4f7e5bf3b8e3b7"
+      "name": "XJTU.Launcher_0.8.2_x64-setup.exe",
+      "size": 24539911,
+      "sha256": "b32e492a696556cef8e907d9a4b581b7348aceb64290464f5831fd2691ce4221"
     }
   ]
 }
