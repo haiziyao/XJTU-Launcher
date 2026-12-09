@@ -98,13 +98,13 @@ async fn request(
     retry_timeouts: bool,
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
-    let (status, value) = crate::features::community_auth::send_on_chain(
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
+    let (status, value) = crate::features::community::auth::send_on_chain(
         &endpoints,
         retry_timeouts,
         retry_timeouts,
         |endpoint| {
-            let mut builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
+            let mut builder = crate::features::community::auth::client_with(TIMEOUT, endpoint)?
                 .request(method.clone(), endpoint.url(path))
                 .bearer_auth(&token)
                 .header(reqwest::header::ACCEPT, "application/json");
@@ -128,7 +128,6 @@ async fn request(
 
 /// Current administrator identity. A valid non-admin token (200 with
 /// `isAdmin: false`) is treated the same as the 403 the server may send.
-#[tauri::command]
 pub(crate) async fn admin_me(
     window: WebviewWindow,
     app: AppHandle,
@@ -142,7 +141,6 @@ pub(crate) async fn admin_me(
     Ok(identity)
 }
 
-#[tauri::command]
 pub(crate) async fn admin_users(
     window: WebviewWindow,
     app: AppHandle,
@@ -173,7 +171,6 @@ pub(crate) async fn admin_users(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn admin_set_user_disabled(
     window: WebviewWindow,
     app: AppHandle,
@@ -196,7 +193,6 @@ pub(crate) async fn admin_set_user_disabled(
     Ok(())
 }
 
-#[tauri::command]
 pub(crate) async fn admin_delete_user(
     window: WebviewWindow,
     app: AppHandle,
@@ -218,7 +214,6 @@ pub(crate) async fn admin_delete_user(
     Ok(())
 }
 
-#[tauri::command]
 pub(crate) async fn admin_tokens(
     window: WebviewWindow,
     app: AppHandle,
@@ -240,7 +235,6 @@ pub(crate) async fn admin_tokens(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn admin_revoke_token(
     window: WebviewWindow,
     app: AppHandle,
@@ -262,7 +256,6 @@ pub(crate) async fn admin_revoke_token(
     Ok(())
 }
 
-#[tauri::command]
 pub(crate) async fn admin_status(
     window: WebviewWindow,
     app: AppHandle,
@@ -281,7 +274,6 @@ pub(crate) async fn admin_status(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn admin_content(
     window: WebviewWindow,
     app: AppHandle,
@@ -300,7 +292,6 @@ pub(crate) async fn admin_content(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn admin_admins(
     window: WebviewWindow,
     app: AppHandle,
@@ -319,7 +310,6 @@ pub(crate) async fn admin_admins(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn admin_bind(
     window: WebviewWindow,
     app: AppHandle,
@@ -341,7 +331,6 @@ pub(crate) async fn admin_bind(
     Ok(())
 }
 
-#[tauri::command]
 pub(crate) async fn admin_unbind(
     window: WebviewWindow,
     app: AppHandle,

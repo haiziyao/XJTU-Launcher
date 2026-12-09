@@ -530,27 +530,23 @@ pub fn sync_settings(app: &AppHandle) {
     emit_to_pet(app, EVENT_SETTINGS);
 }
 
-#[tauri::command]
 pub fn pet_view(app: AppHandle, window: WebviewWindow) -> Result<View, String> {
     pet_only(&window)?;
     view(&app)
 }
 
-#[tauri::command]
 pub fn pet_restore(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     pet_only(&window)?;
     restore_main(&app);
     Ok(())
 }
 
-#[tauri::command]
 pub fn pet_open_settings(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     pet_only(&window)?;
     open_settings(&app);
     Ok(())
 }
 
-#[tauri::command]
 pub fn pet_set_bar_hidden(
     app: AppHandle,
     window: WebviewWindow,
@@ -568,7 +564,6 @@ pub fn pet_set_bar_hidden(
 
 /// Pushes a notification from the main window (for events it already knows,
 /// such as plugin updates). Agent and app-update notifications come from Rust.
-#[tauri::command]
 pub fn pet_push_notification(
     app: AppHandle,
     window: WebviewWindow,
@@ -585,7 +580,6 @@ pub fn pet_push_notification(
 }
 
 /// Shows the pet from the settings page without minimizing the main window.
-#[tauri::command]
 pub fn pet_preview(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     crate::main_only(&window)?;
     // The settings page is unreachable while the plugin is off, but never let a

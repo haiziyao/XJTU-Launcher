@@ -80,7 +80,6 @@ fn publish(window: &WebviewWindow, state: &State, edit: impl FnOnce(&mut Status)
     }
 }
 
-#[tauri::command]
 pub fn update_status(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -96,7 +95,6 @@ pub fn update_status(
     Ok(status)
 }
 
-#[tauri::command]
 pub async fn check_app_update(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -161,7 +159,6 @@ pub async fn check_app_update(
     snapshot(&state)
 }
 
-#[tauri::command]
 pub async fn install_app_update(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -229,7 +226,6 @@ pub async fn install_app_update(
     }
 }
 
-#[tauri::command]
 pub fn restart_after_update(
     app: tauri::AppHandle,
     window: WebviewWindow,

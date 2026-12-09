@@ -156,7 +156,6 @@ fn root(app: &AppHandle, activity: u64) -> Result<PathBuf, String> {
     Ok(session_dir(&base, &scope, activity))
 }
 
-#[tauri::command]
 pub fn capture_session_load(
     app: AppHandle,
     window: WebviewWindow,
@@ -166,7 +165,6 @@ pub fn capture_session_load(
     Ok(load_at(&root(&app, activity)?))
 }
 
-#[tauri::command]
 pub fn capture_session_save(
     app: AppHandle,
     window: WebviewWindow,
@@ -177,7 +175,6 @@ pub fn capture_session_save(
     save_session_at(&root(&app, activity)?, &session)
 }
 
-#[tauri::command]
 pub fn capture_page_add(
     app: AppHandle,
     window: WebviewWindow,
@@ -189,7 +186,6 @@ pub fn capture_page_add(
     add_page_at(&root(&app, activity)?, page, &data)
 }
 
-#[tauri::command]
 pub fn capture_pages_read(
     app: AppHandle,
     window: WebviewWindow,
@@ -210,7 +206,6 @@ pub fn capture_pages_read(
     Ok(images)
 }
 
-#[tauri::command]
 pub fn capture_pages_delete(
     app: AppHandle,
     window: WebviewWindow,
@@ -221,7 +216,6 @@ pub fn capture_pages_delete(
     remove_pages_at(&root(&app, activity)?, &ids)
 }
 
-#[tauri::command]
 pub fn capture_pages_order(
     app: AppHandle,
     window: WebviewWindow,
@@ -232,7 +226,6 @@ pub fn capture_pages_order(
     order_pages_at(&root(&app, activity)?, &orders)
 }
 
-#[tauri::command]
 pub fn capture_session_clear(
     app: AppHandle,
     window: WebviewWindow,

@@ -437,7 +437,6 @@ fn emit_progress(app: &AppHandle, id: &str, phase: &'static str, received: u64, 
     );
 }
 
-#[tauri::command]
 pub fn fonts_state(
     app: AppHandle,
     window: WebviewWindow,
@@ -460,7 +459,6 @@ pub fn fonts_state(
     })
 }
 
-#[tauri::command]
 pub async fn font_download(
     app: AppHandle,
     window: WebviewWindow,
@@ -493,7 +491,6 @@ pub async fn font_download(
     download_font(&app, &state.fonts, &dir, entry, &token).await
 }
 
-#[tauri::command]
 pub fn font_download_cancel(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -503,7 +500,6 @@ pub fn font_download_cancel(
     Ok(state.fonts.cancel(&id))
 }
 
-#[tauri::command]
 pub async fn font_remove(
     app: AppHandle,
     window: WebviewWindow,
@@ -533,7 +529,6 @@ pub async fn font_remove(
     Ok(())
 }
 
-#[tauri::command]
 pub async fn font_data(
     app: AppHandle,
     window: WebviewWindow,
@@ -563,7 +558,6 @@ pub async fn font_data(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-#[tauri::command]
 pub async fn font_add_local(
     app: AppHandle,
     window: WebviewWindow,

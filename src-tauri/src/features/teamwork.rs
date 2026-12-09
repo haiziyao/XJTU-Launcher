@@ -294,13 +294,13 @@ async fn request(
     retry_timeouts: bool,
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
-    let (status, value) = crate::features::community_auth::send_on_chain(
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
+    let (status, value) = crate::features::community::auth::send_on_chain(
         &endpoints,
         retry_timeouts,
         retry_timeouts,
         |endpoint| {
-            let mut builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
+            let mut builder = crate::features::community::auth::client_with(TIMEOUT, endpoint)?
                 .request(method.clone(), endpoint.url(path))
                 .bearer_auth(&token)
                 .header(reqwest::header::ACCEPT, "application/json");
@@ -388,11 +388,11 @@ async fn upload_multipart(
     file: &UploadTarget,
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
     let route = format!("/api/team/organizations/{org_id}/files");
     let mut last = "无法连接社区服务，请稍后重试".to_string();
     for endpoint in &endpoints {
-        let client = match crate::features::community_auth::client_with(TRANSFER_TIMEOUT, endpoint)
+        let client = match crate::features::community::auth::client_with(TRANSFER_TIMEOUT, endpoint)
         {
             Ok(client) => client,
             Err(message) => {
@@ -443,11 +443,11 @@ async fn download_to(
     name: &str,
 ) -> Result<(PathBuf, u64), String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
     let route = format!("/api/team/organizations/{org_id}/files/{file_id}/content");
     let mut last = "无法连接社区服务，请稍后重试".to_string();
     for endpoint in &endpoints {
-        let client = match crate::features::community_auth::client_with(TRANSFER_TIMEOUT, endpoint)
+        let client = match crate::features::community::auth::client_with(TRANSFER_TIMEOUT, endpoint)
         {
             Ok(client) => client,
             Err(message) => {
@@ -525,7 +525,6 @@ async fn download_to(
 }
 
 /// 当前账号加入的组织列表；空数组表示还没有加入任何课题组。
-#[tauri::command]
 pub(crate) async fn teamwork_organizations(
     window: WebviewWindow,
     app: AppHandle,
@@ -546,7 +545,6 @@ pub(crate) async fn teamwork_organizations(
 
 /// Leader-only: create a team and its default project. The response carries
 /// the new organization, which doubles as the selection to remember.
-#[tauri::command]
 pub(crate) async fn teamwork_create_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -592,7 +590,6 @@ pub(crate) async fn teamwork_create_org(
 
 /// Leader-only: dissolve a team. The server removes its records; the local
 /// "last team" pointer is cleared only after the request succeeds.
-#[tauri::command]
 pub(crate) async fn teamwork_delete_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -620,7 +617,6 @@ pub(crate) async fn teamwork_delete_org(
 }
 
 /// Any member can read the roster; the leader manages it.
-#[tauri::command]
 pub(crate) async fn teamwork_members(
     window: WebviewWindow,
     app: AppHandle,
@@ -642,7 +638,6 @@ pub(crate) async fn teamwork_members(
 }
 
 /// Leader-only: add one student by number. 409 means already joined.
-#[tauri::command]
 pub(crate) async fn teamwork_add_member(
     window: WebviewWindow,
     app: AppHandle,
@@ -666,7 +661,6 @@ pub(crate) async fn teamwork_add_member(
 }
 
 /// Leader-only: remove one member. The server refuses removing the leader.
-#[tauri::command]
 pub(crate) async fn teamwork_remove_member(
     window: WebviewWindow,
     app: AppHandle,
@@ -692,7 +686,6 @@ pub(crate) async fn teamwork_remove_member(
 
 /// The team the user opened last; invalid or stale ids are ignored so the page
 /// can fall back to the team list.
-#[tauri::command]
 pub(crate) async fn teamwork_last_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -703,7 +696,6 @@ pub(crate) async fn teamwork_last_org(
         .filter(|id| path_part(id, "组织标识").is_ok()))
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_set_last_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -716,7 +708,6 @@ pub(crate) async fn teamwork_set_last_org(
     save_state(&app, &saved)
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_project(
     window: WebviewWindow,
     app: AppHandle,
@@ -737,7 +728,6 @@ pub(crate) async fn teamwork_project(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_experiments(
     window: WebviewWindow,
     app: AppHandle,
@@ -759,7 +749,6 @@ pub(crate) async fn teamwork_experiments(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -782,7 +771,6 @@ pub(crate) async fn teamwork_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_create_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -803,7 +791,6 @@ pub(crate) async fn teamwork_create_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_update_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -826,7 +813,6 @@ pub(crate) async fn teamwork_update_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_delete_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -849,7 +835,6 @@ pub(crate) async fn teamwork_delete_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_todos(
     window: WebviewWindow,
     app: AppHandle,
@@ -870,7 +855,6 @@ pub(crate) async fn teamwork_todos(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_create_todo(
     window: WebviewWindow,
     app: AppHandle,
@@ -891,7 +875,6 @@ pub(crate) async fn teamwork_create_todo(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_patch_todo(
     window: WebviewWindow,
     app: AppHandle,
@@ -914,7 +897,6 @@ pub(crate) async fn teamwork_patch_todo(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_files(
     window: WebviewWindow,
     app: AppHandle,
@@ -937,7 +919,6 @@ pub(crate) async fn teamwork_files(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_storage(
     window: WebviewWindow,
     app: AppHandle,
@@ -961,7 +942,6 @@ pub(crate) async fn teamwork_storage(
 /// Upload one file through ApiHub's multipart endpoint. The server stores the
 /// bytes in the leader's 思源网盘, so a member without an LMS session can still
 /// upload. Returns the new file index item.
-#[tauri::command]
 pub(crate) async fn teamwork_upload_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -977,7 +957,6 @@ pub(crate) async fn teamwork_upload_file(
 
 /// Download one file's bytes through ApiHub into `xjtu-launcher-file/download/`
 /// and return the `~/...` path the page shows.
-#[tauri::command]
 pub(crate) async fn teamwork_download_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -1007,7 +986,6 @@ pub(crate) async fn teamwork_download_file(
     }))
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_delete_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -1153,7 +1131,6 @@ async fn direct_lms_cookies(app: &AppHandle, state: &State<'_, crate::AppState>)
 /// can upload and download on the group's behalf. If the saved session is
 /// missing or the server reports it expired, the existing unattended LMS login
 /// renews it and binding is retried once. The cookie stays inside this call.
-#[tauri::command]
 pub(crate) async fn teamwork_bind_storage(
     window: WebviewWindow,
     app: AppHandle,
@@ -1210,7 +1187,6 @@ pub(crate) async fn teamwork_bind_storage(
 }
 
 /// Any member can ask ApiHub to test the leader's stored 思源 session right now.
-#[tauri::command]
 pub(crate) async fn teamwork_check_storage(
     window: WebviewWindow,
     app: AppHandle,

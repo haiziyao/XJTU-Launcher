@@ -136,7 +136,6 @@ pub fn purge(app: &AppHandle, scope: &str) {
     }
 }
 
-#[tauri::command]
 pub fn cache_read(
     app: AppHandle,
     window: tauri::WebviewWindow,
