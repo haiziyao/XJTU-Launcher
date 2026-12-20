@@ -43,3 +43,40 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+
+      # Build only the internal branch. No release token, tag or updater keys.
+      - name: Package isolated internal build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.0'
+        shell: bash
+        env:
+          XJTU_LAUNCHER_HOME_DIR: .xjtu-launcher-acceptance-v090
+          XJTU_UPDATE_PUBLIC_KEY: ''
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            macOS) bundle=app ;;
+            Windows) bundle=nsis ;;
+            Linux) bundle=deb ;;
+          esac
+          npm run app:build -- --debug --bundles "$bundle" --config src-tauri/tauri.acceptance.conf.json --no-sign
+          out=src-tauri/target/debug/bundle
+          mkdir internal-build
+          case "$RUNNER_OS" in
+            macOS)
+              app="$out/macos/XJTU Launcher 验收.app"
+              codesign --force --deep --sign - "$app"
+              codesign --verify --deep --strict "$app"
+              ditto -c -k --keepParent "$app" internal-build/Launcher-internal-macOS.zip
+              ;;
+            Windows) cp "$out"/nsis/*-setup.exe internal-build/ ;;
+            Linux) cp "$out"/deb/*.deb internal-build/ ;;
+          esac
+      - name: Keep internal package for seven days
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-internal-${{ runner.os }}-${{ runner.arch }}-${{ github.run_number }}
+          path: internal-build/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
