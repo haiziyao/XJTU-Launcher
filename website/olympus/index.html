@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Olympus 与 Charon 下载 · XJTU Launcher</title>
+    <meta
+      name="description"
+      content="了解交大同学如何用 Olympus 在校内搭建网站，下载 Charon 桌面客户端，接入 Welcome 和 OpenLife。"
+    />
+    <link rel="canonical" href="https://xjtu-launcher.cn/olympus/" />
+    <link rel="icon" href="../assets/favicon.png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="../assets/icon.png" />
+    <link rel="stylesheet" href="../styles.css?v=20261221b" />
+    <link rel="stylesheet" href="olympus.css?v=20261221" />
+    <script defer src="../navigation.js?v=20261221"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到主要内容</a>
+    <header class="top">
+      <div class="wrap top-inner">
+        <a class="brand" href="../">
+          <img src="../assets/icon.png" width="28" height="28" alt="" />
+          <span>XJTU Launcher</span>
+        </a>
+        <button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">
+          <span aria-hidden="true">☰</span> 菜单
+        </button>
+        <nav id="mainnav" aria-label="主导航">
+          <a href="../">首页</a>
+          <a href="../community/">社区广场</a>
+          <a href="../olympus/" aria-current="page">Olympus</a>
+          <a href="../#direction">方向</a>
+          <a href="../#download">下载</a>
+          <a href="../#about">项目</a>
+          <a href="../doc/qa/">Q&amp;A</a>
+          <a href="../feedback/">反馈</a>
+          <a href="../thanks/">致谢</a>
+          <a
+            class="ghost"
+            href="https://github.com/haiziyao/xjtu-olympus"
+            rel="noopener"
+            aria-label="Olympus 的 GitHub 仓库"
+            >GitHub</a
+          >
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="wrap">
+      <section class="intro">
+        <div>
+          <h1>Olympus</h1>
+          <h2>让同学搭的网站，有个不变的网址</h2>
+          <p>
+            我们想让每个交大同学都能用手边的设备搭一个校园网站。网站留在学校，大家回到家，也能用同一个网址打开它。
+          </p>
+          <div class="actions">
+            <a class="doc-btn primary" href="#get">下载 Charon ↓</a
+            ><a class="doc-btn" href="https://github.com/haiziyao/xjtu-olympus">在 GitHub 看源码 ↗</a>
+          </div>
+        </div>
+        <img
+          src="charon.webp"
+          width="1620"
+          height="820"
+          fetchpriority="high"
+          alt="Charon 桌面客户端登录界面"
+        />
+      </section>
+      <section class="info story">
+        <div>
+          <p class="over">为什么做 Olympus</p>
+          <h2>一台香橙派就能搭起网站。<br />然后，怎么让同学找到它？</h2>
+        </div>
+        <div class="prose">
+          <p>
+            在宿舍放一台香橙派，就够跑一个校园聊天室。可一旦校园网给它换了
+            IP，昨天发到群里的链接就可能打不开了。放假回家，即便拿到了新地址，也未必连得上校内的设备。
+          </p>
+          <p>
+            把网站搬到云上当然可以，但每个月都要付服务器、存储和带宽的钱。我们希望，一个只给几十个同学用的小项目，也能用手边的设备一直运行下去。
+          </p>
+          <p>
+            所以我们把网站留在校内，只让云端记住它在哪儿。设备换了地址，Hermes 就把新地址告诉
+            Atlas。你打开收藏夹里的网址时，电脑上的 Charon 会找到它，按网络情况选择直连或学校 WebVPN。
+          </p>
+          <a
+            href="https://github.com/haiziyao/xjtu-olympus/blob/main/docs/01-requirements-and-architecture.md"
+            >看一次访问是怎样到达宿舍的 ↗</a
+          >
+        </div>
+      </section>
+      <section id="get">
+        <div class="row">
+          <h2>下载 Charon 桌面版</h2>
+          <span class="tag-item tag-version">v0.1.4</span
+          ><a href="https://github.com/haiziyao/xjtu-olympus/releases/tag/charon-v0.1.4">GitHub 发布页 ↗</a>
+        </div>
+        <p class="note lead">
+          Charon 是 Olympus 的访问客户端。安装并启动接入后，就能在常用浏览器里打开校园网站。
+        </p>
+        <div class="download">
+          <a
+            class="dl"
+            href="https://xjtu-launcher.cn/download/v0.1.4/Charon-Windows-x64-Setup.exe"
+            aria-label="下载 Charon Windows x64 · EXE"
+            ><span class="dl-icon win"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M3.5 5.7l7.2-1v6.9H3.5zm0 7.7h7.2v6.9l-7.2-1zM11.8 4.5l8.7-1.2v8.3h-8.7zm0 8h8.7v8.2l-8.7-1.2z"
+                /></svg></span
+            ><span class="dl-text"><strong>Windows</strong><small>x64 · EXE</small></span
+            ><span class="dl-go">下载</span></a
+          ><a
+            class="dl"
+            href="https://github.com/haiziyao/xjtu-olympus/releases/download/charon-v0.1.4/Charon-aarch64-apple-darwin.zip"
+            aria-label="下载 Charon macOS Apple 芯片 · ZIP"
+            ><span class="dl-icon apple"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M16.5 12.6c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.5-.4 6.1 1 8.1.7 1 1.4 2.1 2.5 2 1 0 1.4-.6 2.6-.6s1.6.6 2.6.6c1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.1-.8-2.1-3.1zM14.6 6.4c.5-.6.9-1.4.8-2.2-.8 0-1.7.5-2.2 1.1-.5.5-.9 1.3-.8 2.1.9.1 1.7-.4 2.2-1z"
+                /></svg></span
+            ><span class="dl-text"><strong>macOS</strong><small>Apple 芯片 · ZIP</small></span
+            ><span class="dl-go">下载</span></a
+          ><a
+            class="dl"
+            href="https://github.com/haiziyao/xjtu-olympus/releases/download/charon-v0.1.4/Charon-x86_64-apple-darwin.zip"
+            aria-label="下载 Charon macOS Intel 芯片 · ZIP"
+            ><span class="dl-icon apple"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M16.5 12.6c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.5-.4 6.1 1 8.1.7 1 1.4 2.1 2.5 2 1 0 1.4-.6 2.6-.6s1.6.6 2.6.6c1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.1-.8-2.1-3.1zM14.6 6.4c.5-.6.9-1.4.8-2.2-.8 0-1.7.5-2.2 1.1-.5.5-.9 1.3-.8 2.1.9.1 1.7-.4 2.2-1z"
+                /></svg></span
+            ><span class="dl-text"><strong>macOS</strong><small>Intel 芯片 · ZIP</small></span
+            ><span class="dl-go">下载</span></a
+          ><a
+            class="dl"
+            href="https://github.com/haiziyao/xjtu-olympus/releases/download/charon-v0.1.4/Charon-x86_64-unknown-linux-gnu.tar.gz"
+            aria-label="下载 Charon Linux x64 · TAR.GZ"
+            ><span class="dl-icon apple"
+              ><svg viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 1.8">
+                <path d="m4 5 7 7-7 7m8 0h8" /></svg></span
+            ><span class="dl-text"><strong>Linux</strong><small>x64 · TAR.GZ</small></span
+            ><span class="dl-go">下载</span></a
+          >
+        </div>
+        <p class="note">
+          浏览器接入支持 Windows 和 macOS。Linux 版目前可登录、检测站点和查看日志。<br />Windows
+          安装包未签名，Mac 版使用本地签名，未经公证。<a
+            href="https://github.com/haiziyao/xjtu-olympus/releases/download/charon-v0.1.4/SHA256SUMS.txt"
+            >下载 SHA256 校验值</a
+          >　<a href="https://github.com/haiziyao/xjtu-olympus/tree/main/charon/app">安装与使用说明 ↗</a>
+        </p>
+        <aside class="phone">
+          <div>
+            <strong>Charon 手机版</strong><span>后续计划</span>
+            <p>我们也想让大家在手机上打开这些校园网站。手机版暂未发布，欢迎告诉我们你最想用它做什么。</p>
+          </div>
+          <a
+            href="https://github.com/haiziyao/xjtu-olympus/issues/new?title=Charon%20%E6%89%8B%E6%9C%BA%E7%89%88%E5%BB%BA%E8%AE%AE"
+            >给手机版提建议 ↗</a
+          >
+        </aside>
+      </section>
+      <section class="info">
+        <h2>第一次接入</h2>
+        <div class="steps">
+          <div>
+            <h3>登录校园账号</h3>
+            <p>
+              打开
+              Charon，使用交大统一身份认证账号登录。勾选记住密码会在本机明文保存密码，共用电脑请取消勾选。
+            </p>
+          </div>
+          <div>
+            <h3>启动浏览器接入</h3>
+            <p>
+              在「概览」中点击「启动接入」。确认授权后，Charon
+              会临时调整校园站点的域名解析、证书信任和代理例外。
+            </p>
+          </div>
+          <div>
+            <h3>打开校园网站</h3>
+            <p>
+              看到「浏览器已接入」后，就能用常用浏览器访问下方站点。停止接入或退出 Charon 即可撤销临时设置。
+            </p>
+          </div>
+        </div>
+      </section>
+      <section class="info">
+        <h2>接入后，先逛逛这两个网站</h2>
+        <div class="sites">
+          <div>
+            <img
+              width="1360"
+              height="850"
+              loading="lazy"
+              src="../assets/direction-welcome.webp"
+              alt="Olympus 欢迎页"
+            />
+            <h3>Welcome</h3>
+            <p>从欢迎页进入校园聊天室，和同学聊选课与生活。</p>
+            <a href="https://welcome.hub.xjtu.cn/">打开 Welcome ↗</a>
+          </div>
+          <div>
+            <img
+              width="1360"
+              height="850"
+              loading="lazy"
+              src="../assets/direction-openlife.webp"
+              alt="OpenLife 首页"
+            />
+            <h3>OpenLife</h3>
+            <p>读一篇交大人的访谈，或写下自己的故事。</p>
+            <a href="https://openlife.hub.xjtu.cn/">打开 OpenLife ↗</a>
+          </div>
+        </div>
+      </section>
+      <section class="info story join">
+        <div>
+          <p class="over">参与项目</p>
+          <h2>一起做 Olympus</h2>
+          <div class="actions">
+            <a class="doc-btn primary" href="https://github.com/haiziyao/xjtu-olympus"
+              >☆　去 GitHub 给项目 Star</a
+            ><a class="doc-btn" href="https://github.com/haiziyao/xjtu-olympus/issues">查看 Issues ↗</a>
+          </div>
+        </div>
+        <div class="prose">
+          <h3>想把自己的网站分享给同学？</h3>
+          <p>
+            从一台校内设备开始。让 Hermes 把服务地址上报给 Atlas，地址变化时，就不用再给每位同学发新链接了。
+          </p>
+          <a href="https://github.com/haiziyao/xjtu-olympus/tree/main/hermes">阅读节点部署指南 ↗</a>
+          <h3>在做课表、成绩或校园卡应用？</h3>
+          <p>
+            我们在开发校园应用时，反复遇到登录、会话过期和网络切换的问题。于是把这些共用逻辑整理成 Login
+            Core，其他开发者可以直接在 Rust 项目中使用。
+          </p>
+          <a href="https://github.com/haiziyao/xjtu-olympus/tree/main/xjtu-login-core">了解 Login Core ↗</a
+          >　<a href="https://github.com/haiziyao/xjtu-olympus/tree/main/demo">查看示例代码 ↗</a>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap footer-inner">
+        <div class="fbrand">
+          <img src="../assets/icon.png" width="32" height="32" alt="" />
+          <span>XJTU Launcher</span>
+        </div>
+        <p>
+          学生个人项目，与西安交通大学官方无关。<br />Olympus ·
+          <a href="https://github.com/haiziyao/xjtu-olympus/blob/main/LICENSE">MITNC-1.0 许可</a><br /><a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener"
+            >豫ICP备2024090482号-3</a
+          >
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
