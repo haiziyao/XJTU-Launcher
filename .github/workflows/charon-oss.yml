@@ -1,0 +1,91 @@
+name: Mirror signed Charon releases
+on:
+  push:
+    branches: [codex/charon-oss]
+  workflow_dispatch:
+  # Runs once this workflow reaches the default branch via Launcher release review.
+  schedule:
+    - cron: '27 */4 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: charon-oss
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository == 'haiziyao/XJTU-Launcher' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/charon-oss')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_REPO: haiziyao/xjtu-olympus
+      PUBLIC: https://xjtu-launcher.cn/download
+    steps:
+      - name: Select the latest stable Charon release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^charon-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          version=${BASH_REMATCH[1]}
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && curl --max-time 20 -fsSL "$PUBLIC/v0.0.0/Charon-latest.json" | jq -e --arg v "$version" '.version == $v'; then
+            exit 0
+          fi
+          gh release download "$tag" -p latest.json -p Charon-Windows-x64-Setup.exe -p 'Charon-*-apple-darwin.app.tar.gz'
+          echo "sync=true" >> "$GITHUB_OUTPUT"
+      - name: Verify signed filenames, versions and packages
+        if: steps.release.outputs.sync == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          python3 - <<'PY'
+          import base64, json, os, subprocess
+          from pathlib import Path
+          version = os.environ['VERSION']
+          data = json.loads(Path('latest.json').read_text())
+          if data['version'] != version:
+              raise ValueError('Release tag mismatch')
+          platforms = {}
+          key = 'RWQrfkzqXa2yr1bTdJkxXhBVaGGUecgIjKsu3l75cNqUUeNfXp0TpdwP'
+          for target, filename in {
+              'windows-x86_64': 'Charon-Windows-x64-Setup.exe',
+              'darwin-aarch64': 'Charon-aarch64-apple-darwin.app.tar.gz',
+              'darwin-x86_64': 'Charon-x86_64-apple-darwin.app.tar.gz',
+          }.items():
+              signature = data['platforms'][target]['signature']
+              raw = base64.b64decode(signature, validate=True)
+              Path('package.minisig').write_bytes(raw)
+              subprocess.run(['minisign','-V','-P',key,'-m',filename,'-x','package.minisig'],check=True)
+              fields = raw.decode().splitlines()[2].split('\t')
+              if 'file:'+filename not in fields or 'version:'+version not in fields:
+                  raise ValueError('Signed package name or version mismatch')
+              platforms[target] = dict(signature=signature, url=f"{os.environ['PUBLIC']}/v{version}/{filename}")
+          Path('Charon-latest.json').write_text(json.dumps(dict(version=version,platforms=platforms)))
+          PY
+          curl -fsSL --retry 3 --max-time 90 -o /tmp/ossutil.zip https://github.com/aliyun/ossutil/releases/download/v1.7.18/ossutil-v1.7.18-linux-amd64.zip
+          unzip -q /tmp/ossutil.zip -d /tmp/ossutil
+          install -m 755 "$(find /tmp/ossutil -type f -name 'ossutil*' | head -1)" "$RUNNER_TEMP/ossutil"
+      - name: Upload only Charon assets and promote the manifest last
+        if: steps.release.outputs.sync == 'true'
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cfg="$RUNNER_TEMP/charon-oss.ini"
+          trap 'rm -f "$cfg"' EXIT
+          printf '[Credentials]\nlanguage=EN\nendpoint=https://oss-cn-beijing.aliyuncs.com\naccessKeyID=%s\naccessKeySecret=%s\n' "$OSS_ACCESS_KEY_ID" "$OSS_ACCESS_KEY_SECRET" > "$cfg"
+          unset OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET
+          for f in Charon-Windows-x64-Setup.exe Charon-{aarch64,x86_64}-apple-darwin.app.tar.gz; do
+            "$RUNNER_TEMP/ossutil" cp -c "$cfg" -f "$f" "oss://$OSS_BUCKET/v$VERSION/$f"
+            "$RUNNER_TEMP/ossutil" cp -c "$cfg" -f "oss://$OSS_BUCKET/v$VERSION/$f" "$RUNNER_TEMP/$f"
+            cmp "$f" "$RUNNER_TEMP/$f"
+          done
+          "$RUNNER_TEMP/ossutil" cp -c "$cfg" -f Charon-latest.json "oss://$OSS_BUCKET/v0.0.0/Charon-latest.json"
