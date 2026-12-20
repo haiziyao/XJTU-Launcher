@@ -91,16 +91,9 @@ website/
 
 ### 1. 上传文件
 
-服务器没有 `rsync`，本机 tar 通过 SSH 传：
+官网有独立于 Git 的下载文件，不可清空站点后重新上传。用 SSH 在同一文件系统复制现网站点，向副本覆盖本次变更的静态文件，校验后用 `renameat2(RENAME_EXCHANGE)` 交换目录，保留旧站备份。单文件更新可先上传到站点外的临时目录，再用同文件系统的 `mv` 原子替换。macOS 打包时使用 `COPYFILE_DISABLE=1`。
 
-```bash
-COPYFILE_DISABLE=1 tar -C website --exclude README.md -czf - . |
-  ssh root@8.152.100.169 'rm -rf /srv/xjtu-launcher/site && \
-  mkdir -p /srv/xjtu-launcher/site && tar -xzf - -C /srv/xjtu-launcher/site && \
-  chown -R www:www /srv/xjtu-launcher/site'
-```
-
-`COPYFILE_DISABLE=1` 防止 macOS 生成 `._*` AppleDouble 文件；忘了加就在服务器上 `find ... -name '._*' -delete`。
+2026-12-21 已公开 [Android 0.1.1 测试版](https://xjtu-launcher.cn/olympus/Charon-0.1.1-arm64.apk)，本地测试签名，仅支持 Android 8+ ARM64。保留 `site/olympus/Charon-0.1.1-arm64.apk`，SHA-256 为 `aa7064c50b762e1d70c93acdac22820b4481a00881d535836a9d6db9d5262001`。更新时先上传版本化的 APK 并从公网回读校验，再替换页面链接。iPhone 版仅介绍，桌面更新清单不变。
 
 ### 2. nginx 站点
 
