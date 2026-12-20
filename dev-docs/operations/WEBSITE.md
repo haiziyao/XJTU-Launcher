@@ -4,6 +4,8 @@
 
 ## 现状
 
+- 2026-12-21：官网静态文件更新至 `f91d682`。从提交中提取 19 个变更文件覆盖站点副本，保留原有静态下载清单。校验后以目录交换切换，原站保存在 `/srv/xjtu-launcher/site-before-f91d682`。公网逐文件 SHA-256 核对一致，Launcher 与 Charon 清单分别为 0.8.2 和 0.1.4。Android 独立域名共用页面，导航返回主站。
+
 - 域名：`xjtu-launcher.cn`，2026-11-08 在阿里云（万网）注册，`whois` 状态为 `ok`，到期 2027-11-08。
 - 2026-11-08 04:00 `whois` 曾为 `clientHold`，04:06 变为 `ok`，当时 `223.5.5.5` / `8.8.8.8` 短暂解析到 `8.152.100.169`。**备案期间阿里云不允许域名解析**：11 月 8 日晚复查，权威 NS（`dns23/dns24.hichina.com`）已无 A 记录，多个公共 DNS 均返回空，`www` 也从未添加。因此官网和下载暂时只走 `http://8.152.100.169/`（用户 2026-11-08 决定：备案期间先用 IP，不再尝试解析）。
 - ICP 备案：**2026-11-08 实测域名被阿里云拦截**，直接带 `Host: xjtu-launcher.cn` 请求服务器 IP 也返回 403，页面标题 `Non-compliance ICP Filing`（响应头 `Server: Beaver`）。新注册的域名需要单独在阿里云备案系统提交「新增网站」，已有的备案主体或旧域名不能直接覆盖它；服务器在阿里云北京，备案完成前 80/443 都不能对外提供网站服务。**备案是官网域名上线的唯一阻塞项。**
@@ -31,11 +33,13 @@ website/
 ├─ app.js            读取 downloads.json 与 /api/stats，填充下载卡片、版本行、发布阶段标签、下载量、点赞数、SHA256 明细与当前设备提示；大标题逐字打字
 ├─ carousel.js       轮播：自动播放、进度点、左右箭头、键盘、触摸滑动、`#slide-N` 深链
 ├─ downloads.json    版本、日期、下载基址、文件名、大小、SHA256
-├─ assets/           图标、截图，以及三张方向占位图 direction-*.svg
+├─ navigation.js     七页共用的移动菜单与当前页标记
+├─ assets/           图标与截图，方向区按需加载 direction-*.webp
+├─ olympus/          Olympus 项目介绍、Charon 下载与参与入口，版本维护见 website/README.md
 ├─ community/index.html 社区广场（图标式首屏，之后对接社区内容）
 ├─ doc/qa/index.html Q&A 页面（左侧目录 + 分类问题，对应 /doc/qa/）
 ├─ doc/qa/qa.js      Q&A 目录：默认高亮、点击打开并定位、滚动跟随、窄屏折叠
-├─ feedback/         反馈表单页面与反馈提交脚本 feedback.js（提交到 /api/feedback）
+├─ feedback/         反馈页面、feedback.css 与提交脚本 feedback.js（提交到 /api/feedback）
 ├─ thanks/index.html 致谢与引用：XJTUToolBox、PPT 截取扩展、桌面宠物素材、开源项目与字体
 ├─ robots.txt
 └─ sitemap.xml
@@ -67,7 +71,7 @@ website/
 - 点赞存在 `likes.json`；投票按第一方 Cookie `xl_voter` 去重（同一浏览器对同一方向一票，再点一次取消），不按 IP，避免校园网 NAT 下不同的人被算成一票。Cookie 值只保存加盐 SHA256 摘要，不落盘原始值，也不写日志。
 - 下载量 = GitHub Releases API 的历史计数 + OSS 下载网关的计数。GitHub 部分按安装包后缀（`.dmg` `.exe` `.msi` `.AppImage` `.deb`）累加，不统计 `latest.json` 和签名文件；缓存 600 秒。安装包改由 OSS 提供后 GitHub 不再增长，增长来自 `tools/oss-gateway/gateway.py` 写入的 `/srv/xjtu-launcher/stats/gateway-downloads.json`：只记不带 `Range` 的安装包 `GET`（下载开始次数，不是完成数），`HEAD`、续传、`latest.json`、`.sig` 不计。
 - GitHub 不可达时沿用上一次真实值；两边都没有值时接口返回 `null`，页面隐藏下载量，不显示编造的数字。网关计数从功能上线起算，不包含之前的历史下载。
-- 前端不再用 localStorage 记投票状态：`/stats` 的 `voted` 字段按浏览器 Cookie 返回「我投过哪些方向」，页面加载后以服务端为准。总票数永远显示为「N 人支持」，自己投过时按钮变红并显示「N 人支持 · 你已投」，陌生人看到的是灰底「N 人支持」，不会把别人的票误认成自己的。
+- 前端不再用 localStorage 记投票状态：`/stats` 的 `voted` 字段按浏览器 Cookie 返回「我投过哪些方向」，页面加载后以服务端为准。总票数永远显示为「N 人支持」，当前浏览器已投的方向显示红色实心爱心，未投的方向显示灰色线框爱心。
 - 按钮是开关：再点一次「你已投」会取消投票，服务端票数减一并返回 `voted: false`，标签恢复「人支持」。接口失败时按钮显示「暂时不可用」，不会假装成功。测试投票写进真实计数，验证后执行 `rm -f /srv/xjtu-launcher/stats/likes.json && systemctl restart xjtu-site-api` 清掉；测试下载量清 `gateway-downloads.json`（网关每次请求现读，不用重启）。
 - 日志：`stats/likes.log` 每次投票一行（方向、累计票数、加盐哈希前 8 位；不含原始 IP），`stats/downloads.log` 每次计入的下载、更新检查（`manifest`）、拒绝的 Referer 与非法路径各一行，`stats/stats.log` 记服务启动、GitHub 抓取与快照。三个文件都按 5 MB 轮转、各留 5 个旧文件。
 - 备份：site-api 每 900 秒把 `likes.json` 与 `gateway-downloads.json` 复制到 `stats/backups/`，各保留最近 192 份（约两天）；点赞每次投票本来就已原子落盘，快照是额外兜底。份数与间隔可用 `STATS_SNAPSHOT_KEEP` / `STATS_SNAPSHOT_INTERVAL` 调整。

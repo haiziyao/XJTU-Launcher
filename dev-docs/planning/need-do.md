@@ -196,3 +196,11 @@
 ## 来源
 
 需求主要来自 [AGENTS.md](../../AGENTS.md)、[CONVENTIONS.md](../CONVENTIONS.md)、[DEVELOPMENT.md](../DEVELOPMENT.md) 的「当前可用与未完成项」、[CAMPUS_FEATURES.md](../features/CAMPUS_FEATURES.md)、[AGENT.md](../features/AGENT.md) 与 [P0.md](../operations/P0.md)。历史讨论在 [archive/](../archive)，不作为当前需求依据。
+
+### 官网局部调整（2026-12-21）
+
+按用户确认的补图稿与 B 版支持按钮实施，保留首屏轮播与下载区。Team Work、WebDAV 与 0.9.0 主页使用开发分支组件和示例数据，Welcome 与 OpenLife 使用 Olympus 上线截图。前两组可切图。六个正式页面保留静态导航链接，共用移动菜单和当前页标记。反馈页保留原提交逻辑。投票遵循站点原有的每方向一次、可取消规则。
+
+### Olympus 宣传页（2026-12-21）
+
+按用户批准的第二版，在社区广场之后新增 Olympus 入口，沿用原站导航和下载卡样式。页面说明校园自建站的地址变更、校外访问和运营成本，提供 Charon 0.1.4 桌面下载、接入步骤、Welcome 与 OpenLife 示例以及 GitHub 参与入口。手机版仅标记为后续计划。Launcher 下载清单保持独立。
