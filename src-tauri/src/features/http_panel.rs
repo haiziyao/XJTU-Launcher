@@ -401,7 +401,7 @@ pub(crate) async fn http_panel_refresh_profile(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
-    let visitor = crate::device_visitor(&app)?;
+    let visitor = crate::device_visitor(&app, &creds.username).await?;
     let (cookies, token, system_type) =
         auth::hello_login(&creds.username, password.as_str(), &visitor).await?;
     let expires_at =

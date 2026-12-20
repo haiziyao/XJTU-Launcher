@@ -169,7 +169,8 @@ pub(crate) async fn renew_main_session(
     }
     let creds = ctx.credentials().await?;
     let password = creds.password.as_ref().ok_or("此账号未保存密码")?;
-    let mut login = auth::Login::begin(creds.degree.clone(), device_visitor(app)?).await?;
+    let mut login =
+        auth::Login::begin(creds.degree.clone(), crate::state::device_name(app).await?).await?;
     login
         .act(auth::Action::Credentials {
             username: creds.username.clone(),
@@ -201,30 +202,10 @@ pub(crate) async fn renew_main_session(
         return Ok(SessionRefresh::NeedsManual);
     };
     // The account may have been removed or switched while the login ran.
-    let previous = match ctx.snapshot().await {
-        Ok(snapshot) if snapshot.account.id == creds.account_id => snapshot.account,
-        _ => return Ok(SessionRefresh::NeedsManual),
-    };
-    // A CAS login response carries no per-service sessions and may omit the
-    // saved password and direct session. Keep the stored ones so renewing the
-    // main session does not sign the user out of LMS, the profile site or the
-    // other campus services.
-    let mut account = account;
-    if account.sites.is_empty() {
-        account.sites = previous.sites;
+    if ctx.generation() != creds.generation {
+        return Ok(SessionRefresh::NeedsManual);
     }
-    if account.direct_cookies.is_none() {
-        account.direct_cookies = previous.direct_cookies;
-    }
-    // The renewal may not have been able to register the portal session (for
-    // example a captcha on that second login); keep the stored one.
-    if account.webvpn_cookies.is_none() {
-        account.webvpn_cookies = previous.webvpn_cookies;
-    }
-    if account.password.is_none() {
-        account.password = previous.password;
-    }
-    ctx.upsert(account).await?;
+    ctx.renew_account(creds.generation, account).await?;
     ctx.note_refresh("main");
     if close_windows {
         campus_browser::close_all(app)?;
@@ -290,7 +271,7 @@ pub(crate) async fn renew_portal_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录一网通办")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let seed = (creds.mode == network::AccessMode::Webvpn).then_some(creds.cookies.as_str());
     let (_, page) = auth::service_login_landing(
         auth::YWTB,
@@ -344,7 +325,7 @@ pub(crate) async fn renew_textbook_session(
         return Err("校园账号不存在".into());
     };
     let mut generation = creds.generation;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let session = match crate::school::textbook::login(&account, &visitor).await {
         Ok(session) => session,
         Err(error) if error.contains("重新登录") || error.contains("会话同步") => {
@@ -394,7 +375,7 @@ pub(crate) async fn renew_coupon_session(
         return Err("校园账号不存在".into());
     };
     let mut generation = creds.generation;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let session = match crate::school::coupon::login(&account, &visitor).await {
         Ok(session) => session,
         Err(error) if error.contains("重新登录") => {
@@ -428,6 +409,33 @@ pub(crate) async fn refresh_coupon_session(
     Ok(true)
 }
 
+/// Separate direct cookie jar for compatibility with LMS uploads and WebDAV.
+pub(crate) async fn direct_lms_snapshot(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    let ctx = state.login();
+    let snapshot = ctx.snapshot().await?;
+    let _flight = ctx.flight("lms-direct").await;
+    ctx.ensure_current(&snapshot).await?;
+    let account = &snapshot.account;
+    let password = account
+        .password
+        .as_ref()
+        .ok_or("此账号未保存密码，无法自动登录思源学堂")?;
+    let (transport, _) = auth::service_login_landing(
+        school::LMS_LOGIN,
+        network::AccessMode::Direct,
+        account.direct_cookies.as_deref(),
+        &account.username,
+        &password.0,
+        &device_visitor(app, &account.username).await?,
+    )
+    .await?;
+    ctx.ensure_current(&snapshot).await?;
+    transport.snapshot()
+}
+
 /// Renew the LMS's own CAS cookie session with the saved password. The main
 /// CAS session can still be valid when only the LMS one expired, so this is a
 /// service login rather than a full account refresh.
@@ -446,7 +454,7 @@ pub(crate) async fn renew_lms_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录思源学堂")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let (transport, _, refreshed) = service_login_renewing_portal(
         school::LMS_LOGIN,
         creds.mode,
@@ -507,7 +515,7 @@ pub(crate) async fn renew_direct_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动直连")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let cookies = auth::direct_login(
         school::CARD_LOGIN,
         &creds.username,
@@ -554,7 +562,7 @@ pub(crate) async fn renew_fitness_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录体测系统")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let (transport, mut page) = auth::direct_login_landing(
         school::FITNESS_LOGIN,
         &creds.username,
@@ -623,7 +631,7 @@ pub(crate) async fn renew_profile_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let (cookies, token, system_type) =
         auth::hello_login(&creds.username, password.as_str(), &visitor).await?;
     ctx.set_site(
@@ -758,7 +766,7 @@ pub(crate) async fn renew_library_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录图书馆")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let seed = (creds.mode == network::AccessMode::Webvpn).then_some(creds.cookies.as_str());
     let cookies = auth::service_login(
         school::LIBRARY_LOGIN,
@@ -812,7 +820,7 @@ pub(crate) async fn renew_venue_session(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录场馆系统")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let (transport, mut page, refreshed) = service_login_renewing_portal(
         school::VENUE_LOGIN,
         creds.mode,
@@ -888,7 +896,7 @@ pub(crate) async fn renew_gste_session(
         .account(&creds.account_id)
         .await
         .ok_or("校园账号不存在")?;
-    let visitor = device_visitor(app)?;
+    let visitor = device_visitor(app, &creds.username).await?;
     let cookies = school::gste::login(&account, &visitor).await?;
     ctx.set_site(
         &creds.account_id,

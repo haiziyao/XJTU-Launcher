@@ -9,10 +9,10 @@
 //! 的远端条目按它所在的远端文件夹挂到对应的虚拟节点下，远端已删除的节点
 //! 从索引里移除。
 
+use super::api::LmsApi;
 use super::{remote_children, DriveItem};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
-use xjtu_login_core::api::lms::LmsApi;
 
 pub(crate) const ROOT: &str = "root";
 const MAX_NODES: usize = 5000;
@@ -258,7 +258,7 @@ pub(crate) fn sanitize_name(raw: &str) -> String {
 }
 
 /// 广度优先扫描远端目录树，父节点排在子节点之前。
-pub(crate) async fn scan(api: &LmsApi<'_>, root: u64) -> xjtu_login_core::Result<Vec<RemoteEntry>> {
+pub(crate) async fn scan(api: &LmsApi, root: u64) -> super::api::Result<Vec<RemoteEntry>> {
     let mut queue: VecDeque<(u64, usize)> = VecDeque::from([(root, 0)]);
     let mut seen: HashSet<u64> = HashSet::new();
     let mut entries = Vec::new();

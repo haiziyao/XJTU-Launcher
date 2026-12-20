@@ -233,7 +233,7 @@ pub(super) fn url(path: &str) -> Result<Url, String> {
 /// Through WebVPN the redirect may be either the plain media URL or an already
 /// mapped one, so the origin is checked after decoding and the request is sent
 /// through the same mapping.
-pub(super) fn media_url(location: &str, mode: AccessMode) -> Result<Url, String> {
+pub(crate) fn media_url(location: &str, mode: AccessMode) -> Result<Url, String> {
     let url = Url::parse(location).map_err(|_| "附件地址无效")?;
     let original = if mode == AccessMode::Webvpn {
         network::original_url(&url).unwrap_or_else(|_| url.clone())
@@ -308,7 +308,7 @@ pub(super) fn replay_video(value: &Value) -> Option<ReplayVideo> {
 
 /// True when the school answered with its "session expired, go to /login"
 /// payload. It arrives as HTTP 200, so status codes alone are not enough.
-pub(super) fn login_expired(value: &Value) -> bool {
+pub(crate) fn login_expired(value: &Value) -> bool {
     if value.get("success").and_then(Value::as_bool) != Some(false) {
         return false;
     }
@@ -323,7 +323,7 @@ pub(super) fn login_expired(value: &Value) -> bool {
 
 /// The school hands back an absolute upload URL on the media host. Only the
 /// exact origin and path shape observed from the site are accepted.
-pub(super) fn upload_url(raw: &str, id: u64) -> Result<Url, String> {
+pub(crate) fn upload_url(raw: &str, id: u64) -> Result<Url, String> {
     let address = Url::parse(raw).map_err(|_| "思源学堂返回的上传地址无效")?;
     if address.scheme() != "https"
         || address.host_str() != Some(MEDIA_HOST)

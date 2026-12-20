@@ -1034,3 +1034,23 @@ fn rejects_paths_outside_the_api() {
     assert!(url("/user/index").is_err());
     assert!(url("/api/../admin").is_err());
 }
+
+#[tokio::test]
+async fn read_only_course_post_retries_only_once_and_only_after_expiry() {
+    use xjtu_login_core::Error;
+    for (error, attempts) in [
+        (Error::SessionExpired, 2),
+        (Error::MfaRequired, 1),
+        (Error::Transport, 1),
+        (Error::IdentityMismatch, 1),
+    ] {
+        let mut calls = 0;
+        let result = course_list_with_renewal(|| {
+            calls += 1;
+            std::future::ready(Err(error.clone()))
+        })
+        .await;
+        assert_eq!(calls, attempts);
+        assert_eq!(result.unwrap_err().to_string(), error.to_string());
+    }
+}

@@ -89,11 +89,8 @@ pub(crate) async fn start_account_login(
     main_only(&window)?;
     campus::domain(&degree)?;
     let token = state.auth.reserve(&request_id)?;
-    let result = async {
-        let visitor = device_visitor(&app)?;
-        auth::Login::begin(degree, visitor).await
-    }
-    .await;
+    let result =
+        async { auth::Login::begin(degree, crate::state::device_name(&app).await?).await }.await;
     state.auth.complete(&request_id, &token, result)
 }
 

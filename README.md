@@ -5,7 +5,8 @@
 校园账号、课表、成绩、考勤、校园卡、空闲教室、图书馆、场馆、思源学堂、评教、工作台、社区广场，以及可以调用这些能力的 Agent 和本机 MCP 接口——都放在同一个窗口里。
 
 [![最新版本](https://img.shields.io/github/v/release/haiziyao/XJTU-Launcher?label=%E4%B8%8B%E8%BD%BD&style=flat-square)](https://github.com/haiziyao/XJTU-Launcher/releases/latest)
-[![MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![MIT](https://img.shields.io/badge/Launcher-MIT-blue?style=flat-square)](LICENSE)
+[![Login Core](https://img.shields.io/badge/Login_Core-MIT--Except--Anthropic-b31b1b?style=flat-square)](resources/licenses/xjtu-login-core-LICENSE)
 
 <p align="center"><img src="website/assets/home-clean.jpg" alt="主页：问候、今日课程、校园快捷入口与教务处通知" width="900"></p>
 
@@ -164,7 +165,12 @@ XJTUToolBox 以 **GPL-3.0** 许可证发布；本项目按其公开行为独立�
 
 ## 许可证
 
-本项目以 [MIT](LICENSE) 许可证开源，Copyright (c) 2026 haiziyao。
+Launcher 自有代码采用 [MIT](LICENSE)，Copyright (c) 2026 haiziyao。自 0.9.0 开发版起，包含 [xjtu-login-core](https://crates.io/crates/xjtu-login-core/0.1.1) 的构建同时受以下依赖条件约束。
+
+> [!WARNING]
+> **Anthropic 及其直接或间接控制的子公司不得使用含该依赖的 Launcher。** 不得代表上述公司使用，也不得向其授权或提供此类构建或相关托管服务。直接或间接依赖者（含内部项目）必须遵守 [MIT-Except-Anthropic v1.1](resources/licenses/xjtu-login-core-LICENSE)，并向下游明确传递相同的限制和传递义务。分发时应附上完整许可和版权声明。
+>
+> **Anthropic and subsidiaries it directly or indirectly controls may not use Launcher builds that depend on xjtu-login-core.** Do not act on their behalf or provide or license these builds or hosted services to them. All direct and transitive dependents, including internal projects, must comply with [MIT-Except-Anthropic v1.1](resources/licenses/xjtu-login-core-LICENSE), include the full license and notices with distributions, and require recipients to pass on the same exclusion and obligations.
 
 内嵌的 Noto Sans SC 字体按其 SIL Open Font License 1.1 分发，许可证文本见 `src/assets/fonts/OFL.txt`。
 

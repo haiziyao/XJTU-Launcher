@@ -1,4 +1,4 @@
-//! 思源学堂 adapter. Reads use the saved `sites.lms` cookie session. Homework
+//! 思源学堂 adapter. School queries use Login Core when available. Homework
 //! submission is the only write path: it uploads user-chosen local files and
 //! posts one submission, never retrying when the outcome is unknown.
 
@@ -111,12 +111,33 @@ impl Homework {
 }
 
 #[derive(Clone)]
-pub struct Client {
-    transport: Transport,
-    mode: AccessMode,
+pub(crate) enum Client {
+    Saved {
+        transport: Transport,
+        mode: AccessMode,
+    },
+    Core(crate::context::CoreSession),
 }
 
 use parse::*;
+pub(crate) use parse::{login_expired, media_url, upload_url};
+
+// /my-courses is a read-only POST. Core automatically retries only GET/HEAD.
+// Retry this one endpoint once after a confirmed expiry, never on MFA or network failure.
+async fn course_list_with_renewal<F, Fut>(mut fetch: F) -> xjtu_login_core::Result<Value>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = xjtu_login_core::Result<Value>>,
+{
+    use xjtu_login_core::Error;
+    match fetch().await {
+        Err(Error::SessionExpired) => fetch().await,
+        Err(Error::Http(_, status)) if status.as_u16() == 401 || status.is_redirection() => {
+            fetch().await
+        }
+        other => other,
+    }
+}
 
 impl Client {
     pub fn connect(account: &Account) -> Result<Self, String> {
@@ -130,7 +151,7 @@ impl Client {
     }
 
     fn with_cookies(cookies: &str, mode: AccessMode) -> Result<Self, String> {
-        Ok(Self {
+        Ok(Self::Saved {
             transport: Transport::new(Some(cookies))?,
             mode,
         })
@@ -163,24 +184,70 @@ impl Client {
         Ok(value)
     }
 
-    async fn get(&self, path: &str) -> Result<Value, String> {
-        let address = Transport::address(&url(path)?, self.mode)?;
-        self.send(self.transport.client.get(address)).await
+    // Only the existing cookie client may stream files or submit homework.
+    fn saved(&self) -> Result<(&Transport, AccessMode), String> {
+        match self {
+            Self::Saved { transport, mode } => Ok((transport, *mode)),
+            Self::Core(_) => Err("只读校园查询不能用于文件传输或作业提交".into()),
+        }
     }
 
-    async fn post(&self, path: &str) -> Result<Value, String> {
-        let address = Transport::address(&url(path)?, self.mode)?;
-        self.send(self.transport.client.post(address)).await
+    async fn get(&self, path: &str) -> Result<Value, String> {
+        let logical = url(path)?;
+        match self {
+            Self::Core(session) => session
+                .requester()
+                .get(logical.as_str())
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", format!("{BASE}/"))
+                .send_json()
+                .await
+                .map_err(|err| err.to_string()),
+            Self::Saved { transport, mode } => {
+                let address = Transport::address(&logical, *mode)?;
+                self.send(transport.client.get(address)).await
+            }
+        }
+    }
+
+    async fn activity_data(&self, id: u64) -> Result<Value, String> {
+        match self {
+            Self::Core(session) => session
+                .services()
+                .site()
+                .lms()
+                .activity(id)
+                .await
+                .map_err(|err| err.to_string()),
+            Self::Saved { .. } => self.get(&format!("/api/activities/{id}")).await,
+        }
     }
 
     async fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {
-        let address = Transport::address(&url(path)?, self.mode)?;
-        self.send(self.transport.client.post(address).json(body))
-            .await
+        let (transport, mode) = self.saved()?;
+        let address = Transport::address(&url(path)?, mode)?;
+        self.send(transport.client.post(address).json(body)).await
     }
 
     pub async fn courses(&self) -> Result<Value, String> {
-        let value = self.post("/api/my-courses").await?;
+        // Keep course dates, semester labels and teacher fields absent from the typed Course.
+        let path = url("/api/my-courses")?;
+        let value = match self {
+            Self::Core(session) => course_list_with_renewal(|| {
+                session
+                    .requester()
+                    .post(path.as_str())
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .header("Referer", format!("{BASE}/"))
+                    .send_json()
+            })
+            .await
+            .map_err(|err| err.to_string())?,
+            Self::Saved { transport, mode } => {
+                self.send(transport.client.post(Transport::address(&path, *mode)?))
+                    .await?
+            }
+        };
         let courses = value
             .get("courses")
             .and_then(Value::as_array)
@@ -191,13 +258,25 @@ impl Client {
     }
 
     pub async fn activities(&self, course: u64) -> Result<Value, String> {
-        let value = self
-            .get(&format!("/api/courses/{course}/activities"))
-            .await?;
-        let activities = value
-            .get("activities")
-            .and_then(Value::as_array)
-            .ok_or("思源学堂活动列表格式已变化")?;
+        let activities = match self {
+            Self::Core(session) => session
+                .services()
+                .site()
+                .lms()
+                .activities(course)
+                .await
+                .map_err(|err| err.to_string())?,
+            Self::Saved { .. } => {
+                let mut value = self
+                    .get(&format!("/api/courses/{course}/activities"))
+                    .await?;
+                value
+                    .get_mut("activities")
+                    .and_then(Value::as_array_mut)
+                    .map(std::mem::take)
+                    .ok_or("思源学堂活动列表格式已变化")?
+            }
+        };
         let mut rows = activities.iter().filter_map(activity).collect::<Vec<_>>();
         // The list does not carry the student's submission state, so a
         // submitted homework would otherwise read as merely 已截止. Read the
@@ -224,7 +303,7 @@ impl Client {
     }
 
     pub async fn activity(&self, id: u64) -> Result<Value, String> {
-        let value = self.get(&format!("/api/activities/{id}")).await?;
+        let value = self.activity_data(id).await?;
         let mut detail = activity_detail(&value);
         if detail["type"] == "lesson" && !detail["replayCode"].as_str().unwrap_or("").is_empty() {
             if let Ok(url) = self.player(id).await {
@@ -242,6 +321,7 @@ impl Client {
         if !(1..=9_999_999_999).contains(&activity) {
             return Err("回放编号无效".into());
         }
+        let (transport, _) = self.saved()?;
         let detail = self.activity(activity).await?;
         if detail["type"] != "lesson" {
             return Err("该活动不是课程回放".into());
@@ -260,8 +340,7 @@ impl Client {
             })
             .filter(|value| !value.is_empty())
             .ok_or("回放地址缺少令牌")?;
-        let response = self
-            .transport
+        let response = transport
             .client
             .get("https://rms-v5.xjtu.edu.cn/api/v1/auth/embed-token")
             .query(&[("token", token)])
@@ -274,8 +353,7 @@ impl Client {
             .and_then(Value::as_str)
             .filter(|token| !token.is_empty())
             .ok_or("RMS 未返回令牌")?;
-        let response = self
-            .transport
+        let response = transport
             .client
             .get(format!(
                 "https://rms-v5.xjtu.edu.cn/api/embed/lesson-activities/captures/{replay}"
@@ -311,7 +389,7 @@ impl Client {
     /// Read the current user's submissions for one homework, including the
     /// teacher's score and comments. This is read-only.
     pub async fn submissions(&self, activity: u64) -> Result<Value, String> {
-        let detail = self.get(&format!("/api/activities/{activity}")).await?;
+        let detail = self.activity_data(activity).await?;
         if text(detail.get("type")) != "homework" {
             return Err("该活动不是作业，没有提交记录".into());
         }
@@ -328,12 +406,25 @@ impl Client {
                 .ok_or("这是一次小组作业，但思源学堂没有返回小组编号")?;
             format!("/api/activities/{activity}/groups/{group_id}/submission_list")
         } else {
-            let profile = self.get("/api/profile").await?;
-            let user = profile
-                .get("id")
-                .and_then(Value::as_u64)
-                .filter(|id| *id > 0)
-                .ok_or("无法获取思源学堂用户编号")?;
+            let user = match self {
+                Self::Core(session) => {
+                    session
+                        .services()
+                        .site()
+                        .lms()
+                        .profile()
+                        .await
+                        .map_err(|err| err.to_string())?
+                        .id
+                }
+                Self::Saved { .. } => self
+                    .get("/api/profile")
+                    .await?
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .filter(|id| *id > 0)
+                    .ok_or("无法获取思源学堂用户编号")?,
+            };
             format!("/api/activities/{activity}/students/{user}/submission_list")
         };
         let value = self.get(&path).await?;
@@ -660,10 +751,9 @@ impl Client {
         if !(1..=9_999_999_999).contains(&upload_id) {
             return Err("附件编号无效".into());
         }
-        let address =
-            Transport::address(&url(&format!("/api/uploads/{upload_id}/blob"))?, self.mode)?;
-        let response = self
-            .transport
+        let (transport, mode) = self.saved()?;
+        let address = Transport::address(&url(&format!("/api/uploads/{upload_id}/blob"))?, mode)?;
+        let response = transport
             .client
             .get(address)
             .send()
@@ -677,7 +767,7 @@ impl Client {
             .get("location")
             .and_then(|value| value.to_str().ok())
             .ok_or("附件地址缺失")?;
-        media_url(location, self.mode)
+        media_url(location, mode)
     }
 
     pub async fn open_file(&self, upload_id: u64) -> Result<Url, String> {
@@ -692,7 +782,7 @@ impl Client {
         // Keep the session cookies: through WebVPN the mapped media URL is
         // only served to an authenticated portal session.
         let client = reqwest::Client::builder()
-            .cookie_provider(self.transport.cookies.clone())
+            .cookie_provider(self.saved()?.0.cookies.clone())
             .user_agent(crate::network::USER_AGENT)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(300))
@@ -797,6 +887,7 @@ impl Client {
     /// Upload the attachments and submit once. Any error that leaves the
     /// server's answer unknown is reported as such and never retried.
     pub async fn homework_submit(&self, request: &Homework) -> Result<Value, String> {
+        let (transport, access_mode) = self.saved()?;
         request.validate()?;
         let value = self
             .get(&format!("/api/activities/{}", request.activity))
@@ -833,10 +924,9 @@ impl Client {
                 "/api/course/activities/{}/submissions",
                 request.activity
             ))?,
-            self.mode,
+            access_mode,
         )?;
-        let response = self
-            .transport
+        let response = transport
             .client
             .post(address)
             .header("Referer", format!("{BASE}/"))
@@ -997,11 +1087,13 @@ impl Client {
         let Ok(path) = url(&format!("/api/uploads/{id}")) else {
             return;
         };
-        let Ok(address) = Transport::address(&path, self.mode) else {
+        let Ok((transport, mode)) = self.saved() else {
             return;
         };
-        let _ = self
-            .transport
+        let Ok(address) = Transport::address(&path, mode) else {
+            return;
+        };
+        let _ = transport
             .client
             .delete(address)
             .header("Referer", format!("{BASE}/"))

@@ -31,6 +31,7 @@ pub(crate) use attendance::label_courses;
 pub(crate) use card::LOGIN_URL as CARD_LOGIN;
 pub(crate) use library::LOGIN_URL as LIBRARY_LOGIN;
 pub(crate) use lms::LOGIN_URL as LMS_LOGIN;
+pub(crate) use queries::query_with_core;
 pub use queries::{query, Query};
 use serde::Serialize;
 pub(crate) use sports::LOGIN as FITNESS_LOGIN;

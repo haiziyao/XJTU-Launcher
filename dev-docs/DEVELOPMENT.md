@@ -1,6 +1,17 @@
 # 开发指南
 
-更新于 2026-11-14。最新发布版为 0.7.0（2026-11-13 发布；0.5.1 与 0.5.0 已撤回）。已完成的代码与尚待验收的能力分别记录。
+当前开发版为 0.9.0，最新发布版为 0.8.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.1.1 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+
+## 0.9.0 本地验收
+
+在 macOS 仓库根目录执行以下命令。编译变量为验收应用指定独立的账号与设置目录，启动参数再隔离工作台文件。单独修改应用标识仍然会读到默认账号目录。
+
+```bash
+XJTU_LAUNCHER_HOME_DIR=.xjtu-launcher-acceptance-v090 npm run app:build -- --debug --bundles app --config src-tauri/tauri.acceptance.conf.json --no-sign
+open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --profile v090
+```
+
+验收包仅用于本地调试。核对 [账号与登录验收项](../acceptance_list.md#账号与登录) 后再评估后续迁移。
 
 ## 代码与分支
 

@@ -55,3 +55,9 @@ SOFTWARE.
 - 内嵌 Noto Sans SC 字体：SIL Open Font License 1.1，许可证文本见 `src/assets/fonts/OFL.txt`。
 - 桌面宠物精灵图：来源与条款见 `src/assets/pets/NOTICE.md`，不适用 MIT，仅限非商业使用。
 - 校园协议参考：[XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)（GPL-3.0）。本项目按其公开行为独立用 Rust 重新实现，未复制其源码。
+
+## XJTU Login Core 与思源文件适配
+
+从 Launcher 0.9.0 开发版起，校园服务使用 [xjtu-login-core 0.1.1](https://crates.io/crates/xjtu-login-core/0.1.1)，启用 `service` 特性。包含它的构建必须遵守 [MIT-Except-Anthropic v1.1 全文及下游要求](resources/licenses/xjtu-login-core-LICENSE)。保留库内 [第三方 MIT 声明](resources/licenses/xjtu-login-core-THIRD_PARTY_NOTICES)。
+
+思源网盘文件协议沿用原 [XJTU-Login-Core](https://github.com/haiziyao/XJTU-Login-Core) 的 MIT 授权代码，保留[原始版权与许可](resources/licenses/legacy-lms-MIT)。安装包资源目录 `licenses/olympus/` 包含以上文件。

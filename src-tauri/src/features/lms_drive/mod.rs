@@ -1,10 +1,11 @@
 //! 思源网盘：用当前校园账号的思源学堂会话管理个人资源库。
 //!
-//! 数据层由 `xjtu-login-core` 的 `api.lms.*` 承担。Launcher 只负责三件事：
-//! 1. 从 `LoginContext` 取出 `sites["lms"]` 的 cookie 快照，导入内核上下文并预热；
-//! 2. 会话缺失或失效时调用现有的 `renew_lms_session` 自动续期一次；
-//! 3. 把内核返回的原始 JSON 整理成页面稳定的字段，避免界面跟着接口字段漂移。
+//! 文件协议复用 Launcher 的网络层和按账号隔离的 LMS 会话。
 
+mod api;
+mod large;
+use api::LmsApi;
+use std::sync::Arc;
 pub(crate) mod vfs;
 pub(crate) mod webdav;
 
@@ -15,11 +16,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State, WebviewWindow};
 use tokio::io::AsyncWriteExt;
-use xjtu_login_core::{large, AccessMode as CoreAccessMode, ContextLogin};
 
 /// 400 MB 以内整体读入后上传；更大则走分片，避免一次性占用过多内存。
 pub(crate) const SMALL_UPLOAD_LIMIT: u64 = 400 * 1024 * 1024;
-/// 分片大小与内核 `large::DEFAULT_CHUNK_SIZE` 一致。
+/// 保留旧网盘的分片大小，兼容已有清单。
 pub(crate) const CHUNK_SIZE: usize = 256 * 1024 * 1024;
 /// 思源对压缩包/音视频的上限是 2 GB；这里先挡住明显越界的文件。
 const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
@@ -29,20 +29,6 @@ const DOCUMENT_UPLOAD_LIMIT: u64 = 500 * MB;
 pub(crate) const PAGE_LIMIT: u32 = 100;
 const NAME_LIMIT: usize = 120;
 const KEYWORD_LIMIT: usize = 100;
-
-/// 最近一次「验证过」的访问入口。WebDAV 每个请求都重建上下文，没时间再验证；
-/// 刷新索引时用完整验证确定哪条路由真的可用，后续请求优先走它。
-static PREFERRED_MODE: std::sync::Mutex<Option<CoreAccessMode>> = std::sync::Mutex::new(None);
-
-pub(crate) fn set_preferred_mode(mode: CoreAccessMode) {
-    if let Ok(mut slot) = PREFERRED_MODE.lock() {
-        *slot = Some(mode);
-    }
-}
-
-fn preferred_mode() -> Option<CoreAccessMode> {
-    PREFERRED_MODE.lock().ok().and_then(|slot| *slot)
-}
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -106,40 +92,6 @@ pub(crate) struct DriveFileInfo {
     pub chunks: u64,
 }
 
-/// A context-preparation or request failure with whether an LMS renewal can
-/// plausibly fix it.
-pub(crate) struct DriveFailure {
-    message: String,
-    login: bool,
-}
-
-impl DriveFailure {
-    fn login(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            login: true,
-        }
-    }
-
-    fn missing(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            login: false,
-        }
-    }
-
-    fn from_core(error: xjtu_login_core::Error) -> Self {
-        Self {
-            message: core_error_text(&error),
-            login: is_login_error(&error),
-        }
-    }
-
-    pub(crate) fn message(&self) -> &str {
-        &self.message
-    }
-}
-
 pub(crate) fn ensure_enabled(app: &AppHandle) -> Result<(), String> {
     let config = crate::config::load(&crate::config_path(app)?)?;
     if config
@@ -150,174 +102,6 @@ pub(crate) fn ensure_enabled(app: &AppHandle) -> Result<(), String> {
         return Err("请先启用思源网盘插件".into());
     }
     Ok(())
-}
-
-/// Build a core context from the active account and prove the imported cookie
-/// snapshot works. `import_cookies` only restores the jar; without `login()`
-/// the core's route still reports `NotLoggedIn` and every request is rejected
-/// before it is sent.
-async fn build_context(
-    app: &AppHandle,
-    state: &State<'_, crate::AppState>,
-) -> Result<ContextLogin, DriveFailure> {
-    use crate::core::applog;
-
-    let (username, attempts) = cookie_attempts(state).await?;
-    if attempts.is_empty() {
-        applog::write(app, "lms-drive", "没有可用的 lms 会话 cookie");
-        return Err(DriveFailure::login("请先在校园服务里登录思源学堂"));
-    }
-
-    let mut last: Option<DriveFailure> = None;
-    for (mode, cookies) in attempts {
-        applog::write(
-            app,
-            "lms-drive",
-            &format!("尝试 {:?} 模式，cookie jar {} 字节", mode, cookies.len()),
-        );
-        let mut ctx = ContextLogin::new(username.clone(), None);
-        ctx.set_mode(mode);
-        if ctx.import_cookies(mode, &cookies).is_err() {
-            applog::write(app, "lms-drive", "cookie 快照解析失败");
-            last = Some(DriveFailure::login(
-                "保存的思源学堂会话损坏，请重新登录校园账号",
-            ));
-            continue;
-        }
-        match ctx.login().await {
-            Ok(()) => {
-                applog::write(
-                    app,
-                    "lms-drive",
-                    &format!("{:?} 模式全部站点预热成功", mode),
-                );
-                return Ok(ctx);
-            }
-            Err(error) => {
-                applog::write(
-                    app,
-                    "lms-drive",
-                    &format!("{:?} 模式预热失败：{error}", mode),
-                );
-                last = Some(DriveFailure::from_core(error));
-            }
-        }
-    }
-    Err(last.unwrap_or_else(|| DriveFailure::login("请先在校园服务里登录思源学堂")))
-}
-
-/// The account's current cookie snapshots, merged per access route. Direct is
-/// tried first because the LMS itself is reachable from the public internet;
-/// the WebVPN route also needs the portal session or it gets bounced to login.
-async fn cookie_attempts(
-    state: &State<'_, crate::AppState>,
-) -> Result<(String, Vec<(CoreAccessMode, String)>), DriveFailure> {
-    let snapshot = state
-        .login()
-        .snapshot()
-        .await
-        .map_err(|_| DriveFailure::missing("请先在校园服务里登录思源学堂"))?;
-    let account = snapshot.account;
-    let site_cookies = account
-        .sites
-        .get("lms")
-        .and_then(|site| site.cookies.as_deref())
-        .map(str::trim)
-        .filter(|cookies| !cookies.is_empty())
-        .map(str::to_string);
-    let username = account
-        .student_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| account.username.clone());
-
-    let direct = merge_cookie_jars(&[
-        account.direct_cookies.as_deref().unwrap_or(""),
-        account.cookies.as_str(),
-        site_cookies.as_deref().unwrap_or(""),
-    ])
-    .map(|jar| (CoreAccessMode::Direct, jar));
-    let webvpn = merge_cookie_jars(&[
-        account.webvpn_cookies.as_deref().unwrap_or(""),
-        site_cookies.as_deref().unwrap_or(""),
-    ])
-    .map(|jar| (CoreAccessMode::Webvpn, jar));
-
-    // 先走账号当前正在用的入口，再试另一条。直连 Cookie 可能早已过期，
-    // 而账号实际靠 WebVPN 维持会话；顺序反了会把每个请求都拖进一次失败续期。
-    let first = preferred_mode().unwrap_or(match account.mode {
-        crate::network::AccessMode::Webvpn => CoreAccessMode::Webvpn,
-        crate::network::AccessMode::Direct => CoreAccessMode::Direct,
-    });
-    let attempts = if first == CoreAccessMode::Webvpn {
-        [webvpn, direct]
-    } else {
-        [direct, webvpn]
-    }
-    .into_iter()
-    .flatten()
-    .collect();
-    Ok((username, attempts))
-}
-
-/// Build a context from cookies the launcher already validated at login time,
-/// skipping the per-site profile probe. The local WebDAV server calls this on
-/// every request; probing there would multiply Finder's latency severalfold.
-/// An expired snapshot still fails with `NotLoggedIn` on the first real
-/// request and goes through the normal renewal path.
-pub(crate) async fn build_context_fast(
-    state: &State<'_, crate::AppState>,
-) -> Result<ContextLogin, DriveFailure> {
-    let (username, attempts) = cookie_attempts(state).await?;
-    let mut last: Option<DriveFailure> = None;
-    for (mode, cookies) in attempts {
-        let mut ctx = ContextLogin::new(username.clone(), None);
-        ctx.set_mode(mode);
-        match ctx.adopt_cookies(mode, &cookies) {
-            Ok(()) => return Ok(ctx),
-            Err(error) => last = Some(DriveFailure::from_core(error)),
-        }
-    }
-    Err(last.unwrap_or_else(|| DriveFailure::login("请先在校园服务里登录思源学堂")))
-}
-
-/// 合并多个 cookie_store JSON 快照；全部解析失败时返回 None。
-fn merge_cookie_jars(parts: &[&str]) -> Option<String> {
-    let mut merged: Vec<serde_json::Value> = Vec::new();
-    for part in parts.iter().filter(|part| !part.trim().is_empty()) {
-        let list: Vec<serde_json::Value> = serde_json::from_str(part).ok()?;
-        merged.extend(list);
-    }
-    if merged.is_empty() {
-        return None;
-    }
-    serde_json::to_string(&merged).ok()
-}
-
-fn is_login_error(error: &xjtu_login_core::Error) -> bool {
-    use xjtu_login_core::Error;
-    match error {
-        Error::NotLoggedIn | Error::WebvpnExpired | Error::MissingCredentials => true,
-        Error::Unexpected(message) => message.contains("HTTP 401") || message.contains("HTTP 302"),
-        _ => false,
-    }
-}
-
-fn core_error_text(error: &xjtu_login_core::Error) -> String {
-    use xjtu_login_core::Error;
-    match error {
-        Error::NotLoggedIn | Error::WebvpnExpired => "思源学堂会话已失效".into(),
-        Error::MissingCredentials => "思源学堂会话已失效，且没有可用于自动续期的保存密码".into(),
-        Error::PermissionDenied => "思源学堂拒绝了这次请求，当前账号可能没有权限".into(),
-        Error::ServiceUnavailable(code) => format!("思源学堂服务暂不可用（HTTP {code}）"),
-        Error::Network(message) => format!("无法连接思源学堂：{message}"),
-        Error::Unexpected(message) if message.contains("HTTP 401") => "思源学堂会话已失效".into(),
-        Error::Unexpected(message) if message.contains("HTTP 403") => {
-            "思源学堂拒绝了这次请求，当前账号可能没有权限".into()
-        }
-        Error::Unexpected(message) => format!("思源学堂返回了非预期数据：{message}"),
-        other => other.to_string(),
-    }
 }
 
 /// Keep the original reason visible and name the exact step an unattended
@@ -333,89 +117,50 @@ fn renew_failure(original: &str, error: String) -> String {
     }
 }
 
-async fn renew_session(
-    app: &AppHandle,
-    state: &State<'_, crate::AppState>,
-    original: &str,
-) -> Result<(), String> {
-    crate::commands::session::renew_lms_session(app, state, None)
-        .await
-        .map_err(|error| renew_failure(original, error))
-}
-
-/// Prepare a context, run one operation, and on a login failure renew the LMS
-/// session exactly once and retry. Only the core's login errors trigger the
-/// retry; network failures and server errors are returned as-is.
-pub(crate) async fn run_with_context<T, F, Fut>(
+/// Bind the operation to one account generation. A confirmed expiry permits
+/// one renewal before any mutation. A failed write is never replayed.
+async fn run_with_context<T, F, Fut>(
     app: &AppHandle,
     state: &State<'_, crate::AppState>,
     task: F,
 ) -> Result<T, String>
 where
-    F: Fn(ContextLogin) -> Fut,
-    Fut: std::future::Future<Output = xjtu_login_core::Result<T>>,
+    F: Fn(Arc<LmsApi>) -> Fut,
+    Fut: std::future::Future<Output = api::Result<T>>,
 {
-    run_with_context_mode(app, state, false, task).await
-}
-
-/// Same renewal behaviour, but adopts the saved cookies without probing each
-/// site first. Callers that issue many small requests (the WebDAV gateway) use
-/// this to keep per-request latency low.
-pub(crate) async fn run_with_context_fast<T, F, Fut>(
-    app: &AppHandle,
-    state: &State<'_, crate::AppState>,
-    task: F,
-) -> Result<T, String>
-where
-    F: Fn(ContextLogin) -> Fut,
-    Fut: std::future::Future<Output = xjtu_login_core::Result<T>>,
-{
-    run_with_context_mode(app, state, true, task).await
-}
-
-async fn run_with_context_mode<T, F, Fut>(
-    app: &AppHandle,
-    state: &State<'_, crate::AppState>,
-    fast: bool,
-    task: F,
-) -> Result<T, String>
-where
-    F: Fn(ContextLogin) -> Fut,
-    Fut: std::future::Future<Output = xjtu_login_core::Result<T>>,
-{
-    let mut renewed = false;
-    loop {
-        let built = if fast {
-            build_context_fast(state).await
-        } else {
-            build_context(app, state).await
+    let login = state.login();
+    let seen = login.revision("lms");
+    let original = login.snapshot().await?;
+    for renewed in [false, true] {
+        let snapshot = login.snapshot().await?;
+        login.ensure_current(&original).await?;
+        let result = match snapshot
+            .lms_cookies()
+            .ok_or(api::Error::Expired)
+            .and_then(|cookies| LmsApi::new(cookies, &snapshot.account))
+        {
+            Ok(api) => {
+                let api = Arc::new(api);
+                let result = task(api.clone()).await;
+                login.ensure_current(&original).await?;
+                if !api.can_renew() {
+                    return result.map_err(|error| error.to_string());
+                }
+                result
+            }
+            Err(error) => Err(error),
         };
-        let ctx = match built {
-            Ok(ctx) => ctx,
-            Err(failure) if failure.login && !renewed => {
-                renew_session(app, state, &failure.message).await?;
-                renewed = true;
-                continue;
+        match result {
+            Err(api::Error::Expired) if !renewed => {
+                login.ensure_current(&original).await?;
+                crate::commands::session::renew_lms_session(app, state, Some(seen))
+                    .await
+                    .map_err(|error| renew_failure("思源学堂会话已失效", error))?;
             }
-            Err(failure) => {
-                crate::core::applog::write(app, "lms-drive", &format!("失败：{}", failure.message));
-                return Err(failure.message);
-            }
-        };
-        match task(ctx).await {
-            Ok(value) => return Ok(value),
-            Err(error) if is_login_error(&error) && !renewed => {
-                let original = core_error_text(&error);
-                crate::core::applog::write(app, "lms-drive", &format!("操作需要续期：{error}"));
-                renew_session(app, state, &original).await?;
-                renewed = true;
-            }
-            Err(error) => {
-                crate::core::applog::write(app, "lms-drive", &format!("操作失败：{error}"));
-                return Err(core_error_text(&error));
-            }
+            other => return other.map_err(|error| error.to_string()),
         }
     }
+    Err(api::Error::Expired.to_string())
 }
 
 pub(crate) fn json_u64(value: &Value) -> Option<u64> {
@@ -631,10 +376,7 @@ fn total_of(value: &Value) -> Option<u64> {
 
 /// One folder's complete child list, paging until the server's total.
 /// Used by the virtual filesystem refresh and by WebDAV id lookups.
-pub(crate) async fn remote_children(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
-    parent: u64,
-) -> xjtu_login_core::Result<Vec<DriveItem>> {
+pub(crate) async fn remote_children(api: &LmsApi, parent: u64) -> api::Result<Vec<DriveItem>> {
     let mut items = Vec::new();
     let mut page = 1u32;
     loop {
@@ -1072,8 +814,8 @@ pub(crate) fn chunk_payload_range(
     Ok(range)
 }
 
-fn io_error(error: std::io::Error) -> xjtu_login_core::Error {
-    xjtu_login_core::Error::Network(format!("无法写入下载文件：{error}"))
+fn io_error(error: std::io::Error) -> api::Error {
+    api::Error::Network(format!("无法写入下载文件：{error}"))
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
@@ -1081,21 +823,21 @@ fn hex_digest(bytes: &[u8]) -> String {
 }
 
 pub(crate) async fn chunk_manifest_by_id(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
+    api: &LmsApi,
     manifest_id: u64,
-) -> xjtu_login_core::Result<ChunkManifest> {
+) -> api::Result<ChunkManifest> {
     let bytes = api.download(manifest_id).await?;
-    parse_chunk_manifest(&bytes).map_err(xjtu_login_core::Error::Unexpected)
+    parse_chunk_manifest(&bytes).map_err(api::Error::Unexpected)
 }
 
 /// Find the manifest with `manifest_name` in `parent` and parse it. Returns
 /// `None` when the folder has no such manifest, so a normal file whose name
 /// merely looks like a chunk can still be downloaded unchanged.
 pub(crate) async fn chunk_manifest_in_folder(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
+    api: &LmsApi,
     parent: u64,
     manifest_name: &str,
-) -> xjtu_login_core::Result<Option<(u64, ChunkManifest)>> {
+) -> api::Result<Option<(u64, ChunkManifest)>> {
     let Some(base) = manifest_name.strip_suffix(".manifest.txt") else {
         return Ok(None);
     };
@@ -1122,19 +864,17 @@ pub(crate) async fn chunk_manifest_in_folder(
 }
 
 async fn chunk_part_ids(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
+    api: &LmsApi,
     parent: u64,
     manifest: &ChunkManifest,
-) -> xjtu_login_core::Result<Vec<u64>> {
+) -> api::Result<Vec<u64>> {
     let items = remote_children(api, parent).await?;
     let mut ids = Vec::with_capacity(manifest.parts.len());
     for part in &manifest.parts {
         let item = items
             .iter()
             .find(|item| !item.is_folder && item.name == part.name)
-            .ok_or_else(|| {
-                xjtu_login_core::Error::Unexpected(format!("分片 {} 不在原文件夹里", part.name))
-            })?;
+            .ok_or_else(|| api::Error::Unexpected(format!("分片 {} 不在原文件夹里", part.name)))?;
         ids.push(item.id);
     }
     Ok(ids)
@@ -1143,10 +883,10 @@ async fn chunk_part_ids(
 /// Read the manifest once and resolve every part upload id. Callers that
 /// stream (WebDAV) use this before sending response headers.
 pub(crate) async fn chunk_plan(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
+    api: &LmsApi,
     parent: u64,
     manifest_id: u64,
-) -> xjtu_login_core::Result<(ChunkManifest, Vec<u64>)> {
+) -> api::Result<(ChunkManifest, Vec<u64>)> {
     let manifest = chunk_manifest_by_id(api, manifest_id).await?;
     let ids = chunk_part_ids(api, parent, &manifest).await?;
     Ok((manifest, ids))
@@ -1155,19 +895,18 @@ pub(crate) async fn chunk_plan(
 /// Download every part of a chunked upload, verify it, and append the payload
 /// to `path`. The file is created (or truncated) by this call.
 pub(crate) async fn merge_chunked_to_path(
-    api: &xjtu_login_core::api::lms::LmsApi<'_>,
+    api: &LmsApi,
     parent: u64,
     manifest_id: u64,
     path: &Path,
-) -> xjtu_login_core::Result<u64> {
+) -> api::Result<u64> {
     let (manifest, ids) = chunk_plan(api, parent, manifest_id).await?;
     let mut file = tokio::fs::File::create(path).await.map_err(io_error)?;
     let mut whole = Sha256::new();
     let mut total = 0u64;
     for (part, id) in manifest.parts.iter().zip(ids) {
         let archive = api.download(id).await?;
-        let range =
-            chunk_payload_range(&archive, part).map_err(xjtu_login_core::Error::Unexpected)?;
+        let range = chunk_payload_range(&archive, part).map_err(api::Error::Unexpected)?;
         let payload = &archive[range];
         file.write_all(payload).await.map_err(io_error)?;
         whole.update(payload);
@@ -1175,16 +914,14 @@ pub(crate) async fn merge_chunked_to_path(
     }
     file.flush().await.map_err(io_error)?;
     if manifest.size > 0 && total != manifest.size {
-        return Err(xjtu_login_core::Error::Unexpected(format!(
+        return Err(api::Error::Unexpected(format!(
             "合并后的文件大小不符：清单 {} 字节，实际 {total} 字节",
             manifest.size
         )));
     }
     if let Some(expected) = manifest.sha256.as_deref() {
         if hex_digest(&whole.finalize()) != expected {
-            return Err(xjtu_login_core::Error::Unexpected(
-                "合并后的文件校验失败".into(),
-            ));
+            return Err(api::Error::Unexpected("合并后的文件校验失败".into()));
         }
     }
     Ok(total)
@@ -1314,12 +1051,7 @@ pub(crate) async fn list_inner(
     });
     let result = run_with_context(app, state, |ctx| {
         let conditions = conditions.clone();
-        async move {
-            ctx.api()
-                .lms()
-                .resources(page, page_size, &conditions)
-                .await
-        }
+        async move { ctx.resources(page, page_size, &conditions).await }
     })
     .await?;
     let mut result = parse_list_page(&result, page, page_size);
@@ -1341,12 +1073,7 @@ pub(crate) async fn storage_inner(
     state: &State<'_, crate::AppState>,
 ) -> Result<Value, String> {
     ensure_enabled(app)?;
-    run_with_context(
-        app,
-        state,
-        |ctx| async move { ctx.api().lms().storage().await },
-    )
-    .await
+    run_with_context(app, state, |ctx| async move { ctx.storage().await }).await
 }
 
 pub(crate) async fn lms_drive_limits(
@@ -1363,10 +1090,7 @@ pub(crate) async fn limits_inner(
     state: &State<'_, crate::AppState>,
 ) -> Result<Value, String> {
     ensure_enabled(app)?;
-    run_with_context(app, state, |ctx| async move {
-        ctx.api().lms().upload_limits().await
-    })
-    .await
+    run_with_context(app, state, |ctx| async move { ctx.upload_limits().await }).await
 }
 
 pub(crate) async fn lms_drive_create_folder(
@@ -1391,7 +1115,7 @@ pub(crate) async fn create_folder_inner(
     let parent = parent_id.unwrap_or(0);
     run_with_context(app, state, |ctx| {
         let name = name.clone();
-        async move { ctx.api().lms().create_folder(parent, &name).await }
+        async move { ctx.create_folder(parent, &name).await }
     })
     .await
 }
@@ -1468,9 +1192,7 @@ pub(crate) async fn lms_drive_upload_data(
         let name = name.clone();
         let bytes = bytes.clone();
         async move {
-            ctx.api()
-                .lms()
-                .upload(parent, &name, bytes, "application/octet-stream")
+            ctx.upload(parent, &name, bytes, "application/octet-stream")
                 .await
         }
     })
@@ -1518,11 +1240,11 @@ pub(crate) async fn upload_inner(
         let path = path.clone();
         let name = name.clone();
         async move {
-            let api = ctx.api().lms();
+            let api = ctx;
             if !chunked {
-                let bytes = tokio::fs::read(&path).await.map_err(|error| {
-                    xjtu_login_core::Error::Network(format!("无法读取待上传文件：{error}"))
-                })?;
+                let bytes = tokio::fs::read(&path)
+                    .await
+                    .map_err(|error| api::Error::Network(format!("无法读取待上传文件：{error}")))?;
                 let info = api
                     .upload(parent, &name, bytes, content_type(&name))
                     .await?;
@@ -1602,7 +1324,7 @@ pub(crate) async fn download_inner(
             let temp = temp.clone();
             let name = name.to_string();
             async move {
-                let api = ctx.api().lms();
+                let api = ctx;
                 let manifest_id = if chunked {
                     upload_id
                 } else {
@@ -1640,7 +1362,7 @@ pub(crate) async fn download_inner(
         }));
     }
     let bytes = run_with_context(app, state, move |ctx| async move {
-        ctx.api().lms().download(upload_id).await
+        ctx.download(upload_id).await
     })
     .await?;
     let target = crate::storage::unique_download_target(app, name)?;
@@ -1680,7 +1402,7 @@ pub(crate) async fn rename_inner(
     let name = clean_name(name, "名称")?;
     run_with_context(app, state, move |ctx| {
         let name = name.clone();
-        async move { ctx.api().lms().rename(upload_id, &name).await }
+        async move { ctx.rename(upload_id, &name).await }
     })
     .await
 }
@@ -1725,7 +1447,7 @@ pub(crate) async fn delete_inner(
         return run_with_context(app, state, move |ctx| {
             let display = display.clone();
             async move {
-                let api = ctx.api().lms();
+                let api = ctx;
                 let manifest_id = if chunked {
                     Some(upload_id)
                 } else {
@@ -1750,7 +1472,7 @@ pub(crate) async fn delete_inner(
                     }
                 }
                 if failed > 0 {
-                    return Err(xjtu_login_core::Error::Unexpected(format!(
+                    return Err(api::Error::Unexpected(format!(
                         "已删除 {deleted} 个分片，仍有 {failed} 个删除失败"
                     )));
                 }
@@ -1760,7 +1482,7 @@ pub(crate) async fn delete_inner(
         .await;
     }
     run_with_context(app, state, move |ctx| async move {
-        ctx.api().lms().delete_upload(upload_id).await?;
+        ctx.delete_upload(upload_id).await?;
         Ok(json!({ "deleted": upload_id }))
     })
     .await
@@ -1786,7 +1508,7 @@ pub(crate) async fn references_inner(
         return Err("文件标识无效".into());
     }
     let result = run_with_context(app, state, move |ctx| async move {
-        ctx.api().lms().upload_references(upload_id).await
+        ctx.upload_references(upload_id).await
     })
     .await?;
     Ok(json!({ "items": references_from(&result) }))

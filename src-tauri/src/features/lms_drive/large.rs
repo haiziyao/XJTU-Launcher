@@ -1,3 +1,4 @@
+//! Adapted from XJTU-Login-Core large.rs (MIT).
 //! 大文件分片上传。
 //!
 //! 思源对单个文件有类型上限（压缩包 2 GB），且上传接口不支持 Content-Range 拼装。
@@ -6,21 +7,17 @@
 //!
 //! 还原方式不依赖本库：`tar xf 文件.part001.tar` 解开所有片，再 `cat` 拼接即可。
 
-use crate::api::lms::LmsApi;
-use crate::error::{Error, Result};
+use super::api::{Error, LmsApi, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use tokio::io::AsyncReadExt;
 
-/// 默认分片大小：256 MB。单片 tar 远低于 2 GB 上限，内存占用也可控。
-pub const DEFAULT_CHUNK_SIZE: usize = 256 * 1024 * 1024;
-
 /// 把一个本地文件分片上传，返回清单内容。
 ///
 /// `parent_id` 为 0 表示根目录；`name` 为原始文件名（含扩展名）。
-pub async fn upload_large_file(
-    api: &LmsApi<'_>,
+pub(super) async fn upload_large_file(
+    api: &LmsApi,
     parent_id: u64,
     name: &str,
     path: &Path,

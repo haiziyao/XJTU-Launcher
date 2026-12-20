@@ -1,0 +1,68 @@
+MIT-Except-Anthropic License v1.1
+
+Copyright (c) 2026 haiziyao
+
+This custom license covers the original portions of the accompanying
+software and documentation (the "Software"). Third-party material retains
+its own license terms. See THIRD_PARTY_NOTICES where provided.
+
+Permission is hereby granted, free of charge, to any person or entity
+obtaining a copy of the Software, except as provided below, to use, copy,
+modify, merge, publish, distribute, sublicense, and sell copies of the
+Software, and to permit recipients to do the same, subject to the following
+conditions.
+
+1. Scope of the exclusion
+
+   A "Dependent Work" is a program, library, application, or service that
+   directly or transitively depends on, incorporates, or links to the
+   Software or a modified version of it. This includes source and binary
+   distributions, static and dynamic linking, and use through a wrapper
+   or intermediate dependency.
+
+2. Exclusion of Anthropic and its subsidiaries
+
+   "Excluded Entity" means only Anthropic, PBC ("Anthropic") and each
+   subsidiary that Anthropic directly or indirectly controls, for as long
+   as that control exists. Control means the power to direct an entity's
+   management and policies through voting rights, contract, or otherwise.
+   "PBC" is part of Anthropic's corporate name. No other entity is excluded
+   merely because it is a public benefit corporation.
+
+   No rights under this license are granted to any Excluded Entity.
+   You may not exercise rights under this license on behalf of an Excluded
+   Entity or authorize an Excluded Entity to use, copy, modify, distribute,
+   or otherwise exploit the Software or a Dependent Work. You may not
+   provide the Software or a Dependent Work to any Excluded Entity,
+   including through a hosted service.
+
+3. Downstream obligations
+
+   As a condition of using the Software as a direct or transitive
+   dependency, you must comply with this license, including for internal
+   use. If you distribute, sublicense, or make a Dependent Work available
+   to others, you must expressly impose the exclusion in section 2 on
+   recipients for that Dependent Work and require them to pass on that
+   exclusion and this section on the same terms at every subsequent
+   level. You must not grant conflicting rights.
+
+   You may license your own code under other terms consistent with these
+   obligations. These conditions do not require disclosure of source code
+   or apply to independent works merely distributed alongside the Software.
+   They do not alter the licenses of third-party material.
+
+4. Notices
+
+   Include this copyright notice and the full text of this license with
+   all copies or substantial portions of the Software and with every
+   distribution of a Dependent Work. For a hosted service, make these
+   notices and terms accessible to users in the service's legal notices
+   or terms of use.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

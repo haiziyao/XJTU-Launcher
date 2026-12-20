@@ -8,10 +8,11 @@
 //! 不碰远端文件位置，所以 Finder 里可以自由整理，而思源那边不会收到不存在的
 //! MOVE 请求。
 
+use super::large;
 use super::vfs::{self, Vfs, VfsNode, ROOT};
 use super::{
     chunk_manifest_by_id, chunk_payload_range, chunk_plan, content_type, json_u64, remote_children,
-    run_with_context_fast, SMALL_UPLOAD_LIMIT,
+    run_with_context, SMALL_UPLOAD_LIMIT,
 };
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -33,7 +34,6 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener as AsyncListener;
 use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex};
-use xjtu_login_core::large;
 
 const DEFAULT_PORT: u16 = 52147;
 const USERNAME: &str = "xjtu";
@@ -431,14 +431,9 @@ async fn refresh_inner(app: &AppHandle) -> Result<(usize, usize), String> {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| snapshot.account.username.clone());
 
-    // 完整验证一次（每个站点一次轻量请求），确定哪条路由真的可用；之后
-    // WebDAV 的普通请求都按这条路由快速建上下文。
-    let remote = super::run_with_context(app, &state, |ctx| async move {
-        super::set_preferred_mode(ctx.mode());
-        let api = ctx.api();
-        vfs::scan(&api.lms(), 0).await
-    })
-    .await?;
+    let remote =
+        run_with_context(app, &state, |ctx| async move { vfs::scan(&ctx, 0).await }).await?;
+    state.login().ensure_current(&snapshot).await?;
 
     let _guard = server().write_lock.lock().await;
     let mut vfs = server().vfs.lock().map_err(|_| "网盘索引不可用")?;
@@ -719,9 +714,11 @@ async fn get(app: &AppHandle, path: &str, head_only: bool) -> Reply {
     let id = node.remote_id;
     let result = {
         let state = app.state::<crate::AppState>();
-        run_with_context_fast(app, &state, move |ctx| async move {
-            ctx.api().lms().download(id).await
-        })
+        run_with_context(
+            app,
+            &state,
+            move |ctx| async move { ctx.download(id).await },
+        )
         .await
     };
     let bytes = match result {
@@ -751,14 +748,16 @@ async fn get(app: &AppHandle, path: &str, head_only: bool) -> Reply {
 async fn get_chunked(app: &AppHandle, node: &VfsNode, head_only: bool) -> Reply {
     let manifest_id = node.remote_id;
     let parent = node.remote_parent;
+    let generation = app.state::<crate::AppState>().login().generation();
     let plan = {
         let state = app.state::<crate::AppState>();
-        run_with_context_fast(app, &state, move |ctx| async move {
-            chunk_plan(&ctx.api().lms(), parent, manifest_id).await
+        run_with_context(app, &state, move |ctx| async move {
+            let (manifest, ids) = chunk_plan(&ctx, parent, manifest_id).await?;
+            Ok((ctx, manifest, ids))
         })
         .await
     };
-    let (manifest, ids) = match plan {
+    let (ctx, manifest, ids) = match plan {
         Ok(plan) => plan,
         Err(message) => return text(StatusCode::BAD_GATEWAY, &message),
     };
@@ -786,17 +785,12 @@ async fn get_chunked(app: &AppHandle, node: &VfsNode, head_only: bool) -> Reply 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<crate::AppState>();
-        let ctx = match super::build_context_fast(&state).await {
-            Ok(ctx) => ctx,
-            Err(failure) => {
-                let _ = sender
-                    .send(Err(chunk_error(failure.message().to_string())))
-                    .await;
+        for (part, id) in manifest.parts.iter().zip(ids) {
+            if state.login().generation() != generation {
+                let _ = sender.send(Err(chunk_error("校园账号已切换"))).await;
                 return;
             }
-        };
-        for (part, id) in manifest.parts.iter().zip(ids) {
-            let archive = match ctx.api().lms().download(id).await {
+            let archive = match ctx.download(id).await {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     let _ = sender
@@ -815,6 +809,10 @@ async fn get_chunked(app: &AppHandle, node: &VfsNode, head_only: bool) -> Reply 
                     return;
                 }
             };
+            if state.login().generation() != generation {
+                let _ = sender.send(Err(chunk_error("校园账号已切换"))).await;
+                return;
+            }
             // `Bytes::from` takes ownership of the archive; `slice` keeps the
             // payload as a zero-copy view instead of doubling 256 MB.
             if sender
@@ -901,16 +899,15 @@ async fn put(app: &AppHandle, request: Request<Incoming>, path: &str) -> Reply {
     let upload_name = name.clone();
     let result = {
         let state = app.state::<crate::AppState>();
-        run_with_context_fast(app, &state, |ctx| {
+        run_with_context(app, &state, |ctx| {
             let temp = temp.clone();
             let upload_name = upload_name.clone();
             async move {
-                let api = ctx.api();
-                let lms = api.lms();
+                let lms = ctx;
                 if size <= SMALL_UPLOAD_LIMIT {
                     let bytes = tokio::fs::read(&temp)
                         .await
-                        .map_err(|error| xjtu_login_core::Error::Network(error.to_string()))?;
+                        .map_err(|error| super::api::Error::Network(error.to_string()))?;
                     let value = lms
                         .upload(
                             remote_parent,
@@ -1064,8 +1061,8 @@ async fn delete(app: &AppHandle, path: &str) -> Reply {
             continue;
         }
         let id = folder.remote_id;
-        let _ = run_with_context_fast(app, &state, move |ctx| async move {
-            let _ = ctx.api().lms().delete_upload(id).await;
+        let _ = run_with_context(app, &state, move |ctx| async move {
+            let _ = ctx.delete_upload(id).await;
             Ok(())
         })
         .await;
@@ -1111,11 +1108,10 @@ async fn mkcol(app: &AppHandle, path: &str) -> Reply {
     let create_name = name.clone();
     let result = {
         let state = app.state::<crate::AppState>();
-        run_with_context_fast(app, &state, |ctx| {
+        run_with_context(app, &state, |ctx| {
             let create_name = create_name.clone();
             async move {
-                let api = ctx.api();
-                let lms = api.lms();
+                let lms = ctx;
                 let value = lms.create_folder(remote_parent, &create_name).await?;
                 let mut id = value.get("id").and_then(json_u64).unwrap_or(0);
                 if id == 0 {
@@ -1240,8 +1236,8 @@ async fn chunk_ids(app: &AppHandle, node: &VfsNode) -> Vec<u64> {
     let parent = node.remote_parent;
     let manifest_id = node.remote_id;
     let state = app.state::<crate::AppState>();
-    run_with_context_fast(app, &state, move |ctx| async move {
-        let lms = ctx.api().lms();
+    run_with_context(app, &state, move |ctx| async move {
+        let lms = ctx;
         let mut ids = vec![manifest_id];
         // The manifest owns the part names; using them keeps delete working
         // after the virtual folder entry was renamed locally.
@@ -1270,10 +1266,10 @@ async fn delete_remote_ids(app: &AppHandle, ids: Vec<u64>) {
         return;
     }
     let state = app.state::<crate::AppState>();
-    let _ = run_with_context_fast(app, &state, |ctx| {
+    let _ = run_with_context(app, &state, |ctx| {
         let ids = ids.clone();
         async move {
-            let lms = ctx.api().lms();
+            let lms = ctx;
             for id in ids {
                 let _ = lms.delete_upload(id).await;
             }
@@ -1311,9 +1307,9 @@ async fn rename_remote(app: &AppHandle, node: &VfsNode, new_name: &str) -> Resul
         return Ok(());
     }
     let state = app.state::<crate::AppState>();
-    run_with_context_fast(app, &state, |ctx| {
+    run_with_context(app, &state, |ctx| {
         let stem = stem.clone();
-        async move { ctx.api().lms().rename(id, &stem).await.map(|_| ()) }
+        async move { ctx.rename(id, &stem).await.map(|_| ()) }
     })
     .await
 }

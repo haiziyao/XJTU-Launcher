@@ -124,7 +124,7 @@ pub(crate) async fn school_gste_login(
     let _service = state.school_lock.lock().await;
     let (account, generation) = school_account(&app, &state).await?;
     let account_id = account.id.clone();
-    let visitor = device_visitor(&app)?;
+    let visitor = device_visitor(&app, &account.username).await?;
     let cookies = school::gste::login(&account, &visitor).await?;
     save_gste_session(&app, &state, &account_id, generation, cookies).await?;
     Ok(true)

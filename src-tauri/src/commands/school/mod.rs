@@ -277,6 +277,16 @@ fn service_for_query(query: &school::Query) -> Option<session::Service> {
     })
 }
 
+// Only reads with a Core adapter are eligible. In particular, graduate
+// grades and exams must remain on GMIS, and write paths never enter here.
+fn core_read(query: &school::Query, degree: &str) -> bool {
+    use school::Query as Q;
+    match query {
+        Q::Grades { .. } | Q::Exams { .. } => degree == "undergraduate",
+        _ => matches!(service_for_query(query), Some(session::Service::Lms)),
+    }
+}
+
 /// Shared by the school_query command and the Agent's campus tools.
 pub(crate) async fn run_school_query(
     app: &tauri::AppHandle,
@@ -323,8 +333,8 @@ pub(crate) async fn run_school_query(
         }
         return Ok(data);
     }
-    let (mut account, mut generation) = school_account(app, &state).await?;
-    let account_id = account.id.clone();
+    let mut snapshot = state.login().snapshot().await?;
+    let account_id = snapshot.account.id.clone();
     let attendance = matches!(query, school::Query::AttendanceRecords { .. });
     let grades = matches!(query, school::Query::Grades { .. });
     if !force {
@@ -332,6 +342,7 @@ pub(crate) async fn run_school_query(
             if let Some(data) =
                 cache::read_fresh(app, &account_id, key, std::time::Duration::from_secs(ttl))
             {
+                state.login().ensure_current(&snapshot).await?;
                 return Ok(if attendance {
                     with_attendance_courses(app, &account_id, data)
                 } else {
@@ -340,29 +351,40 @@ pub(crate) async fn run_school_query(
             }
         }
     }
-    let service = service_for_query(&query);
-    // Capture the revision before the request: if another page refreshes the
-    // same service while this request waits, renew() can skip a second login.
-    let seen = service.map(|service| state.login().revision(service.key()));
-    let mut outcome = school::query(Some(account.clone()), query.clone()).await;
-    if let Some(service) = service {
-        if outcome
-            .as_ref()
-            .err()
-            .is_some_and(|error| session::is_login_error(service, error))
-        {
-            // Reads may renew once. Write paths never call this code.
-            session::renew(app, &state, service, seen).await?;
-            let next = state.login().snapshot().await?;
-            if next.account.id != account_id {
-                return Err("校园账号已切换，请重新查询".into());
+    let core = if core_read(&query, &snapshot.account.degree) {
+        state.login().core_session(&snapshot).await?
+    } else {
+        None
+    };
+    let (data, cookies) = if let Some(session) = core {
+        // Core owns authentication and recovery. Its errors must not trigger a
+        // second password submission through the saved-cookie renewal path.
+        let result =
+            school::query_with_core(Some(snapshot.account.clone()), query, Some(session)).await;
+        state.login().ensure_current(&snapshot).await?;
+        result?
+    } else {
+        let service = service_for_query(&query);
+        let seen = service.map(|service| state.login().revision(service.key()));
+        let mut outcome = school::query(Some(snapshot.account.clone()), query.clone()).await;
+        if let Some(service) = service {
+            if outcome
+                .as_ref()
+                .err()
+                .is_some_and(|error| session::is_login_error(service, error))
+            {
+                state.login().ensure_current(&snapshot).await?;
+                session::renew(app, &state, service, seen).await?;
+                snapshot = state.login().snapshot().await?;
+                if snapshot.account.id != account_id {
+                    return Err("校园账号已切换，请重新查询".into());
+                }
+                outcome = school::query(Some(snapshot.account.clone()), query).await;
             }
-            account = next.account;
-            generation = next.generation;
-            outcome = school::query(Some(account.clone()), query.clone()).await;
         }
-    }
-    let (data, cookies) = outcome?;
+        state.login().ensure_current(&snapshot).await?;
+        outcome?
+    };
     let mut data = if attendance {
         with_attendance_courses(app, &account_id, data)
     } else {
@@ -370,15 +392,18 @@ pub(crate) async fn run_school_query(
     };
     if grades {
         // 未评教时教务可能缺行；移动教务里有分数就补进同一张表。失败保持原样。
-        supplement_grades(app, &account, &mut data).await;
+        supplement_grades(app, &snapshot.account, &mut data).await;
+        state.login().ensure_current(&snapshot).await?;
     }
     if let Some(cookies) = cookies {
-        save_school_session(app, &state, &account_id, generation, cookies).await?;
+        save_school_session(app, &state, &account_id, snapshot.generation, cookies).await?;
+        state.login().ensure_current(&snapshot).await?;
     }
     if let Some(key) = cache_key {
         // Under the account this query ran for, even if the active one changed.
         cache::write_for(app, &account_id, key, &data);
     }
+    state.login().ensure_current(&snapshot).await?;
     Ok(data)
 }
 
@@ -389,7 +414,7 @@ async fn supplement_grades(
     account: &accounts::Account,
     data: &mut serde_json::Value,
 ) {
-    let Ok(visitor) = crate::state::device_visitor(app) else {
+    let Ok(visitor) = crate::state::device_visitor(app, &account.username).await else {
         return;
     };
     let Ok(extra) = school::jwapp::extra_grades(account, &visitor).await else {
@@ -483,6 +508,28 @@ mod tests {
             lms_retry_failed("思源学堂服务暂不可用（HTTP 500）".into()),
             "思源学堂服务暂不可用（HTTP 500）"
         );
+    }
+
+    #[test]
+    fn core_queries_preserve_graduate_and_specialized_adapters() {
+        use school::Query as Q;
+        for query in [Q::Grades { term: None }, Q::Exams { term: None }] {
+            assert!(core_read(&query, "undergraduate"));
+            assert!(!core_read(&query, "postgraduate"));
+        }
+        for query in [
+            Q::LmsCourses,
+            Q::LmsActivities { course: 1 },
+            Q::LmsActivity { activity: 1 },
+            Q::LmsSubmissions { activity: 1 },
+            Q::LmsTodos,
+            Q::LmsOverview,
+        ] {
+            assert!(core_read(&query, "undergraduate"));
+            assert!(core_read(&query, "postgraduate"));
+        }
+        assert!(!core_read(&Q::Card, "undergraduate"));
+        assert!(!core_read(&Q::Terms, "undergraduate"));
     }
 
     #[test]
