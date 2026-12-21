@@ -16,6 +16,12 @@ class AndroidDownloads(unittest.TestCase):
         self.assertTrue(gateway.signed_url("v0.8.2/app.exe").startswith(
             "https://" + gateway.PUBLIC_HOST + "/"))
 
+    def test_charon_apk(self):
+        key = "v0.1.1/Charon-0.1.1-arm64.apk"
+        self.assertTrue(gateway.allowed_key(key))
+        self.assertTrue(gateway.is_installer(key))
+        self.assertTrue(gateway.signed_url(key).startswith("https://dl.example.org/" + key + "?"))
+
     def test_origins(self):
         key = self.path[len("/download/"):]
         with patch.object(gateway, "SITE_ORIGIN", "https://xjtu-launcher.cn"):

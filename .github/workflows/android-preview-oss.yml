@@ -1,4 +1,4 @@
-name: Mirror approved Android preview to OSS
+name: Mirror Launcher and Charon APKs to OSS
 on:
   push:
     branches: [dev-v0.9.0]
@@ -13,15 +13,28 @@ jobs:
     if: github.repository == 'haiziyao/XJTU-Launcher' && github.ref == 'refs/heads/dev-v0.9.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - apk: XJTU-Launcher-0.1.0-preview.3-arm64.apk
+            sha256: 380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b
+            prefix: v0.1.0
+            folder: android
+          - apk: Charon-0.1.1-arm64.apk
+            sha256: aa7064c50b762e1d70c93acdac22820b4481a00881d535836a9d6db9d5262001
+            prefix: v0.1.1
+            folder: olympus
     env:
-      APK: XJTU-Launcher-0.1.0-preview.3-arm64.apk
-      SHA256: 380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b
-      PREFIX: v0.1.0
+      APK: ${{ matrix.apk }}
+      SHA256: ${{ matrix.sha256 }}
+      PREFIX: ${{ matrix.prefix }}
+      FOLDER: ${{ matrix.folder }}
     steps:
       - name: Fetch and verify the approved website package
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 --max-time 480 --range 0- -o "$APK" "https://xjtu-launcher.cn/android/$APK"
+          curl -fsSL --retry 2 --max-time 480 --range 0- -o "$APK" "https://xjtu-launcher.cn/$FOLDER/$APK"
           echo "$SHA256  $APK" | sha256sum -c -
           curl -fsSL --retry 3 --max-time 90 -o /tmp/ossutil.zip https://github.com/aliyun/ossutil/releases/download/v1.7.18/ossutil-v1.7.18-linux-amd64.zip
           unzip -q /tmp/ossutil.zip -d /tmp/ossutil
