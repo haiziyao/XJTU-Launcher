@@ -16,6 +16,12 @@ class AndroidDownloads(unittest.TestCase):
         self.assertTrue(gateway.signed_url("v0.8.2/app.exe").startswith(
             "https://" + gateway.PUBLIC_HOST + "/"))
 
+    def test_preview_keys(self):
+        name = "Launcher-0.1.0-preview.5-arm64.apk"
+        self.assertTrue(gateway.allowed_key("android-preview/" + name))
+        for suffix in ("../" + name, name + ".sig", "other.apk", "latest.json"):
+            self.assertFalse(gateway.allowed_key("android-preview/" + suffix))
+
     def test_charon_apk(self):
         key = "v0.1.1/Charon-0.1.1-arm64.apk"
         self.assertTrue(gateway.allowed_key(key))

@@ -17,10 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - apk: XJTU-Launcher-0.1.0-preview.3-arm64.apk
-            sha256: 380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b
-            prefix: v0.1.0
-            folder: android
+          # Recovery copy of the initial release. New previews follow mobile/preview/latest.json.
+          - apk: Launcher-0.1.0-preview.5-arm64.apk
+            sha256: e18b90088ae7883699fa9bf691c570055073f5582f2d282cbf10156b58c1c433
+            prefix: android-preview
+            folder: mobile/preview
           - apk: Charon-0.1.1-arm64.apk
             sha256: aa7064c50b762e1d70c93acdac22820b4481a00881d535836a9d6db9d5262001
             prefix: v0.1.1

@@ -122,6 +122,7 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
 
 # Only release objects: v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg and friends.
 KEY_RE = re.compile(r"^v\d+\.\d+\.\d+/[A-Za-z0-9][A-Za-z0-9._+-]*$")
+PREVIEW_RE = re.compile(r"android-preview/Launcher-[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+-arm64\.apk")
 # latest.json is the app's update manifest; downloads.json is what the website
 # reads for the version pill, card sizes and SHA256 list.
 SPECIAL_KEYS = {"latest.json", "downloads.json"}
@@ -129,7 +130,7 @@ MANIFEST_MAX_BYTES = 256 * 1024
 
 
 def allowed_key(key):
-    return key in SPECIAL_KEYS or bool(KEY_RE.match(key))
+    return key in SPECIAL_KEYS or bool(KEY_RE.match(key) or PREVIEW_RE.fullmatch(key))
 
 
 def signed_url(key, verb="GET"):
