@@ -108,6 +108,8 @@ limit_conn_zone $binary_remote_addr zone=xjtu_download_conn:10m;
 
 ```nginx
 location ^~ /download/ {
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header Range $http_range;
     limit_req zone=xjtu_download burst=60 nodelay;
     limit_conn xjtu_download_conn 50;
     limit_req_status 429;
@@ -235,7 +237,9 @@ VERSION=0.5.2 OSS_BUCKET=xjtu-launcher OSS_CONFIG_FILE=~/.ossutilconfig \
 - **HEAD 被算成下载。** nginx 代理时会把 HEAD 改成 GET，网关看不出原方法。现在 nginx 在 `/download/` 的 location 里加 `proxy_set_header X-Original-Method $request_method;`，网关读这个头，只有 `GET` 才计数。**这条 nginx 配置丢了，计数就会重新虚高**——宝塔重新生成 vhost 后要检查两处：`vhost/nginx/xjtu-launcher.locations.inc` 和 `8.152.100.169_80.conf`。
 - **不存在的对象也计数。** 键名写错（例如大小写成 `xjtu-launcher_0.7.0_x64.dmg`）仍能过 `KEY_RE`，旧逻辑先 +1 再 302，客户端最后在 OSS 拿到 404。现在计数前先用签名 HEAD 探一次对象：404 直接回 404 并写 `object_missing`，不计数；探测失败（网络或 403）只写 `object_check_failed`，仍按原逻辑计数并放行，宁可多算也不让真实下载断掉。多一次 HEAD 的延迟，通常几十毫秒。
 
-site-api 读取这个文件的 `total`，加到 GitHub Releases API 的历史下载量上；安装包迁到 OSS 后 GitHub 的计数不再增长，页面上的数字靠这部分继续增加。它是「下载开始」的次数，不是完成数。
+site-api 将网关记录的下载开始次数与 GitHub Releases 安装包下载量相加。网关包含桌面端、安卓端、Charon 和应用内更新。该值不能用于推断安装成功数或独立用户数。
+
+发版验收只向网关发送 HEAD，拿到 302 后对 OSS 的签名地址发送 GET。也可以使用下方的 Range 请求。不要用无 Range 的 GET 检查网关或在线上反复触发限流测试。GitHub Release 资产的下载由 GitHub 独立计数。
 
 ### 日志
 
@@ -255,17 +259,12 @@ site-api 的定时快照会把 `gateway-downloads.json` 一起复制到 `/srv/xj
 # 1. 未签名直连 OSS 应返回 403
 curl -sI https://xjtu-launcher.oss-cn-beijing.aliyuncs.com/v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg
 
-# 2. 网关应返回 302，Location 是带签名的 OSS 地址
-curl -sI https://xjtu-launcher.cn/download/v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg
+# 2. HEAD 仅检查 302，不输出签名地址
+url=https://xjtu-launcher.cn/download/v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg
+curl -fsSI -o /dev/null -w '%{http_code}\n' "$url"
 
-# 3. 跟随跳转应能下载
-curl -sIL https://xjtu-launcher.cn/download/v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg | head
-
-# 4. 连发 20 次，应出现 429
-for i in $(seq 1 20); do
-  curl -s -o /dev/null -w "%{http_code}\n" \
-    https://xjtu-launcher.cn/download/v0.5.2/XJTU.Launcher_0.5.2_aarch64.dmg
-done
+# 3. 通过签名跳转回读整个文件，不产生下载计数
+curl -fsSL --range 0- -o /dev/null -w '%{http_code} %{size_download}\n' "$url"
 ```
 
 第 4 步会消耗配额，等一分钟再测真实下载。Tauri 更新器会跟随 302；用真实旧版客户端验收时确认能完成「检查更新 → 下载 → 校验」。
