@@ -30,6 +30,7 @@ REGION = os.environ.get("OSS_REGION", "oss-cn-beijing")
 ACCESS_KEY_ID = os.environ.get("OSS_ACCESS_KEY_ID", "")
 ACCESS_KEY_SECRET = os.environ.get("OSS_ACCESS_KEY_SECRET", "")
 PUBLIC_HOST = os.environ.get("OSS_PUBLIC_HOST") or f"{BUCKET}.{REGION}.aliyuncs.com"
+APK_HOST = os.environ.get("OSS_APK_HOST", "")
 URL_TTL = int(os.environ.get("OSS_URL_TTL", "60"))
 BIND = os.environ.get("GATEWAY_BIND", "127.0.0.1")
 PORT = int(os.environ.get("GATEWAY_PORT", "8787"))
@@ -41,7 +42,7 @@ if not DOWNLOAD_LOG_FILE and DOWNLOAD_STATS_FILE:
     DOWNLOAD_LOG_FILE = os.path.join(
         os.path.dirname(DOWNLOAD_STATS_FILE), "downloads.log"
     )
-COUNT_EXTS = (".dmg", ".exe", ".msi", ".appimage", ".deb", ".tar.gz")
+COUNT_EXTS = (".dmg", ".exe", ".msi", ".appimage", ".deb", ".tar.gz", ".apk")
 # Per-browser quota. Campus and office NATs put many people behind one IP, so
 # the fair limit is a first-party cookie; nginx keeps a much looser per-IP cap.
 DOWNLOAD_COOKIE = "xl_dl"
@@ -141,8 +142,9 @@ def signed_url(key, verb="GET"):
         hashlib.sha1,
     ).digest()
     signature = quote(base64.b64encode(digest).decode("ascii"), safe="")
+    host = APK_HOST if key.lower().endswith(".apk") and APK_HOST else PUBLIC_HOST
     return (
-        f"https://{PUBLIC_HOST}/{quote(key, safe='/')}"
+        f"https://{host}/{quote(key, safe='/')}"
         f"?OSSAccessKeyId={quote(ACCESS_KEY_ID, safe='')}"
         f"&Expires={expires}&Signature={signature}"
     )
@@ -221,7 +223,7 @@ def count_download(key):
     log_event("download", key=key, total=counts["total"], file_total=counts["files"][key])
 
 
-def allowed_referer(referer):
+def allowed_referer(referer, key=""):
     """Allow direct requests (updater, curl) and the official site only.
 
     A missing Referer is allowed because the desktop updater does not send one.
@@ -233,6 +235,8 @@ def allowed_referer(referer):
     if not referer:
         return True
     origins = [o.strip().rstrip("/") + "/" for o in SITE_ORIGIN.split(",") if o.strip()]
+    if key.lower().endswith(".apk"):
+        origins.extend(("https://android.xjtu-launcher.cn/", "https://www.xjtu-launcher.cn/"))
     return any(referer.startswith(origin) for origin in origins)
 
 
@@ -268,11 +272,17 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, b"not found\n", "text/plain; charset=utf-8", send_body)
             return
 
-        if not allowed_referer(self.headers.get("Referer", "")):
+        if not allowed_referer(self.headers.get("Referer", ""), key):
             # The Referer value itself is not logged: it is attacker-controlled
             # and can be long or contain personal paths.
             log_event("referer_rejected", key=key)
             self.respond(403, b"forbidden\n", "text/plain; charset=utf-8", send_body)
+            return
+
+        # The default public OSS endpoint rejects APKs. Keep the static
+        # website route until a custom HTTPS domain has been verified.
+        if key.lower().endswith(".apk") and not APK_HOST:
+            self.respond(503, b"apk host unavailable\n", "text/plain", send_body)
             return
 
         # The site manifest is a few hundred bytes and every page view needs it,
