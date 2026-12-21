@@ -4,6 +4,8 @@
 
 ## 现状
 
+- 2026-12-21：`b808c25` 将主站 `/android/` 和安卓子域切换为交大 Launcher。独立部署的 `site/android/XJTU-Launcher-0.1.0-preview.3-arm64.apk` 为本次确认的调试签名包，23,802,162 字节，SHA-256 为 `380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b`。该包没有预设更新地址。不能仅按版本号与 `site/mobile/preview/` 下同版本的其他构建互换。部署和回滚时保留独立更新的 `site/mobile/`、Charon 安装包及下载清单。旧站备份在 `/srv/xjtu-launcher/site-before-b808c25`，如需回滚只恢复本次改动的文件。
+
 - 2026-12-21：官网静态文件更新至 `f91d682`。从提交中提取 19 个变更文件覆盖站点副本，保留原有静态下载清单。校验后以目录交换切换，原站保存在 `/srv/xjtu-launcher/site-before-f91d682`。公网逐文件 SHA-256 核对一致，Launcher 与 Charon 清单分别为 0.8.2 和 0.1.4。Android 独立域名共用页面，导航返回主站。
 
 - 域名：`xjtu-launcher.cn`，2026-11-08 在阿里云（万网）注册，`whois` 状态为 `ok`，到期 2027-11-08。
