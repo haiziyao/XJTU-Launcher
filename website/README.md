@@ -14,7 +14,7 @@ STATS_DIR=/tmp/xjtu-stats python3 tools/site-api/site-api.py
 - 下载信息集中在 `downloads.json`：版本、日期、下载基址、文件名、大小与 SHA256。
 - `base_url` 现在是站内路径 `/download/v<版本>/`，由服务器 nginx 转给签名网关再 302 到私有 OSS。本地 `python3 -m http.server` 预览时点下载会 404，只有部署到服务器后才会走通。
 - 七个正式页面共用 `navigation.js`，导航链接保留在各页 HTML 中。修改入口时同步首页、社区广场、Olympus、Q&A、反馈、致谢和 Android 推荐页。
-- `olympus/` 提供 Charon 桌面版首次安装包。版本和链接固定在 `olympus/index.html`，发新版时对照 Charon Release 更新四个平台、校验文件和发布页。Mac 首次安装使用 ZIP，勿替换为应用内更新包。
+- `olympus/` 提供 Charon 桌面版首次安装包。版本和链接固定在 `olympus/index.html`，发新版时对照 Charon Release 更新四个平台、校验文件和发布页。Mac 首次安装使用 DMG（0.1.4 的校验值单列在 `SHA256SUMS-macOS.txt`），勿替换为应用内更新包。
 - 首页三张方向卡片的点赞数、右上角下载量来自 `/api/stats`；点赞走 `/api/like`，实现在 `tools/site-api/`。
 - Q&A 页面在 `doc/qa/`，导航「Q&A」与页脚都指向它；左侧目录（`qa.js`）默认高亮「常见问题」，点击可展开并定位到具体问题。
 - 部署、nginx、HTTPS 与 OSS 流程见 [dev-docs/operations/WEBSITE.md](../dev-docs/operations/WEBSITE.md)。服务器没有 `rsync`，用 `dev-docs/operations/WEBSITE.md` 里的 tar over SSH 命令同步。
