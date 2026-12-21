@@ -4,7 +4,9 @@
 
 ## 现状
 
-- `android-preview-oss.yml` 按 SHA-256 校验两个官网安装包并回读校验私有桶。Launcher preview.3 放在 `v0.1.0/`，Charon 测试版放在 `v0.1.1/Charon-0.1.1-arm64.apk`，保留原有 `/android/` 和 `/olympus/` 链接。阿里云默认公网域名对 APK 返回 `ApkDownloadForbidden`，不能直接切换。先在桶上绑定自定义域名、配置 CNAME 和有效 HTTPS 证书，再设置网关环境变量 `OSS_APK_HOST`（仅主机名）。部署网关后通过主站 `/download/v0.1.0/<文件名>` 验证完整文件、Range 与校验值。验证成功后才在两个 HTTPS 站点引入 `tools/oss-gateway/nginx-android.inc`。保留原静态文件，移除两个 include 并重载 nginx 即可回退。此配置不改变桌面版及移动更新源。
+- 下载子域使用独立的 Let’s Encrypt 证书，当前有效至 2027-03-21 UTC。手动续期，建议提前 30 天处理。在官网服务器用现有 acme.sh 账户对 dl 子域完成 DNS 验证，随后在 OSS 域名管理中替换该子域证书。只更新服务器文件不会更新 OSS。复核公网证书及两个入口的完整 APK 校验值。ECS 角色仅保留指定桶的 PutCname 权限，本次临时证书上传权限已撤回。
+
+- `android-preview-oss.yml` 按 SHA-256 校验两个官网安装包并回读校验私有桶。Launcher preview.3 放在 `v0.1.0/`，Charon 测试版放在 `v0.1.1/Charon-0.1.1-arm64.apk`，保留原有 `/android/` 和 `/olympus/` 链接。2026-12-21 已在主站与安卓子域启用 `tools/oss-gateway/nginx-android.inc`。网关使用 `OSS_APK_HOST=dl.xjtu-launcher.cn` 为同一私有桶签发 APK 下载链接。默认公网域名对 APK 返回 `ApkDownloadForbidden`。nginx 需显式转发 Range 和原请求方法，避免把断点续传和探测计入下载统计。保留原静态文件，移除两个 include 并重载 nginx 即可回退。此配置不改变桌面版及移动更新源。
 
 - 2026-12-21：`b808c25` 将主站 `/android/` 和安卓子域切换为交大 Launcher。独立部署的 `site/android/XJTU-Launcher-0.1.0-preview.3-arm64.apk` 为本次确认的调试签名包，23,802,162 字节，SHA-256 为 `380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b`。该包没有预设更新地址。不能仅按版本号与 `site/mobile/preview/` 下同版本的其他构建互换。部署和回滚时保留独立更新的 `site/mobile/`、Charon 安装包及下载清单。旧站备份在 `/srv/xjtu-launcher/site-before-b808c25`，如需回滚只恢复本次改动的文件。
 
