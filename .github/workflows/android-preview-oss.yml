@@ -1,0 +1,44 @@
+name: Mirror approved Android preview to OSS
+on:
+  push:
+    branches: [dev-v0.9.0]
+    paths: ['.github/workflows/android-preview-oss.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    if: github.repository == 'haiziyao/XJTU-Launcher' && github.ref == 'refs/heads/dev-v0.9.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APK: XJTU-Launcher-0.1.0-preview.3-arm64.apk
+      SHA256: 380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b
+      PREFIX: v0.1.0
+    steps:
+      - name: Fetch and verify the approved website package
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 480 --range 0- -o "$APK" "https://xjtu-launcher.cn/android/$APK"
+          echo "$SHA256  $APK" | sha256sum -c -
+          curl -fsSL --retry 3 --max-time 90 -o /tmp/ossutil.zip https://github.com/aliyun/ossutil/releases/download/v1.7.18/ossutil-v1.7.18-linux-amd64.zip
+          unzip -q /tmp/ossutil.zip -d /tmp/ossutil
+          install -m 755 "$(find /tmp/ossutil -type f -name 'ossutil*' | head -1)" "$RUNNER_TEMP/ossutil"
+      - name: Upload the APK and verify the stored bytes
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cfg="$RUNNER_TEMP/android-oss.ini"
+          trap 'rm -f "$cfg"' EXIT
+          printf '[Credentials]\nlanguage=EN\nendpoint=https://oss-cn-beijing.aliyuncs.com\naccessKeyID=%s\naccessKeySecret=%s\n' "$OSS_ACCESS_KEY_ID" "$OSS_ACCESS_KEY_SECRET" > "$cfg"
+          unset OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET
+          object="oss://$OSS_BUCKET/$PREFIX/$APK"
+          "$RUNNER_TEMP/ossutil" cp -c "$cfg" -f "$APK" "$object" --meta "Content-Type:application/vnd.android.package-archive#Content-Disposition:attachment; filename=$APK"
+          "$RUNNER_TEMP/ossutil" cp -c "$cfg" -f "$object" "$RUNNER_TEMP/$APK"
+          cmp "$APK" "$RUNNER_TEMP/$APK"
