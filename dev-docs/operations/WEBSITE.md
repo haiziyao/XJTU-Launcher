@@ -4,7 +4,17 @@
 
 ## 现状
 
-- 下载子域使用独立的 Let’s Encrypt 证书，当前有效至 2027-03-21 UTC。手动续期，建议提前 30 天处理。在官网服务器用现有 acme.sh 账户对 dl 子域完成 DNS 验证，随后在 OSS 域名管理中替换该子域证书。只更新服务器文件不会更新 OSS。复核公网证书及两个入口的完整 APK 校验值。ECS 角色仅保留指定桶的 PutCname 权限，本次临时证书上传权限已撤回。
+### 安卓官网自动同步（2026-12-21 上线）
+
+官网当前基线为 preview.5。发布时将 `Launcher-<版本>-arm64.apk` 放入站点 `mobile/preview/`，最后原子更新同目录 `latest.json`，保持移动端更新所需的同源直连。版本名使用 `0.1.0-preview.5` 这种格式，末尾数字与递增的 versionCode 相同。保持 ARM64、minSdk 26、preview 渠道及原包名。发布方仍需保证签名一致。切勿复用版本号替换包。
+
+官网 ECS 每分钟运行 `xjtu-preview-sync.timer`。脚本验证清单和本地文件，使用实例临时凭证通过北京内网上传。新增权限仅为 `oss:PutObject`，资源限定 `xjtu-launcher/android-preview/Launcher-*-arm64.apk`。禁止覆盖已有同名对象。经官网网关签名后从 dl 域名完整回读，核对字节数和 SHA-256，再原子更新两站共用的 `android/index.html` 版本、大小和链接。失败保留旧页，下次自动重试。GitHub 工作流中的固定包仅供初始恢复，正常发版无需改工作流或运行 CI。
+
+部署时将 `tools/oss-gateway/` 下的 `sync_preview.py`、`preview_upload.py` 安装在 `/srv/xjtu-launcher/gateway/`，使用该目录中的两个 xjtu-preview-sync 单元文件。保留 `/var/lib/xjtu-preview/verified.json`。重发官网静态模板后执行 `systemctl start xjtu-preview-sync.service` 刷新当前版本。用 `journalctl -u xjtu-preview-sync.service` 排查失败，紧急回退前先暂停定时器并恢复已核验页面。旧预览版原链接和 Charon 不受此任务管理。
+
+### 历史部署记录
+
+- 下载子域使用独立的 Let’s Encrypt 证书，当前有效至 2027-03-21 UTC。手动续期，建议提前 30 天处理。在官网服务器用现有 acme.sh 账户对 dl 子域完成 DNS 验证，随后在 OSS 域名管理中替换该子域证书。只更新服务器文件不会更新 OSS。复核公网证书及两个入口的完整 APK 校验值。ECS 角色保留指定桶的 PutCname 权限，临时证书上传权限已撤回。安卓同步另有下述单路径写权限。
 
 - `android-preview-oss.yml` 按 SHA-256 校验两个官网安装包并回读校验私有桶。Launcher preview.3 放在 `v0.1.0/`，Charon 测试版放在 `v0.1.1/Charon-0.1.1-arm64.apk`，保留原有 `/android/` 和 `/olympus/` 链接。2026-12-21 已在主站与安卓子域启用 `tools/oss-gateway/nginx-android.inc`。网关使用 `OSS_APK_HOST=dl.xjtu-launcher.cn` 为同一私有桶签发 APK 下载链接。默认公网域名对 APK 返回 `ApkDownloadForbidden`。nginx 需显式转发 Range 和原请求方法，避免把断点续传和探测计入下载统计。保留原静态文件，移除两个 include 并重载 nginx 即可回退。此配置不改变桌面版及移动更新源。
 
