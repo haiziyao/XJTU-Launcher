@@ -7,8 +7,10 @@
 
   // The Android landing page also serves the root of a separate hostname.
   // Its relative home and section links must leave that hostname.
-  if (location.hostname === "android.xjtu-launcher.cn") {
+  const androidRoot = location.hostname === "android.xjtu-launcher.cn" && location.pathname === "/";
+  if (androidRoot) {
     for (const link of document.querySelectorAll('a[href^="../"]')) {
+      if (link.pathname.startsWith("/android/")) continue;
       link.href = new URL(link.getAttribute("href"), "https://xjtu-launcher.cn/");
     }
   }
@@ -38,7 +40,7 @@
 
   // Only homepage section links affect the header. Q&A anchors stay on Q&A.
   function highlight() {
-    const page = location.pathname.replace(/index\.html$/, "");
+    const page = androidRoot ? "/android/" : location.pathname.replace(/index\.html$/, "");
     const links = Array.from(nav.querySelectorAll("a"));
     const here = links.filter((link) =>
       link.origin === location.origin && link.pathname.replace(/index\.html$/, "") === page
