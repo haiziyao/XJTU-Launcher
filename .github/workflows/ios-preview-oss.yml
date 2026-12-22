@@ -1,0 +1,57 @@
+name: Mirror verified iPhone preview 3
+on:
+  push:
+    branches: [codex/ios-oss-preview3]
+    paths: ['.github/workflows/ios-preview-oss.yml']
+permissions: {}
+jobs:
+  upload:
+    if: github.repository == 'haiziyao/XJTU-Launcher' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      IPA: Launcher-0.1.0-preview.3-unsigned.ipa
+      SHA256: 58e18744c3a2389c7eba22636ca2ddd5f517f603303f81cd5b23cf0707b99c43
+    steps:
+      - name: Verify the published package
+        run: |
+          curl -fsS --retry 2 --max-time 150 -o "$IPA" "https://xjtu-launcher.cn/mobile/ios/preview/$IPA"
+          echo "$SHA256  $IPA" | sha256sum --check -
+      - name: Create immutable object and compare downloaded bytes
+        shell: python
+        env:
+          OSS_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          import base64, email.utils, hashlib, hmac, os, pathlib, urllib.request, urllib.error
+          name = os.environ["IPA"]
+          data = pathlib.Path(name).read_bytes()
+          key = "/ios-preview/" + name
+          url = "https://xjtu-launcher.oss-cn-beijing.aliyuncs.com" + key
+
+          def request(method):
+              put = method == "PUT"
+              date = email.utils.formatdate(usegmt=True)
+              checksum = base64.b64encode(hashlib.md5(data).digest()).decode() if put else ""
+              mime = "application/octet-stream" if put else ""
+              canonical = f"{method}\n{checksum}\n{mime}\n{date}\n"
+              headers = {"Date": date}
+              if put:
+                  canonical += "x-oss-forbid-overwrite:true\n"
+                  headers.update({"x-oss-forbid-overwrite": "true", "Content-MD5": checksum,
+                                  "Content-Type": mime, "Content-Disposition": "attachment; filename=" + name})
+              canonical += "/xjtu-launcher" + key
+              digest = hmac.digest(os.environ["OSS_SECRET"].encode(), canonical.encode(), "sha1")
+              headers["Authorization"] = "OSS " + os.environ["OSS_ID"] + ":" + base64.b64encode(digest).decode()
+              req = urllib.request.Request(url, data=data if put else None, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=90) as response:
+                  return response.read(len(data) + 1)
+
+          try:
+              request("PUT")
+          except urllib.error.HTTPError as error:
+              if error.code != 409:
+                  raise
+          if request("GET") != data:
+              raise SystemExit("OSS content mismatch")
+          print("Verified", name, hashlib.sha256(data).hexdigest())
