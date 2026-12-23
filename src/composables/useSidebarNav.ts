@@ -116,14 +116,6 @@ export function useSidebarNav(options: {
   // The footer is deliberately fixed: it is not part of the draggable order.
   const footerEntries = computed<SidebarEntry[]>(() => [
     {
-      id: 'update',
-      title: '发现新版本',
-      iconName: 'nav.update',
-      icon: Download,
-      visible: updateReady.value,
-      primary: false,
-    },
-    {
       id: 'market',
       title: '插件中心',
       iconName: 'nav.market',
@@ -137,6 +129,14 @@ export function useSidebarNav(options: {
       iconName: 'nav.settings',
       icon: Settings,
       visible: true,
+      primary: false,
+    },
+    {
+      id: 'update',
+      title: '发现新版本',
+      iconName: 'nav.update',
+      icon: Download,
+      visible: updateReady.value,
       primary: false,
     },
   ]);

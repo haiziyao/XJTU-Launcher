@@ -462,6 +462,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn core_requester_respects_policy_before_network_io() {
+        use xjtu_login_core::{AccessMode as Mode, AccessPolicy};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let mut session = login.core_session(&snapshot).await.unwrap().unwrap();
+        assert!(matches!(session.policy, AccessPolicy::Auto));
+        for (policy, expected) in [
+            (AccessPolicy::Direct, Mode::Direct),
+            (AccessPolicy::WebVpn, Mode::WebVpn),
+            (AccessPolicy::Auto, Mode::Direct),
+        ] {
+            session.policy = policy;
+            let hint = session
+                .requester()
+                .mode_for(crate::school::JWXT_ENTRY)
+                .await;
+            assert_eq!(hint.unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "anonymous network check against the undergraduate portal"]
+    async fn core_anonymous_routes() {
+        use xjtu_login_core::{AccessMode as Mode, AccessPolicy};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let mut session = login.core_session(&snapshot).await.unwrap().unwrap();
+        let mut failures = 0;
+        for policy in [
+            AccessPolicy::Direct,
+            AccessPolicy::WebVpn,
+            AccessPolicy::Auto,
+        ] {
+            session.ctx.clear_route_preferences();
+            session.policy = policy;
+            let start = std::time::Instant::now();
+            let result = session
+                .requester()
+                .auto_login(false)
+                .get(crate::school::JWXT_ENTRY)
+                .send()
+                .await;
+            let elapsed = start.elapsed();
+            let Ok(response) = result else {
+                eprintln!("{policy:?}: no response, {elapsed:?}");
+                failures += 1;
+                continue;
+            };
+            let mode = response.extensions().get::<Mode>().copied();
+            let status = response.status();
+            eprintln!("{policy:?}: {mode:?}, {status}, {elapsed:?}");
+            if !matches!(
+                (policy, mode),
+                (AccessPolicy::Direct, Some(Mode::Direct))
+                    | (AccessPolicy::WebVpn, Some(Mode::WebVpn))
+                    | (AccessPolicy::Auto, Some(_))
+            ) || !(status.is_success() || status.is_redirection())
+            {
+                failures += 1;
+            }
+        }
+        assert_eq!(failures, 0);
+    }
+
+    #[tokio::test]
     async fn concurrent_reads_share_identity_but_reauthentication_starts_fresh() {
         let login = signed_in("alias").await;
         let old = login.snapshot().await.unwrap();

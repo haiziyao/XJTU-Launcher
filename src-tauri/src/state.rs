@@ -40,7 +40,7 @@ pub(crate) fn accounts_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     crate::storage::path(app, "state/campus-accounts.enc")
 }
 
-/// Match the platform inputs of xjtu-login-core 0.1.1. Only the derived ID
+/// Match the platform inputs of xjtu-login-core. Only the derived ID
 /// leaves the app. CAS begins before the user supplies their username.
 pub(crate) async fn device_name(_app: &tauri::AppHandle) -> Result<String, String> {
     #[cfg(target_os = "macos")]

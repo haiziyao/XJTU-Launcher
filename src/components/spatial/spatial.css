@@ -1,0 +1,302 @@
+/* ==========================================================================
+   Spatial Desk Foundation (v0.9.0)
+   Visual language inspired by YYsuni/2025-blog-public (MIT License):
+   gossamer frosted glass cards, squircle curvature, bottom-band blurred
+   ambient aura, and spring physics powered by motion-v.
+   ========================================================================== */
+
+.spatial-root {
+  --sp-bg: #f5f7fa;
+  --sp-card: rgba(255, 255, 255, 0.56);
+  --sp-card-strong: rgba(255, 255, 255, 0.9);
+  --sp-card-border: rgba(255, 255, 255, 0.96);
+  --sp-card-shadow:
+    0 36px 50px -30px rgba(15, 23, 42, 0.08), inset 0 0 22px rgba(255, 255, 255, 0.44);
+  --sp-card-shadow-hover:
+    0 42px 58px -28px rgba(15, 23, 42, 0.13), inset 0 0 26px rgba(255, 255, 255, 0.62);
+
+  --sp-ink: var(--text);
+  --sp-ink-2: var(--text-secondary);
+  --sp-ink-3: var(--text-tertiary);
+  --sp-divider: rgba(15, 23, 42, 0.065);
+
+  --sp-brand: var(--accent);
+  --sp-brand-hover: var(--accent-hover);
+  --sp-brand-text: var(--accent-text);
+  --sp-brand-soft: var(--accent-soft);
+  --sp-brand-glow: var(--accent-tint);
+
+  --sp-clock-shell: rgba(255, 255, 255, 0.68);
+  --sp-clock-screen: rgba(226, 232, 240, 0.82);
+  --sp-seg-on: #263748;
+  --sp-seg-off: rgba(38, 55, 72, 0.085);
+
+  --sp-dot-course: var(--accent);
+  --sp-dot-todo: #f59e0b;
+  --sp-dot-overdue: var(--danger);
+  --sp-dot-exam: #ef4444;
+
+  --sp-exam-flame: linear-gradient(
+    to top,
+    rgba(239, 68, 68, 0.48) 0%,
+    rgba(249, 115, 22, 0.22) 44%,
+    rgba(239, 68, 68, 0.03) 78%,
+    transparent 100%
+  );
+  --sp-exam-ember: linear-gradient(
+    90deg,
+    transparent 6%,
+    rgba(220, 38, 38, 0.85) 30%,
+    rgba(249, 115, 22, 0.92) 52%,
+    rgba(220, 38, 38, 0.85) 74%,
+    transparent 94%
+  );
+  --sp-exam-bg: rgba(239, 68, 68, 0.14);
+  --sp-exam-ink: #b91c1c;
+  --sp-todo-fold: rgba(245, 158, 11, 0.24);
+  --sp-todo-gem: #f59e0b;
+  --sp-todo-gem-glow: rgba(245, 158, 11, 0.42);
+  --sp-todo-tag-ink: #b45309;
+  --sp-overdue-fold: rgba(239, 68, 68, 0.2);
+  --sp-overdue-gem: #ef4444;
+
+  --sp-tint-course: var(--accent-wash);
+  --sp-tint-todo: var(--warning-soft);
+  --sp-tint-overdue: var(--danger-soft);
+
+  --sp-popover-bg: rgba(255, 255, 255, 0.95);
+  --sp-popover-border: rgba(255, 255, 255, 0.98);
+  --sp-popover-shadow: 0 24px 54px -14px rgba(15, 23, 42, 0.16);
+  --sp-tile-porcelain: #ffffff;
+  --sp-tile-porcelain-ink: #1e293b;
+}
+
+.spatial-root[data-spatial-palette='mint'] {
+  --sp-bg: #f5f9f7;
+  --sp-brand: #26b5a0;
+  --sp-brand-hover: #1e9c89;
+  --sp-brand-text: #167a6b;
+  --sp-brand-soft: rgba(38, 181, 160, 0.14);
+  --sp-brand-glow: rgba(38, 181, 160, 0.28);
+  --sp-dot-course: #26b5a0;
+}
+
+.spatial-root[data-spatial-palette='sakura'] {
+  --sp-bg: #faf5f8;
+  --sp-brand: #dc5b86;
+  --sp-brand-hover: #c54872;
+  --sp-brand-text: #b23862;
+  --sp-brand-soft: rgba(220, 91, 134, 0.14);
+  --sp-brand-glow: rgba(220, 91, 134, 0.28);
+  --sp-dot-course: #dc5b86;
+}
+
+.spatial-root[data-spatial-palette='ginkgo'] {
+  --sp-bg: #faf7f0;
+  --sp-brand: #d4821a;
+  --sp-brand-hover: #bb6e10;
+  --sp-brand-text: #9d5a08;
+  --sp-brand-soft: rgba(212, 130, 26, 0.14);
+  --sp-brand-glow: rgba(212, 130, 26, 0.28);
+  --sp-dot-course: #d4821a;
+}
+
+/* Dark theme tokens: active under explicit dark palette or OS dark preference */
+.spatial-root[data-spatial-palette='dark'],
+.spatial-root[data-spatial-theme='dark'] {
+  color-scheme: dark;
+  --sp-bg: #0c1018;
+  --sp-card: rgba(22, 29, 43, 0.62);
+  --sp-card-strong: rgba(30, 40, 58, 0.92);
+  --sp-card-border: rgba(255, 255, 255, 0.11);
+  --sp-card-shadow:
+    0 36px 56px -26px rgba(0, 0, 0, 0.62), inset 0 0 22px rgba(255, 255, 255, 0.045);
+  --sp-card-shadow-hover:
+    0 42px 64px -24px rgba(0, 0, 0, 0.72), inset 0 0 26px rgba(125, 180, 255, 0.09);
+
+  --sp-ink: #edf2fa;
+  --sp-ink-2: #a0adc2;
+  --sp-ink-3: #717f96;
+  --sp-divider: rgba(255, 255, 255, 0.085);
+
+  --sp-brand: #4d90f7;
+  --sp-brand-hover: #65a0f9;
+  --sp-brand-text: #85b8ff;
+  --sp-brand-soft: rgba(77, 144, 247, 0.18);
+  --sp-brand-glow: rgba(77, 144, 247, 0.34);
+
+  --sp-clock-shell: rgba(24, 32, 47, 0.76);
+  --sp-clock-screen: rgba(11, 16, 26, 0.9);
+  --sp-seg-on: #edf4ff;
+  --sp-seg-off: rgba(237, 244, 255, 0.08);
+
+  --sp-dot-course: #60a5fa;
+  --sp-dot-todo: #fbbf24;
+  --sp-dot-overdue: #f87171;
+  --sp-dot-exam: #f87171;
+
+  --sp-exam-flame: linear-gradient(
+    to top,
+    rgba(239, 68, 68, 0.56) 0%,
+    rgba(249, 115, 22, 0.26) 46%,
+    rgba(239, 68, 68, 0.04) 80%,
+    transparent 100%
+  );
+  --sp-exam-ember: linear-gradient(
+    90deg,
+    transparent 6%,
+    rgba(248, 113, 113, 0.9) 30%,
+    rgba(251, 146, 60, 0.95) 52%,
+    rgba(248, 113, 113, 0.9) 74%,
+    transparent 94%
+  );
+  --sp-exam-bg: rgba(248, 113, 113, 0.2);
+  --sp-exam-ink: #fecaca;
+  --sp-todo-fold: rgba(251, 191, 36, 0.24);
+  --sp-todo-gem: #fbbf24;
+  --sp-todo-gem-glow: rgba(251, 191, 36, 0.48);
+  --sp-todo-tag-ink: #fcd34d;
+  --sp-overdue-fold: rgba(248, 113, 113, 0.22);
+  --sp-overdue-gem: #f87171;
+
+  --sp-tint-course: rgba(96, 165, 250, 0.16);
+  --sp-tint-todo: rgba(251, 191, 36, 0.18);
+  --sp-tint-overdue: rgba(248, 113, 113, 0.18);
+
+  --sp-popover-bg: rgba(22, 29, 43, 0.96);
+  --sp-popover-border: rgba(255, 255, 255, 0.12);
+  --sp-popover-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.68);
+  --sp-tile-porcelain: #242f45;
+  --sp-tile-porcelain-ink: #f1f5f9;
+
+  /* Override nested UiButton / EmptyState ink inside dark spatial cards */
+  --text: var(--sp-ink);
+  --text-secondary: var(--sp-ink-2);
+  --text-tertiary: var(--sp-ink-3);
+  --surface: #18202e;
+  --surface-subtle: #1e2738;
+  --surface-sunken: #252f42;
+  --border: rgba(255, 255, 255, 0.11);
+  --control-bg: #1e2738;
+  --control-border: rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  .spatial-root[data-spatial-theme='auto'] {
+    color-scheme: dark;
+    --sp-bg: #0c1018;
+    --sp-card: rgba(22, 29, 43, 0.62);
+    --sp-card-strong: rgba(30, 40, 58, 0.92);
+    --sp-card-border: rgba(255, 255, 255, 0.11);
+    --sp-card-shadow:
+      0 36px 56px -26px rgba(0, 0, 0, 0.62), inset 0 0 22px rgba(255, 255, 255, 0.045);
+    --sp-card-shadow-hover:
+      0 42px 64px -24px rgba(0, 0, 0, 0.72), inset 0 0 26px rgba(125, 180, 255, 0.09);
+
+    --sp-ink: #edf2fa;
+    --sp-ink-2: #a0adc2;
+    --sp-ink-3: #717f96;
+    --sp-divider: rgba(255, 255, 255, 0.085);
+
+    --sp-brand: #4d90f7;
+    --sp-brand-hover: #65a0f9;
+    --sp-brand-text: #85b8ff;
+    --sp-brand-soft: rgba(77, 144, 247, 0.18);
+    --sp-brand-glow: rgba(77, 144, 247, 0.34);
+
+    --sp-clock-shell: rgba(24, 32, 47, 0.76);
+    --sp-clock-screen: rgba(11, 16, 26, 0.9);
+    --sp-seg-on: #edf4ff;
+    --sp-seg-off: rgba(237, 244, 255, 0.08);
+
+    --sp-dot-course: #60a5fa;
+    --sp-dot-todo: #fbbf24;
+    --sp-dot-overdue: #f87171;
+    --sp-dot-exam: #f87171;
+
+    --sp-exam-flame: linear-gradient(
+      to top,
+      rgba(239, 68, 68, 0.56) 0%,
+      rgba(249, 115, 22, 0.26) 46%,
+      rgba(239, 68, 68, 0.04) 80%,
+      transparent 100%
+    );
+    --sp-exam-ember: linear-gradient(
+      90deg,
+      transparent 6%,
+      rgba(248, 113, 113, 0.9) 30%,
+      rgba(251, 146, 60, 0.95) 52%,
+      rgba(248, 113, 113, 0.9) 74%,
+      transparent 94%
+    );
+    --sp-exam-bg: rgba(248, 113, 113, 0.2);
+    --sp-exam-ink: #fecaca;
+    --sp-todo-fold: rgba(251, 191, 36, 0.24);
+    --sp-todo-gem: #fbbf24;
+    --sp-todo-gem-glow: rgba(251, 191, 36, 0.48);
+    --sp-todo-tag-ink: #fcd34d;
+    --sp-overdue-fold: rgba(248, 113, 113, 0.22);
+    --sp-overdue-gem: #f87171;
+
+    --sp-tint-course: rgba(96, 165, 250, 0.16);
+    --sp-tint-todo: rgba(251, 191, 36, 0.18);
+    --sp-tint-overdue: rgba(248, 113, 113, 0.18);
+
+    --sp-popover-bg: rgba(22, 29, 43, 0.96);
+    --sp-popover-border: rgba(255, 255, 255, 0.12);
+    --sp-popover-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.68);
+    --sp-tile-porcelain: #242f45;
+    --sp-tile-porcelain-ink: #f1f5f9;
+
+    --text: var(--sp-ink);
+    --text-secondary: var(--sp-ink-2);
+    --text-tertiary: var(--sp-ink-3);
+    --surface: #18202e;
+    --surface-subtle: #1e2738;
+    --surface-sunken: #252f42;
+    --border: rgba(255, 255, 255, 0.11);
+    --control-bg: #1e2738;
+    --control-border: rgba(255, 255, 255, 0.14);
+  }
+}
+
+/* Wallpaper integration: let the user's custom wallpaper replace the aura */
+.has-wallpaper .spatial-root {
+  --sp-bg: transparent;
+  --sp-card: var(--panel, rgba(255, 255, 255, 0.72));
+  --sp-card-border: var(--panel-border, rgba(255, 255, 255, 0.68));
+}
+
+/* Spatial frosted glass card surface */
+.spatial-card {
+  position: relative;
+  border: 1px solid var(--sp-card-border);
+  border-radius: 38px;
+  background: var(--sp-card);
+  color: var(--sp-ink);
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow: var(--sp-card-shadow);
+  transition:
+    box-shadow 240ms var(--ease-out),
+    border-color 200ms ease;
+}
+
+@supports (corner-shape: squircle) {
+  .spatial-card.squircle {
+    corner-shape: squircle;
+    border-radius: 56px;
+  }
+}
+
+.spatial-card:hover {
+  box-shadow: var(--sp-card-shadow-hover);
+}
+
+.spatial-card.compact {
+  border-radius: 28px;
+}
+
+.spatial-card.pill {
+  border-radius: 22px;
+}

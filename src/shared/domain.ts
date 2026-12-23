@@ -74,6 +74,8 @@ export const defaultConfig = (): AppConfig => ({
   pageTabSurfaces: false,
   wallpaperDisplay: 'balanced',
   wallpaperPanel: { clear: 92, balanced: 72, vivid: 52 },
+  wallpaperTextTone: 'auto',
+  wallpaperTextBackdrop: 'auto',
   updateEndpoint: '',
 });
 

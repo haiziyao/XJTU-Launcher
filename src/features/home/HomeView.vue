@@ -15,7 +15,15 @@ import {
   ScrollText,
 } from 'lucide-vue-next';
 import { campusLinks } from '../../shared/domain';
-import type { AppConfig, CampusNotice, CampusNoticeBoard, Course, Plugin } from '../../types';
+import type {
+  AccountStatus,
+  AppConfig,
+  CampusNotice,
+  CampusNoticeBoard,
+  Course,
+  Plugin,
+  Timetable,
+} from '../../types';
 import UiCard from '../../components/ui/UiCard.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
 import IconTile, { type Tone } from '../../components/ui/IconTile.vue';
@@ -24,12 +32,18 @@ import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
 import SegmentedTabs from '../../components/ui/SegmentedTabs.vue';
 import { pluginGlyph, pluginTone } from '../plugins/pluginGlyph';
+import SpatialHomeView from './SpatialHomeView.vue';
+import { homeLayoutMode } from './useHomeLayout';
+
 const props = defineProps<{
   config: AppConfig;
   plugins: Plugin[];
+  account: AccountStatus;
   connected: boolean;
   displayName: string;
+  avatar: string | null | undefined;
   now: Date;
+  timetable: Timetable | null;
   hasTimetable: boolean;
   timetableEnabled: boolean;
   courses: Course[];
@@ -127,20 +141,57 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
 </script>
 
 <template>
-  <div class="home">
+  <SpatialHomeView
+    v-if="homeLayoutMode === 'spatial'"
+    :config="config"
+    :plugins="plugins"
+    :account="account"
+    :connected="connected"
+    :display-name="displayName"
+    :avatar="avatar"
+    :now="now"
+    :timetable="timetable"
+    :has-timetable="hasTimetable"
+    :timetable-enabled="timetableEnabled"
+    :courses="courses"
+    :notices="notices"
+    :notices-loading="noticesLoading"
+    :notices-error="noticesError"
+    :loading="loading"
+    :error="error"
+    :saving="saving"
+    @link="emit('link', $event)"
+    @refresh="emit('refresh')"
+    @refresh-notices="emit('refreshNotices')"
+    @account="emit('account')"
+    @open="emit('open', $event)"
+  />
+  <div v-else class="home">
     <header v-if="showHero" class="home-hero">
       <div v-if="showGreeting">
         <p class="home-date">{{ date }}</p>
         <h1>{{ greeting }}</h1>
       </div>
-      <time
-        v-if="showClock"
-        class="home-clock"
-        :class="config.homeClock"
-        :datetime="now.toISOString()"
-        >{{ time }}</time
-      >
+      <div class="home-hero-right">
+        <time
+          v-if="showClock"
+          class="home-clock"
+          :class="config.homeClock"
+          :datetime="now.toISOString()"
+          >{{ time }}</time
+        >
+        <UiButton variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
+          切换灵动白板
+        </UiButton>
+      </div>
     </header>
+    <div v-else class="home-hero home-hero-minimal">
+      <div class="home-hero-right">
+        <UiButton variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
+          切换灵动白板
+        </UiButton>
+      </div>
+    </div>
 
     <div class="home-grid" :class="{ paired, 'split-notices': splitNotices }">
       <div class="home-left">
@@ -364,25 +415,34 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
   margin: 4px 0 24px;
 }
 .home-date {
-  color: var(--text-tertiary);
+  color: var(--canvas-text-secondary);
   font-size: 13px;
   font-weight: 500;
+  text-shadow: var(--canvas-text-shadow);
 }
 .home-hero h1 {
   margin-top: 4px;
+  color: var(--canvas-text);
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
+  text-shadow: var(--canvas-text-shadow);
+}
+.home-hero-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .home-clock {
-  margin-left: auto;
-  color: var(--text-secondary);
+  color: var(--canvas-text);
   font-size: 22px;
   font-weight: 300;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
+  text-shadow: var(--canvas-text-shadow);
 }
 .home-clock.bold {
   font-size: 34px;
@@ -400,6 +460,8 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
   border: 1px solid var(--panel-border, var(--border));
   border-radius: 12px;
   background: var(--panel, var(--surface-subtle));
+  color: var(--text);
+  text-shadow: none;
   font-family: var(--font-mono);
   font-size: 20px;
   font-weight: 500;

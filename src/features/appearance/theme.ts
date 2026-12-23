@@ -171,22 +171,163 @@ function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
 }
 
+export type WallpaperTextTone = 'auto' | 'dark' | 'light';
+export type WallpaperTextBackdrop = 'auto' | 'feather' | 'plate';
+
+export const WALLPAPER_TEXT_TONES: { id: WallpaperTextTone; label: string; hint: string }[] = [
+  { id: 'auto', label: '自动', hint: '按壁纸明暗自动切换' },
+  { id: 'dark', label: '深色字', hint: '适合浅色壁纸' },
+  { id: 'light', label: '浅色字', hint: '适合深色壁纸' },
+];
+
+export const WALLPAPER_TEXT_BACKDROPS: {
+  id: WallpaperTextBackdrop;
+  label: string;
+  hint: string;
+}[] = [
+  { id: 'auto', label: '自动', hint: '普通图柔光，高反差花图自动加底托' },
+  { id: 'feather', label: '柔光羽化', hint: '顶部无边框自然渐变过渡' },
+  { id: 'plate', label: '磨砂底托', hint: '标题、标签与分组加轻毛玻璃底' },
+];
+
+export function normalizeWallpaperTextTone(value: unknown): WallpaperTextTone {
+  return value === 'dark' || value === 'light' || value === 'auto' ? value : 'auto';
+}
+
+export function normalizeWallpaperTextBackdrop(value: unknown): WallpaperTextBackdrop {
+  return value === 'feather' || value === 'plate' || value === 'auto' ? value : 'auto';
+}
+
+export interface WallpaperSample {
+  avgLum: number;
+  topLum: number;
+  topStd: number;
+  isDark: boolean;
+  isBusy: boolean;
+}
+
+export interface WallpaperSurface {
+  isDark: boolean;
+  isBusy: boolean;
+  backdrop: 'feather' | 'plate';
+}
+
 /**
- * CSS tokens for the wallpaper shell. Text tokens are re-derived against the
- * worst case a panel can sit on — a black picture under the veil and the panel —
- * so secondary text keeps its contrast even behind a dark wallpaper. The targets
- * are the AA text floors, not the 7:1 used on plain white: past a certain panel
- * transparency no darker grey exists, and pure black must still satisfy them.
+ * Pure RGBA pixel analyzer (run on a 32x32 downscaled wallpaper buffer).
+ * Focuses on the top 40% where PageHeader / PageTabs / Home Hero sit.
+ */
+export function analyzeWallpaperPixels(
+  data: ArrayLike<number>,
+  width: number,
+  height: number,
+): WallpaperSample {
+  if (width <= 0 || height <= 0 || data.length < width * height * 4) {
+    return { avgLum: 1, topLum: 1, topStd: 0, isDark: false, isBusy: false };
+  }
+  const topRows = Math.max(1, Math.round(height * 0.4));
+  let allSum = 0;
+  let allCount = 0;
+  let topSum = 0;
+  let topSq = 0;
+  let topCount = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const lum = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+      allSum += lum;
+      allCount += 1;
+      if (y < topRows) {
+        topSum += lum;
+        topSq += lum * lum;
+        topCount += 1;
+      }
+    }
+  }
+  const avgLum = allSum / allCount;
+  const topLum = topSum / topCount;
+  const topStd = Math.sqrt(Math.max(0, topSq / topCount - topLum * topLum));
+  return {
+    avgLum,
+    topLum,
+    topStd,
+    isDark: topLum < 0.54,
+    isBusy: topStd > 0.22,
+  };
+}
+
+/** Sample a wallpaper data URL on a 32x32 offscreen canvas (1–2ms, local only). */
+export function sampleWallpaperImage(src: string): Promise<WallpaperSample | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined' || !src) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const size = 32;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, size, size);
+        const { data } = ctx.getImageData(0, 0, size, size);
+        resolve(analyzeWallpaperPixels(data, size, size));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Resolve effective canvas polarity & backdrop style from settings + sample. */
+export function resolveWallpaperSurface(
+  toneSetting: unknown,
+  backdropSetting: unknown,
+  sample: WallpaperSample | null,
+): WallpaperSurface {
+  const tone = normalizeWallpaperTextTone(toneSetting);
+  const backdropMode = normalizeWallpaperTextBackdrop(backdropSetting);
+  const isDark = tone === 'light' ? true : tone === 'dark' ? false : (sample?.isDark ?? false);
+  const isBusy = sample?.isBusy ?? false;
+  const backdrop: 'feather' | 'plate' =
+    backdropMode === 'plate'
+      ? 'plate'
+      : backdropMode === 'feather'
+        ? 'feather'
+        : isBusy
+          ? 'plate'
+          : 'feather';
+  return { isDark, isBusy, backdrop };
+}
+
+/**
+ * CSS tokens for the wallpaper shell.
+ *
+ * Text inside cards (`--text*`) always sits on a translucent light panel and
+ * stays dark; text rendered directly over the wallpaper (`--canvas-text*`)
+ * flips to crisp white on dark wallpapers and deep charcoal on light ones so
+ * dark pictures never need a muddy white fog.
  */
 export function wallpaperTokens(
   mode: WallpaperMode,
   panelPercent: number,
   accentValue: unknown,
+  surface: WallpaperSurface = { isDark: false, isBusy: false, backdrop: 'feather' },
 ): Record<string, string> {
   const accent = normalizeAccent(accentValue);
   const panel = clamp(panelPercent, 40, 100) / 100;
-  const veil = (mode.scrim[0] + mode.scrim[1]) / 200;
-  const worst = panel + veil * (1 - panel);
+  const { isDark, isBusy } = surface;
+
+  // Card interior worst-case backdrop: dark veil adds no white lift behind panels.
+  const whiteVeil = isDark ? 0 : (mode.scrim[0] + mode.scrim[1]) / 200;
+  const worst = panel + whiteVeil * (1 - panel);
   const worstCase = `#${[worst, worst, worst]
     .map((v) =>
       Math.round(v * 255)
@@ -194,9 +335,37 @@ export function wallpaperTokens(
         .padStart(2, '0'),
     )
     .join('')}`;
+
+  // Dark wallpapers use a subtle deep scrim instead of washing the image grey-white.
+  const darkScrimMap: Record<WallpaperDisplay, [number, number]> = {
+    clear: [36, 48],
+    balanced: [16, 26],
+    vivid: [8, 14],
+  };
+  const [rawTop, rawBottom] = isDark ? darkScrimMap[mode.id] : mode.scrim;
+  const busyBoost = isBusy && surface.backdrop === 'feather' ? 10 : 0;
+  const scrimTop = clamp(rawTop + busyBoost, 0, 72) / 100;
+  const scrimBottom = clamp(rawBottom + Math.round(busyBoost * 0.5), 0, 76) / 100;
+  const scrimBase = isDark ? '#0a0f1c' : '#ffffff';
+
+  const featherTop = isDark
+    ? clamp(scrimTop + (isBusy ? 0.24 : 0.16), 0.22, 0.62)
+    : clamp(scrimTop + (isBusy ? 0.28 : 0.18), 0.26, 0.72);
+  const featherMid = Number((featherTop * 0.48).toFixed(3));
+
   return {
-    '--wp-scrim-top': rgba('#ffffff', mode.scrim[0] / 100),
-    '--wp-scrim-bottom': rgba('#ffffff', mode.scrim[1] / 100),
+    '--wp-scrim-top': rgba(scrimBase, scrimTop),
+    '--wp-scrim-bottom': rgba(scrimBase, scrimBottom),
+    '--wp-feather-grad': `linear-gradient(to bottom, ${rgba(scrimBase, featherTop)} 0%, ${rgba(scrimBase, featherMid)} 56%, transparent 100%)`,
+    '--wp-plate-bg': isDark ? 'rgba(15, 23, 42, 0.48)' : 'rgba(255, 255, 255, 0.72)',
+    '--wp-plate-border': isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.78)',
+    '--canvas-text': isDark ? '#ffffff' : '#14181f',
+    '--canvas-text-secondary': isDark ? 'rgba(255, 255, 255, 0.88)' : 'rgba(20, 24, 31, 0.84)',
+    '--canvas-text-tertiary': isDark ? 'rgba(255, 255, 255, 0.78)' : 'rgba(20, 24, 31, 0.72)',
+    '--canvas-text-shadow': isDark
+      ? '0 1px 10px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.38)'
+      : '0 1px 10px rgba(255, 255, 255, 0.85), 0 0 2px rgba(255, 255, 255, 0.65)',
+    '--canvas-border': isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.12)',
     '--panel': rgba('#ffffff', panel),
     '--control-bg': rgba('#ffffff', clamp(panel - 0.17, 0.35, 1)),
     '--control-bg-subtle': rgba('#ffffff', clamp(panel - 0.32, 0.25, 1)),

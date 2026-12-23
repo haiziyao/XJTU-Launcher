@@ -6,6 +6,7 @@ import { useAppShellState } from './composables/useAppShellState';
 import { useSidebarNav } from './composables/useSidebarNav';
 import { useSidebarResize } from './composables/useSidebarResize';
 import { useSlidingIndicator } from './composables/useSlidingIndicator';
+import { homeLayoutMode } from './features/home/useHomeLayout';
 import AppRouter from './components/AppRouter.vue';
 import SidebarPet from './components/SidebarPet.vue';
 import UpdateDialog from './components/UpdateDialog.vue';
@@ -46,6 +47,7 @@ const {
   activePlugin,
   showWallpaper,
   wallpaperPreset,
+  wallpaperSurface,
   wallpaperStyle,
   updateReady,
   updateDialogOpen,
@@ -56,6 +58,7 @@ const {
   openSettings,
   cycleWallpaper,
   checkNetwork,
+  petCelebrate,
 } = shell;
 
 const navigation = ref<HTMLElement | null>(null);
@@ -65,7 +68,9 @@ const navIndicator = useSlidingIndicator(navigation, () => route.value);
 const macNative = native && /Mac/.test(navigator.userAgent);
 const windowsNative = native && /Windows/.test(navigator.userAgent);
 // The embedded macOS title bar paints the window buttons over the rail's top-left.
-const sidebarCollapsedWidth = macNative ? 76 : 56;
+const sidebarCollapsedWidth = macNative ? 76 : 64;
+
+const isSpatialHome = computed(() => route.value === 'home' && homeLayoutMode.value === 'spatial');
 
 const isWideRoute = computed(
   () =>
@@ -138,6 +143,8 @@ onBeforeUnmount(() => {
       'mac-native': macNative,
       'platform-windows': windowsNative,
       'has-wallpaper': showWallpaper,
+      'is-spatial-home': isSpatialHome,
+      'wp-backdrop-plate': showWallpaper && wallpaperSurface.backdrop === 'plate',
       'tab-surfaces': config.pageTabSurfaces,
       'motion-ready': ready,
       'reduce-motion': config.reduceMotion,
@@ -157,12 +164,18 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
     <aside id="app-sidebar" class="desktop-sidebar" aria-label="侧栏">
-      <div class="sidebar-top-space" data-tauri-drag-region aria-hidden="true"></div>
+      <div
+        class="sidebar-top-space"
+        :data-tauri-drag-region="macNative ? '' : undefined"
+        aria-hidden="true"
+      ></div>
       <SidebarPet
         :state="petState"
         :message="petMessage"
         :variant="petVariant"
+        :collapsed="sidebarCollapsed"
         @check="checkNetwork"
+        @pet="petCelebrate"
       />
       <nav class="desktop-navigation" aria-label="主导航">
         <div ref="navigation" class="nav-scroll">
@@ -204,22 +217,20 @@ onBeforeUnmount(() => {
           <div class="nav-spacer"></div>
         </div>
         <!-- 应用设置 and 插件中心 sit outside the scroller: they stay put however
-             long the plugin list above grows. -->
+             long the plugin list above grows. They render as one row of icon
+             buttons in both the expanded and collapsed rail. -->
         <div class="nav-section nav-pinned" @wheel="scrollSidebarList">
           <button
             v-for="item in footerItems"
             :key="item.id"
-            class="desktop-nav-item"
-            :class="{ selected: route === item.id }"
-            :data-indicator="item.id"
+            class="nav-tool"
+            :class="{ selected: route === item.id, 'update-entry': item.id === 'update' }"
             :title="item.title"
             :aria-label="item.title"
             :aria-current="route === item.id ? 'page' : undefined"
             @click="activateNav(item.id)"
           >
-            <EntryIcon :name="item.iconName" :icon="item.icon" :size="20" /><span>{{
-              item.title
-            }}</span>
+            <EntryIcon :name="item.iconName" :icon="item.icon" :size="16" />
             <i v-if="item.id === 'update'" class="update-dot" aria-hidden="true"></i>
           </button>
         </div>
@@ -233,7 +244,7 @@ onBeforeUnmount(() => {
           :class="{ selected: route === 'personal' || route === 'accounts' }"
           @click="route = 'personal'"
         >
-          <UiAvatar :src="displayAvatar" :size="32" />
+          <UiAvatar :src="displayAvatar" :size="sidebarCollapsed ? 28 : 24" />
           <span class="desktop-identity-text">
             <strong>{{ displayName }}</strong>
             <small>{{
@@ -310,6 +321,11 @@ onBeforeUnmount(() => {
       >
         <Contrast :size="15" aria-hidden="true" />
       </button>
+      <div
+        v-if="showWallpaper && wallpaperSurface.backdrop === 'feather'"
+        class="wallpaper-feather"
+        aria-hidden="true"
+      ></div>
       <div ref="content" class="desktop-content">
         <div
           class="desktop-content-inner"

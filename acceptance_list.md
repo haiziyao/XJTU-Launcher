@@ -53,6 +53,10 @@
 
 ## 账号与登录
 
+- [x] 2026-12-22 D1 桌面端：基于 `bb5d5d3`，`cargo tree -i xjtu-login-core -e features --locked` 确认 crates.io 0.2.0（`service`，发布包提交 `70d55fc000f1690b3919be3ecacacb577e683463`）。`cargo check --locked` 通过；`cargo test --locked` 363 通过、19 忽略，含离线策略回归。
+  - 另在 `src-tauri` 执行 `cargo test --locked --lib core_anonymous_routes -- --ignored --nocapture`。本机关闭自动认证，每次清除选路偏好，匿名 GET 本科教务入口。响应扩展显示 Direct 走 Direct（332 ms）、WebVPN 走 WebVPN（124 ms）、Auto 走 Direct（65 ms），均为 HTTP 302。仅验证入口选路，非认证成功。
+- [ ] D1 后续 Q1（待真实账号与换网）：校内无 WebVPN 权限的本科、研究生账号登录和课表；校外代理下图书馆只读及评教首次与复用、切回校内直连；交互挑战不重复提交。下方升级前记录不作为 0.2.0 验收依据。
+
 - [x] 0.9.0 使用独立测试账号在当前网络通过 Auto 实测 Launcher 后端查询。思源课程、活动、详情、提交记录、概览、待办及本科成绩、考试均有返回。抽查非空提交记录与课程和活动编号一致。教务只返回校区代码时改用校区字典，复测考试校区、时间、考场和座位均有值。未覆盖桌面登录、缓存与移动教务补充。
 
 - [x] 0.9.0 离线测试覆盖 Core 会话复用、切号隔离、忘记密码、身份不符和思源只读查询续期。

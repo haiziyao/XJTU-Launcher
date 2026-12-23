@@ -18,6 +18,13 @@
   --text: #1f2329;
   --text-secondary: #5c636d;
   --text-tertiary: #8c929b;
+  /* Text rendered directly over the page canvas (outside cards). Matches the
+     normal ink on plain pages, and adapts to dark/light wallpapers automatically. */
+  --canvas-text: var(--text);
+  --canvas-text-secondary: var(--text-secondary);
+  --canvas-text-tertiary: var(--text-tertiary);
+  --canvas-text-shadow: none;
+  --canvas-border: var(--border);
 
   --surface: #ffffff;
   --surface-subtle: #f7f8fa;

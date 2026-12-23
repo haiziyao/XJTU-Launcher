@@ -117,6 +117,12 @@ pub struct AppConfig {
     /// missing mode falls back to that mode's default on the frontend.
     #[serde(default = "default_wallpaper_panel")]
     pub wallpaper_panel: BTreeMap<String, u8>,
+    /// Canvas text polarity over wallpaper: auto | dark | light.
+    #[serde(default = "default_wallpaper_text_tone")]
+    pub wallpaper_text_tone: String,
+    /// Canvas text protection style over wallpaper: auto | feather | plate.
+    #[serde(default = "default_wallpaper_text_backdrop")]
+    pub wallpaper_text_backdrop: String,
     /// Optional HTTPS mirror of the update manifest; empty uses the endpoint
     /// compiled into this build. Plain HTTP is rejected.
     #[serde(default)]
@@ -128,9 +134,19 @@ fn default_home_clock() -> String {
 }
 
 pub const WALLPAPER_MODES: [&str; 3] = ["clear", "balanced", "vivid"];
+pub const WALLPAPER_TEXT_TONES: [&str; 3] = ["auto", "dark", "light"];
+pub const WALLPAPER_TEXT_BACKDROPS: [&str; 3] = ["auto", "feather", "plate"];
 
 fn default_wallpaper_display() -> String {
     "balanced".into()
+}
+
+fn default_wallpaper_text_tone() -> String {
+    "auto".into()
+}
+
+fn default_wallpaper_text_backdrop() -> String {
+    "auto".into()
 }
 
 fn default_wallpaper_panel() -> BTreeMap<String, u8> {
@@ -276,6 +292,8 @@ impl Default for AppConfig {
             page_tab_surfaces: false,
             wallpaper_display: default_wallpaper_display(),
             wallpaper_panel: default_wallpaper_panel(),
+            wallpaper_text_tone: default_wallpaper_text_tone(),
+            wallpaper_text_backdrop: default_wallpaper_text_backdrop(),
             update_endpoint: String::new(),
         }
     }
@@ -357,6 +375,8 @@ impl AppConfig {
             }
             || !["plain", "bold", "mono", "card"].contains(&self.home_clock.as_str())
             || !WALLPAPER_MODES.contains(&self.wallpaper_display.as_str())
+            || !WALLPAPER_TEXT_TONES.contains(&self.wallpaper_text_tone.as_str())
+            || !WALLPAPER_TEXT_BACKDROPS.contains(&self.wallpaper_text_backdrop.as_str())
             || self.wallpaper_panel.iter().any(|(mode, value)| {
                 !WALLPAPER_MODES.contains(&mode.as_str()) || !(40..=100).contains(value)
             })
@@ -734,9 +754,21 @@ mod tests {
         let config = AppConfig::default();
         config.validate().unwrap();
         assert_eq!(config.wallpaper_display, "balanced");
+        assert_eq!(config.wallpaper_text_tone, "auto");
+        assert_eq!(config.wallpaper_text_backdrop, "auto");
         assert_eq!(config.wallpaper_panel.get("balanced"), Some(&72));
         let bad = AppConfig {
             wallpaper_display: "unknown".into(),
+            ..AppConfig::default()
+        };
+        assert!(bad.validate().is_err());
+        let bad = AppConfig {
+            wallpaper_text_tone: "neon".into(),
+            ..AppConfig::default()
+        };
+        assert!(bad.validate().is_err());
+        let bad = AppConfig {
+            wallpaper_text_backdrop: "solid".into(),
             ..AppConfig::default()
         };
         assert!(bad.validate().is_err());

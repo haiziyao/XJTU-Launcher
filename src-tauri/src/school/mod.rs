@@ -23,6 +23,8 @@ mod queries;
 pub(crate) mod sports;
 pub(crate) mod textbook;
 mod transport;
+#[cfg(test)]
+pub(crate) use transport::ENTRY as JWXT_ENTRY;
 pub(crate) mod venue;
 
 /// SSO entry used when a direct session is created; the card service is the

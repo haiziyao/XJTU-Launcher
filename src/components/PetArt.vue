@@ -1,262 +1,679 @@
 <script setup lang="ts">
+import { computed, useId } from 'vue';
 import type { PetId } from '../shared/pets';
 
-defineProps<{ variant: PetId }>();
+const props = defineProps<{ variant: PetId }>();
 
-const shapes: Record<PetId, string> = {
-  xixi: 'M32 19C43.5 19 53 27.5 53 38.3C53 48.2 43.8 53 32 53C20.2 53 11 48.2 11 38.3C11 27.5 20.5 19 32 19Z',
-  anan: 'M32 16.5C44 16.5 53 24.5 53 36.4C53 47 44 53 32 53C20 53 11 47 11 36.4C11 24.5 20 16.5 32 16.5Z',
-  jiaojiao: 'M32 21C43 21 52 28 52 39C52 48.5 43 53 32 53C21 53 12 48.5 12 39C12 28 21 21 32 21Z',
-  tongtong:
-    'M32 16C44.5 16 53 25 53 36.8C53 47.5 44.5 53 32 53C19.5 53 11 47.5 11 36.8C11 25 19.5 16 32 16Z',
-  dada: 'M32 18C44 18 53 27 53 38C53 48 44 53 32 53C20 53 11 48 11 38C11 27 20 18 32 18Z',
-  xuexue: 'M32 20C43 20 52 28 52 39C52 48.5 44 53 32 53C20 53 12 48.5 12 39C12 28 21 20 32 20Z',
+interface PetPalette {
+  hi: string;
+  mid: string;
+  lo: string;
+  stroke: string;
+  ink: string;
+  blush: string;
+  accent: string;
+  accent2: string;
+}
+
+const PALETTES: Record<PetId, PetPalette> = {
+  xixi: {
+    hi: '#edfbf0',
+    mid: '#c6eccf',
+    lo: '#95d2a7',
+    stroke: '#356c4a',
+    ink: '#234231',
+    blush: '#f69d9d',
+    accent: '#4cb572',
+    accent2: '#89d6a0',
+  },
+  anan: {
+    hi: '#fff7e5',
+    mid: '#f9deb0',
+    lo: '#eab974',
+    stroke: '#9b642c',
+    ink: '#4c2f15',
+    blush: '#f4998e',
+    accent: '#f0a63a',
+    accent2: '#ffd784',
+  },
+  jiaojiao: {
+    hi: '#fff4f8',
+    mid: '#fcd6e4',
+    lo: '#f0acc5',
+    stroke: '#ad4f72',
+    ink: '#5b2239',
+    blush: '#f584a8',
+    accent: '#ec6b95',
+    accent2: '#ffafc8',
+  },
+  tongtong: {
+    hi: '#ffffff',
+    mid: '#f6f2eb',
+    lo: '#e4dacb',
+    stroke: '#4d3e33',
+    ink: '#2f2722',
+    blush: '#f39d92',
+    accent: '#58a35c',
+    accent2: '#94cf7e',
+  },
+  dada: {
+    hi: '#fffbe0',
+    mid: '#fde48b',
+    lo: '#f3c146',
+    stroke: '#a87414',
+    ink: '#573a0a',
+    blush: '#f4977d',
+    accent: '#f08a24',
+    accent2: '#ffb84d',
+  },
+  xuexue: {
+    hi: '#ffffff',
+    mid: '#e2f2fb',
+    lo: '#badcf1',
+    stroke: '#3f728f',
+    ink: '#24495d',
+    blush: '#f49cad',
+    accent: '#5aa0cb',
+    accent2: '#8fc5e6',
+  },
 };
+
+const BODY_PATH =
+  'M32 17.5 C45.2 17.5 53.6 26.2 53.6 37.8 C53.6 48.2 44.8 53.8 32 53.8 C19.2 53.8 10.4 48.2 10.4 37.8 C10.4 26.2 18.8 17.5 32 17.5 Z';
+
+// Unique per-instance gradient IDs avoid collisions when SettingsView mounts all six pets at once.
+const uid = useId();
+const bodyGradId = `pet-body-${uid}`;
+const blushGradId = `pet-blush-${uid}`;
+
+const palette = computed(() => PALETTES[props.variant]);
+const closedEyeOffset = computed(() => (props.variant === 'xuexue' ? 0.8 : 0));
 </script>
 
 <template>
-  <svg class="pet-art" :data-pet="variant" viewBox="0 0 64 64" aria-hidden="true">
-    <ellipse class="pet-shadow" cx="32" cy="56.5" rx="13.5" ry="3.2" />
+  <svg class="pet-art" :data-pet="variant" viewBox="2 2 60 58" aria-hidden="true">
+    <defs>
+      <radialGradient :id="bodyGradId" cx="38%" cy="28%" r="72%">
+        <stop offset="0%" :stop-color="palette.hi" />
+        <stop offset="56%" :stop-color="palette.mid" />
+        <stop offset="100%" :stop-color="palette.lo" />
+      </radialGradient>
+      <radialGradient :id="blushGradId" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" :stop-color="palette.blush" stop-opacity="0.72" />
+        <stop offset="100%" :stop-color="palette.blush" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+
+    <ellipse class="pet-shadow" cx="32" cy="56.6" rx="14" ry="2.9" />
+
     <g class="pet-body">
-      <!-- Ears, sprouts and other pieces that sit behind the head. -->
-      <template v-if="variant === 'xixi'">
-        <path class="pet-sprout-line" d="M32 20C32 14.6 33.4 10.8 36.4 8.6" />
+      <!-- Back silhouettes: sprout, ears, cowlick, snowflake. -->
+      <g v-if="variant === 'xixi'" class="pet-sprout">
         <path
-          class="pet-sprout-leaf"
-          d="M36.4 8.6C41.4 5 46.4 6.4 47.6 10.6C43.4 12.8 38.6 11.8 36.4 8.6Z"
+          d="M32 21.5 C31.8 15.5 33.4 11.4 36.6 8.8"
+          fill="none"
+          :stroke="palette.stroke"
+          stroke-width="2"
+          stroke-linecap="round"
         />
         <path
-          class="pet-sprout-leaf pet-sprout-leaf-b"
-          d="M33.3 13.6C29.5 10.4 26.1 11.1 25 14.2C28.1 16.3 31.4 15.7 33.3 13.6Z"
+          d="M36.3 9.2 C41.6 5.2 47.4 6.6 48.2 11.2 C43.4 13.6 38.6 12.6 36.3 9.2 Z"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1.2"
+          stroke-linejoin="round"
         />
-      </template>
+        <path
+          d="M38.2 9.4 C41.4 8.2 44.2 8.7 45.6 10.2"
+          fill="none"
+          stroke="#c8f5d5"
+          stroke-width="1"
+          stroke-linecap="round"
+          opacity="0.8"
+        />
+        <path
+          d="M33 14.5 C28.6 10.6 24.4 11.4 23.6 15.1 C27.4 17.2 31.2 16.5 33 14.5 Z"
+          :fill="palette.accent2"
+          :stroke="palette.stroke"
+          stroke-width="1.2"
+          stroke-linejoin="round"
+        />
+      </g>
+
       <template v-else-if="variant === 'anan'">
-        <path class="pet-ear" d="M20.5 22 16.2 9.6 28.6 15.2Z" />
-        <path class="pet-ear" d="M43.5 22 47.8 9.6 35.4 15.2Z" />
-        <path class="pet-ear-inner" d="M21.8 19.6 19.4 12.6 26.2 15.8Z" />
-        <path class="pet-ear-inner" d="M42.2 19.6 44.6 12.6 37.8 15.8Z" />
-      </template>
-      <template v-else-if="variant === 'jiaojiao'">
-        <ellipse class="pet-ear" cx="25" cy="13" rx="4.4" ry="10.4" transform="rotate(-7 25 13)" />
-        <ellipse class="pet-ear" cx="39" cy="13" rx="4.4" ry="10.4" transform="rotate(7 39 13)" />
-        <ellipse
-          class="pet-ear-inner"
-          cx="25"
-          cy="13"
-          rx="1.9"
-          ry="6.6"
-          transform="rotate(-7 25 13)"
+        <path
+          d="M18.2 26.5 C15.2 17.8 15.8 11.5 18.6 10.4 C21.5 9.3 26.8 13.2 29.8 18.5 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.5"
+          stroke-linejoin="round"
         />
-        <ellipse
-          class="pet-ear-inner"
-          cx="39"
-          cy="13"
-          rx="1.9"
-          ry="6.6"
-          transform="rotate(7 39 13)"
+        <path
+          d="M45.8 26.5 C48.8 17.8 48.2 11.5 45.4 10.4 C42.5 9.3 37.2 13.2 34.2 18.5 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.5"
+          stroke-linejoin="round"
         />
-        <path class="pet-accent" d="M41.4 15.4 46.6 12.6 46.6 18.2Z" />
-        <path class="pet-accent" d="M41.4 15.4 36.2 12.6 36.2 18.2Z" />
-        <circle class="pet-accent" cx="41.4" cy="15.4" r="1.2" />
+        <path
+          d="M19.8 22.8 C18.2 17.5 18.5 13.8 20.1 13.2 C21.8 12.7 25 15.3 26.8 18.5 Z"
+          fill="#f5b3a6"
+        />
+        <path
+          d="M44.2 22.8 C45.8 17.5 45.5 13.8 43.9 13.2 C42.2 12.7 39 15.3 37.2 18.5 Z"
+          fill="#f5b3a6"
+        />
       </template>
+
+      <g v-else-if="variant === 'jiaojiao'">
+        <path
+          d="M23.5 22.5 C19.5 13.5 19.8 5.2 23.8 4.4 C27.8 3.6 29.8 11.5 29.2 21 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.45"
+          stroke-linejoin="round"
+        />
+        <path d="M24.2 19.2 C21.8 13 22 7.8 24.2 7.4 C26.4 7 27.4 12.4 27 18.5 Z" fill="#f7b2ca" />
+        <path
+          d="M35.2 21 C34.8 11.5 37.2 4.2 41.2 4.8 C45.4 5.5 46.2 12.4 42.4 20.6 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.45"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M37.4 18.5 C37.2 12.2 38.8 7.6 40.8 8 C42.8 8.4 43 13 40.8 18.4 Z"
+          fill="#f7b2ca"
+        />
+        <path
+          d="M41.5 17.2 L47.2 14.2 C48.2 15.8 48.2 18.8 47.2 20.2 Z"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M41.5 17.2 L36.2 14.6 C35.4 16 35.4 18.6 36.2 20 Z"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+        <circle
+          cx="41.5"
+          cy="17.2"
+          r="2"
+          fill="#ffe0ea"
+          :stroke="palette.stroke"
+          stroke-width="1"
+        />
+      </g>
+
       <template v-else-if="variant === 'tongtong'">
-        <circle class="pet-ink" cx="18.8" cy="18.5" r="6.2" />
-        <circle class="pet-ink" cx="45.2" cy="18.5" r="6.2" />
-      </template>
-      <template v-else-if="variant === 'dada'">
-        <path class="pet-line" d="M32 19V13M32 13Q29.4 9.8 26.6 10.4M32 13Q34.6 9.8 37.4 10.4" />
-      </template>
-      <template v-else>
-        <g class="pet-accent-line">
-          <path d="M47 7V15M43.5 9L50.5 13M50.5 9L43.5 13" />
-        </g>
+        <circle cx="18.2" cy="18.6" r="6.4" :fill="palette.ink" />
+        <circle cx="17.2" cy="17.2" r="2.2" fill="#52463d" opacity="0.45" />
+        <circle cx="45.8" cy="18.6" r="6.4" :fill="palette.ink" />
+        <circle cx="44.8" cy="17.2" r="2.2" fill="#52463d" opacity="0.45" />
       </template>
 
-      <circle v-if="variant !== 'xuexue'" class="pet-arm" cx="11.6" cy="43" r="3.2" />
-      <circle v-if="variant !== 'xuexue'" class="pet-arm" cx="52.4" cy="43" r="3.2" />
-      <path class="pet-shape" :d="shapes[variant]" />
+      <path
+        v-else-if="variant === 'dada'"
+        d="M31.2 19.6 C29 13.4 26 11.4 27.6 9.8 C29.4 8 32 11.2 32.4 14.2 C33.4 9.6 36.8 8.4 37.8 10.6 C38.7 12.6 35.6 15.2 33.8 19.6 Z"
+        :fill="`url(#${bodyGradId})`"
+        :stroke="palette.stroke"
+        stroke-width="1.4"
+        stroke-linejoin="round"
+      />
 
-      <!-- Front accessories: bamboo leaf, bell, scarf. -->
-      <template v-if="variant === 'tongtong'">
+      <g v-else opacity="0.88" transform="translate(15, 13)">
         <path
-          class="pet-accent"
-          d="M12.8 26C6.6 20 7.8 14.2 12.2 12.8C15.6 16.9 14.7 22.2 12.8 26Z"
+          d="M0 -4 V4 M-3.5 -2 L3.5 2 M3.5 -2 L-3.5 2"
+          :stroke="palette.accent"
+          stroke-width="1.5"
+          stroke-linecap="round"
         />
-        <path class="pet-line" d="M12.7 26.2 16.2 31" />
+        <circle cx="0" cy="0" r="1.3" fill="#ffffff" :stroke="palette.accent" stroke-width="0.9" />
+      </g>
+
+      <!-- Plush mochi body + glossy top highlight. -->
+      <path
+        :d="BODY_PATH"
+        :fill="`url(#${bodyGradId})`"
+        :stroke="palette.stroke"
+        stroke-width="1.55"
+        stroke-linejoin="round"
+      />
+      <ellipse
+        cx="26"
+        cy="24.2"
+        rx="7.5"
+        ry="3.2"
+        transform="rotate(-14 26 24.2)"
+        fill="#ffffff"
+        opacity="0.48"
+      />
+
+      <!-- Front details & accessories. -->
+      <template v-if="variant === 'anan'">
+        <path
+          d="M27.6 19.2 V22.4 M32 18.4 V23.2 M36.4 19.2 V22.4"
+          stroke="#c9853b"
+          stroke-width="2"
+          stroke-linecap="round"
+          opacity="0.65"
+        />
+        <path
+          d="M13 36.2 Q16.4 35.5 18.6 36.4 M13.4 39.6 Q16.6 39.4 18.6 39.8"
+          :stroke="palette.stroke"
+          stroke-width="1.25"
+          stroke-linecap="round"
+          opacity="0.55"
+        />
+        <path
+          d="M51 36.2 Q47.6 35.5 45.4 36.4 M50.6 39.6 Q47.4 39.4 45.4 39.8"
+          :stroke="palette.stroke"
+          stroke-width="1.25"
+          stroke-linecap="round"
+          opacity="0.55"
+        />
+        <path
+          d="M21 50.4 Q32 54.4 43 50.4"
+          fill="none"
+          stroke="#d95b4e"
+          stroke-width="2.6"
+          stroke-linecap="round"
+        />
+        <circle
+          cx="32"
+          cy="52.8"
+          r="3"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1.1"
+        />
+        <circle cx="31.1" cy="51.9" r="0.9" fill="#fff5cc" />
       </template>
-      <template v-else-if="variant === 'anan'">
-        <path class="pet-line" d="M32 48.2V46.2" />
-        <circle class="pet-accent" cx="32" cy="50.4" r="2.2" />
+
+      <template v-else-if="variant === 'tongtong'">
+        <path
+          d="M15.4 25.5 C9.2 21.6 8.4 15.2 12.6 13.4 C16.2 16.4 16.8 21.4 15.4 25.5 Z"
+          :fill="palette.accent"
+          stroke="#2f6632"
+          stroke-width="1.15"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M12.6 16.2 C13.8 18.8 14.5 21.5 14.8 24"
+          fill="none"
+          stroke="#bfe8be"
+          stroke-width="0.9"
+          stroke-linecap="round"
+        />
       </template>
+
+      <template v-else-if="variant === 'dada'">
+        <path
+          d="M12.2 36.5 C8.8 39.2 9.4 45.4 13.8 46.2 C14.6 43.2 14.2 39.4 12.2 36.5 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.35"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M51.8 36.5 C55.2 39.2 54.6 45.4 50.2 46.2 C49.4 43.2 49.8 39.4 51.8 36.5 Z"
+          :fill="`url(#${bodyGradId})`"
+          :stroke="palette.stroke"
+          stroke-width="1.35"
+          stroke-linejoin="round"
+        />
+      </template>
+
       <template v-else-if="variant === 'xuexue'">
         <path
-          class="pet-scarf"
-          d="M14.6 43.4C20 47 44 47 49.4 43.4L49.4 49C44 52.4 20 52.4 14.6 49Z"
+          d="M13.6 44.6 C20.5 48.6 43.5 48.6 50.4 44.6 L49.6 50.2 C42.8 53.8 21.2 53.8 14.4 50.2 Z"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1.25"
+          stroke-linejoin="round"
         />
-        <path class="pet-scarf" d="M42.6 49 44.8 56.4 40.6 55 39 58.6 36.4 49Z" />
+        <path
+          d="M18 47.4 C24 49.4 40 49.4 46 47.4"
+          fill="none"
+          stroke="#cde8f8"
+          stroke-width="1.2"
+          stroke-linecap="round"
+          opacity="0.7"
+        />
+        <path
+          d="M39.5 49.2 L44.4 48.6 L45.6 56.6 L42.2 55.2 L39.8 57.6 Z"
+          :fill="palette.accent2"
+          :stroke="palette.stroke"
+          stroke-width="1.2"
+          stroke-linejoin="round"
+        />
       </template>
 
-      <!-- Faces. Tongtong's eye patches stay put while blinking. -->
+      <!-- Soft radial rosy cheeks. -->
+      <ellipse
+        class="pet-blush"
+        cx="18.2"
+        cy="39.4"
+        rx="4.4"
+        ry="2.6"
+        :fill="`url(#${blushGradId})`"
+      />
+      <ellipse
+        class="pet-blush"
+        cx="45.8"
+        cy="39.4"
+        rx="4.4"
+        ry="2.6"
+        :fill="`url(#${blushGradId})`"
+      />
+
+      <!-- Default faces. -->
       <template v-if="variant === 'tongtong'">
         <g class="pet-eyes-static">
           <ellipse
-            class="pet-ink"
-            cx="24"
-            cy="33.4"
-            rx="6"
-            ry="6.8"
-            transform="rotate(-12 24 33.4)"
+            cx="23.4"
+            cy="34.2"
+            rx="5.6"
+            ry="6.4"
+            transform="rotate(-14 23.4 34.2)"
+            :fill="palette.ink"
           />
           <ellipse
-            class="pet-ink"
-            cx="40"
-            cy="33.4"
-            rx="6"
-            ry="6.8"
-            transform="rotate(12 40 33.4)"
+            cx="40.6"
+            cy="34.2"
+            rx="5.6"
+            ry="6.4"
+            transform="rotate(14 40.6 34.2)"
+            :fill="palette.ink"
           />
-          <circle class="pet-muzzle" cx="24.4" cy="33" r="2.1" />
-          <circle class="pet-muzzle" cx="39.6" cy="33" r="2.1" />
-          <circle class="pet-ink" cx="24.8" cy="33.2" r="0.9" />
-          <circle class="pet-ink" cx="39.2" cy="33.2" r="0.9" />
+          <g class="pet-eyes">
+            <circle cx="24.2" cy="33.8" r="2.2" fill="#ffffff" />
+            <circle cx="39.8" cy="33.8" r="2.2" fill="#ffffff" />
+            <circle cx="24.5" cy="34.1" r="1.25" :fill="palette.ink" />
+            <circle cx="39.5" cy="34.1" r="1.25" :fill="palette.ink" />
+            <circle cx="25.1" cy="33.1" r="0.65" fill="#ffffff" />
+            <circle cx="40.1" cy="33.1" r="0.65" fill="#ffffff" />
+          </g>
         </g>
-        <ellipse class="pet-muzzle" cx="32" cy="41" rx="8.4" ry="6" />
-        <ellipse class="pet-ink" cx="32" cy="39.2" rx="2.1" ry="1.4" />
-        <path class="pet-mouth" d="M30 43.4Q32 45 34 43.4" />
+        <ellipse cx="32" cy="39.2" rx="2.4" ry="1.6" :fill="palette.ink" />
+        <ellipse cx="31.3" cy="38.7" rx="0.8" ry="0.45" fill="#ffffff" opacity="0.5" />
+        <path
+          class="pet-mouth"
+          d="M29.2 42.4 Q30.6 44 32 42.2 Q33.4 44 34.8 42.4"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="1.65"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
       </template>
+
+      <template v-else-if="variant === 'anan' || variant === 'xuexue'">
+        <g class="pet-eyes">
+          <path
+            :d="`M20.4 ${34.8 + closedEyeOffset} Q24 ${31.6 + closedEyeOffset} 27.6 ${34.8 + closedEyeOffset}`"
+            fill="none"
+            :stroke="palette.ink"
+            stroke-width="2.1"
+            stroke-linecap="round"
+          />
+          <path
+            :d="`M36.4 ${34.8 + closedEyeOffset} Q40 ${31.6 + closedEyeOffset} 43.6 ${34.8 + closedEyeOffset}`"
+            fill="none"
+            :stroke="palette.ink"
+            stroke-width="2.1"
+            stroke-linecap="round"
+          />
+        </g>
+        <template v-if="variant === 'anan'">
+          <path d="M30.6 37.8 Q32 37.4 33.4 37.8 L32 39.6 Z" fill="#e5867d" />
+          <path
+            class="pet-mouth"
+            d="M28.8 41.4 Q30.4 43.2 32 41.2 Q33.6 43.2 35.2 41.4"
+            fill="none"
+            :stroke="palette.ink"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </template>
+        <path
+          v-else
+          class="pet-mouth"
+          d="M29.2 40.4 Q32 43 34.8 40.4"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="1.75"
+          stroke-linecap="round"
+        />
+      </template>
+
+      <template v-else-if="variant === 'dada'">
+        <g class="pet-eyes">
+          <circle cx="23.6" cy="34.2" r="2.9" :fill="palette.ink" />
+          <circle cx="40.4" cy="34.2" r="2.9" :fill="palette.ink" />
+          <circle cx="24.6" cy="33.1" r="1.05" fill="#ffffff" />
+          <circle cx="41.4" cy="33.1" r="1.05" fill="#ffffff" />
+          <circle cx="22.8" cy="35.3" r="0.5" fill="#ffffff" opacity="0.7" />
+          <circle cx="39.6" cy="35.3" r="0.5" fill="#ffffff" opacity="0.7" />
+        </g>
+        <path
+          class="pet-mouth"
+          d="M28.6 38.4 Q32 36.2 35.4 38.4 Q32 42.4 28.6 38.4 Z"
+          :fill="palette.accent"
+          :stroke="palette.stroke"
+          stroke-width="1.15"
+          stroke-linejoin="round"
+        />
+        <path
+          class="pet-mouth"
+          d="M29.8 38.5 Q32 39.6 34.2 38.5"
+          fill="none"
+          :stroke="palette.stroke"
+          stroke-width="0.9"
+          stroke-linecap="round"
+          opacity="0.6"
+        />
+      </template>
+
       <template v-else>
         <g class="pet-eyes">
-          <template v-if="variant === 'anan'">
-            <path class="pet-eye-line" d="M20.8 34.2Q24 37.6 27.2 34.2" />
-            <path class="pet-eye-line" d="M36.8 34.2Q40 37.6 43.2 34.2" />
-          </template>
-          <template v-else-if="variant === 'xuexue'">
-            <path class="pet-eye-line" d="M21 34.6Q24.2 37.8 27.4 34.6" />
-            <path class="pet-eye-line" d="M36.6 34.6Q39.8 37.8 43 34.6" />
-          </template>
-          <template v-else-if="variant === 'jiaojiao'">
-            <ellipse class="pet-ink" cx="24.2" cy="36" rx="1.8" ry="2.4" />
-            <ellipse class="pet-ink" cx="39.8" cy="36" rx="1.8" ry="2.4" />
-            <circle class="pet-highlight" cx="24.8" cy="35.2" r="0.6" />
-            <circle class="pet-highlight" cx="40.4" cy="35.2" r="0.6" />
-          </template>
-          <template v-else-if="variant === 'dada'">
-            <circle class="pet-ink" cx="24.4" cy="34.6" r="2.5" />
-            <circle class="pet-ink" cx="39.6" cy="34.6" r="2.5" />
-            <circle class="pet-highlight" cx="25.3" cy="33.8" r="0.8" />
-            <circle class="pet-highlight" cx="40.5" cy="33.8" r="0.8" />
-          </template>
-          <template v-else>
-            <circle class="pet-ink" cx="24.6" cy="35" r="2.6" />
-            <circle class="pet-ink" cx="39.4" cy="35" r="2.6" />
-            <circle class="pet-highlight" cx="25.5" cy="34.2" r="0.8" />
-            <circle class="pet-highlight" cx="40.3" cy="34.2" r="0.8" />
-          </template>
+          <ellipse
+            cx="23.8"
+            cy="34.8"
+            :rx="variant === 'jiaojiao' ? 2.5 : 2.9"
+            :ry="variant === 'jiaojiao' ? 3.2 : 3"
+            :fill="palette.ink"
+          />
+          <ellipse
+            cx="40.2"
+            cy="34.8"
+            :rx="variant === 'jiaojiao' ? 2.5 : 2.9"
+            :ry="variant === 'jiaojiao' ? 3.2 : 3"
+            :fill="palette.ink"
+          />
+          <circle cx="24.8" cy="33.5" r="1.1" fill="#ffffff" />
+          <circle cx="41.2" cy="33.5" r="1.1" fill="#ffffff" />
+          <circle cx="23" cy="35.9" r="0.55" fill="#ffffff" opacity="0.75" />
+          <circle cx="39.4" cy="35.9" r="0.55" fill="#ffffff" opacity="0.75" />
         </g>
+        <path
+          v-if="variant === 'xixi'"
+          class="pet-mouth"
+          d="M29.4 39.6 Q32 43.2 34.6 39.6 Z"
+          fill="#e57878"
+          :stroke="palette.ink"
+          stroke-width="1.35"
+          stroke-linejoin="round"
+        />
+        <path
+          v-else
+          class="pet-mouth"
+          d="M29.2 40.6 Q30.6 42.3 32 40.5 Q33.4 42.3 34.8 40.6"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="1.65"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
       </template>
 
-      <g class="pet-eyes-sad">
-        <template v-if="variant === 'jiaojiao'">
-          <path d="M22 34.2 26.4 38.6M26.4 34.2 22 38.6" />
-          <path d="M37.6 34.2 42 38.6M42 34.2 37.6 38.6" />
-        </template>
-        <template v-else-if="variant === 'tongtong'">
-          <path d="M21 30.4 27 36.4M27 30.4 21 36.4" />
-          <path d="M37 30.4 43 36.4M43 30.4 37 36.4" />
-        </template>
-        <template v-else-if="variant === 'xuexue'">
-          <path d="M22 32.6 26.4 37M26.4 32.6 22 37" />
-          <path d="M37.6 32.6 42 37M42 32.6 37.6 37" />
-        </template>
-        <template v-else>
-          <path d="M22.4 32 26.6 36.2M26.6 32 22.4 36.2" />
-          <path d="M37.4 32 41.6 36.2M41.6 32 37.4 36.2" />
-        </template>
+      <!-- Alternate expressions: warn (> <), sleepy (◡ ◡), happy (^ ^). -->
+      <g class="pet-eyes-warn">
+        <path
+          d="M21 32.2 L26.4 35 L21 37.6"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M43 32.2 L37.6 35 L43 37.6"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
       </g>
-
-      <!-- Mouths. Dada's beak doubles as its mouth. -->
-      <template v-if="variant === 'xixi'">
-        <path class="pet-mouth-open" d="M29.2 39.4H34.8Q34.2 43.4 32 43.4Q29.8 43.4 29.2 39.4Z" />
-      </template>
-      <template v-else-if="variant === 'anan'">
-        <path class="pet-ink" d="M30.8 39.6H33.2L32 41.6Z" />
-        <path class="pet-mouth" d="M29.2 42.6Q30.6 44 32 42.6M32 42.6Q33.4 44 34.8 42.6" />
-      </template>
-      <template v-else-if="variant === 'jiaojiao'">
-        <path class="pet-mouth" d="M29.4 41Q30.7 42.3 32 41M32 41Q33.3 42.3 34.6 41" />
-      </template>
-      <template v-else-if="variant === 'dada'">
-        <path class="pet-accent" d="M28.4 37.8H35.6L32 43.4Z" />
-      </template>
-      <template v-else-if="variant === 'xuexue'">
-        <path class="pet-mouth" d="M29.4 41Q32 43.2 34.6 41" />
-      </template>
-
-      <path v-if="variant === 'xixi'" class="pet-mouth-sad" d="M29.8 42Q32 40 34.2 42" />
       <path
-        v-else-if="variant === 'anan'"
-        class="pet-mouth-sad"
-        d="M29.2 41.6Q30.6 40.2 32 41.6M32 41.6Q33.4 40.2 34.8 41.6"
+        class="pet-mouth-warn"
+        d="M28.8 41.6 Q30.4 40 32 41.6 Q33.6 43.2 35.2 41.6"
+        fill="none"
+        :stroke="palette.ink"
+        stroke-width="1.65"
+        stroke-linecap="round"
       />
       <path
-        v-else-if="variant === 'jiaojiao'"
-        class="pet-mouth-sad"
-        d="M29.4 41.6Q30.7 40.3 32 41.6M32 41.6Q33.3 40.3 34.6 41.6"
-      />
-      <path
-        v-else-if="variant === 'xuexue'"
-        class="pet-mouth-sad"
-        d="M29.4 41.4Q32 39.4 34.6 41.4"
+        class="pet-sweat"
+        d="M47.8 25.4 C47.8 25.4 51 29.4 51 31.4 C51 33.1 49.6 34.4 47.8 34.4 C46 34.4 44.6 33.1 44.6 31.4 C44.6 29.4 47.8 25.4 47.8 25.4 Z"
+        fill="#60b5f7"
+        stroke="#2563eb"
+        stroke-width="1"
       />
 
+      <g class="pet-eyes-sleep">
+        <path
+          d="M20.4 34.2 Q24 37.4 27.6 34.2"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <path
+          d="M36.4 34.2 Q40 37.4 43.6 34.2"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </g>
       <ellipse
-        v-if="variant !== 'tongtong'"
-        class="pet-blush"
-        :cx="variant === 'xixi' ? 18.6 : 19.2"
-        cy="40.4"
-        :rx="variant === 'jiaojiao' || variant === 'xuexue' ? 3.4 : 3.2"
-        ry="1.9"
-      />
-      <ellipse
-        v-if="variant !== 'tongtong'"
-        class="pet-blush"
-        :cx="variant === 'xixi' ? 45.4 : 44.8"
-        cy="40.4"
-        :rx="variant === 'jiaojiao' || variant === 'xuexue' ? 3.4 : 3.2"
-        ry="1.9"
-      />
-      <ellipse
-        v-if="variant === 'tongtong'"
-        class="pet-blush"
-        cx="19.2"
-        cy="40.6"
-        rx="2.8"
-        ry="1.7"
-      />
-      <ellipse
-        v-if="variant === 'tongtong'"
-        class="pet-blush"
-        cx="44.8"
-        cy="40.6"
-        rx="2.8"
-        ry="1.7"
+        class="pet-mouth-sleep"
+        cx="32"
+        cy="40.8"
+        rx="1.8"
+        ry="2.1"
+        :fill="palette.ink"
+        opacity="0.72"
       />
 
-      <!-- Anan's whiskers. -->
-      <path
-        v-if="variant === 'anan'"
-        class="pet-line"
-        d="M12.8 33.6H18M12.8 37.2H18M46 33.6H51.2M46 37.2H51.2"
-      />
+      <g class="pet-eyes-happy">
+        <path
+          d="M20.2 35.4 Q24 31.2 27.8 35.4"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+        <path
+          d="M36.2 35.4 Q40 31.2 43.8 35.4"
+          fill="none"
+          :stroke="palette.ink"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+      </g>
     </g>
 
+    <!-- Status micro-badges & ambient particles. -->
     <path
       class="pet-spark pet-spark-a"
-      d="M50 10.5 51.5 14.5 55.5 16 51.5 17.5 50 21.5 48.5 17.5 44.5 16 48.5 14.5Z"
+      d="M51 9 L52.6 13.4 L57 15 L52.6 16.6 L51 21 L49.4 16.6 L45 15 L49.4 13.4 Z"
+      :fill="palette.accent"
     />
     <path
       class="pet-spark pet-spark-b"
-      d="M15 19 16 21.5 18.5 22.5 16 23.5 15 26 14 23.5 11.5 22.5 14 21.5Z"
+      d="M12 16 L13.1 18.9 L16 20 L13.1 21.1 L12 24 L10.9 21.1 L8 20 L10.9 18.9 Z"
+      :fill="palette.accent"
     />
+
+    <g class="pet-zzz" fill="#6366f1" font-weight="800">
+      <text class="pet-z1" x="45.5" y="20" font-size="8.5">z</text>
+      <text class="pet-z2" x="51.5" y="13.5" font-size="10.5">Z</text>
+    </g>
+
+    <g class="pet-hearts">
+      <path
+        class="pet-heart-1"
+        d="M50 16.5 C50 14.3 52.8 13.5 53.8 15.3 C54.8 13.5 57.6 14.3 57.6 16.5 C57.6 19 53.8 21.6 53.8 21.6 C53.8 21.6 50 19 50 16.5 Z"
+        fill="#f43f5e"
+      />
+      <path
+        class="pet-heart-2"
+        d="M8.5 18.5 C8.5 16.9 10.6 16.3 11.4 17.6 C12.2 16.3 14.3 16.9 14.3 18.5 C14.3 20.4 11.4 22.3 11.4 22.3 C11.4 22.3 8.5 20.4 8.5 18.5 Z"
+        fill="#fb7185"
+      />
+    </g>
+
+    <g class="pet-badge-vpn" transform="translate(49.5, 13)">
+      <circle cx="0" cy="0" r="8" fill="#ffffff" stroke="#0ea5e9" stroke-width="1.35" />
+      <path
+        class="vpn-wave-2"
+        d="M-4.2 -1.2 Q0 -4.8 4.2 -1.2"
+        fill="none"
+        stroke="#38bdf8"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
+      <path
+        class="vpn-wave-1"
+        d="M-2.5 1.1 Q0 -1.3 2.5 1.1"
+        fill="none"
+        stroke="#0284c7"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
+      <circle cx="0" cy="3.1" r="1.25" fill="#0284c7" />
+    </g>
+
+    <g class="pet-badge-class" transform="translate(50, 12.5)">
+      <circle cx="0" cy="0" r="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.35" />
+      <path
+        d="M0 -4.2 C-2.4 -4.2 -3.4 -2.2 -3.4 0.5 L-4.5 2.4 H4.5 L3.4 0.5 C3.4 -2.2 2.4 -4.2 0 -4.2 Z"
+        fill="#f59e0b"
+        stroke="#b45309"
+        stroke-width="0.9"
+        stroke-linejoin="round"
+      />
+      <circle cx="0" cy="3.5" r="1.2" fill="#b45309" />
+    </g>
+
+    <g class="pet-badge-update" transform="translate(50, 12.5)">
+      <circle cx="0" cy="0" r="8" fill="#eff6ff" stroke="#1f6fe5" stroke-width="1.35" />
+      <path
+        d="M0 3.6 V-3.4 M-3 -0.5 L0 -3.5 L3 -0.5"
+        fill="none"
+        stroke="#1f6fe5"
+        stroke-width="1.75"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </g>
   </svg>
 </template>

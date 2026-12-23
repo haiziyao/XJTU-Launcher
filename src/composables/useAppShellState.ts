@@ -3,7 +3,7 @@ import { bridge, native } from '../shared/bridge';
 import { applyCached } from '../shared/cache';
 import { coursesForDay, defaultConfig, orderedPlugins } from '../shared/domain';
 import { loadEntryIcons } from '../shared/icons';
-import { normalizePet } from '../shared/pets';
+import { normalizePet, petDisplayName, resolveAmbientPetState } from '../shared/pets';
 import { initializeUpdates, updateStatus } from '../shared/updates';
 import { ensureDirectSession } from '../features/campus/campusSession';
 import { prefetchCampus } from '../features/campus/campusPrefetch';
@@ -18,9 +18,12 @@ import {
   WALLPAPER_MODES,
   applyAccent,
   normalizeAccent,
+  resolveWallpaperSurface,
+  sampleWallpaperImage,
   wallpaperMode,
   wallpaperPanelOpacity,
   wallpaperTokens,
+  type WallpaperSample,
 } from '../features/appearance/theme';
 import type { CaptureTarget } from '../features/ppt-capture/capture/target';
 import type {
@@ -72,8 +75,10 @@ export function useAppShellState() {
   const error = ref('');
   const saving = ref(false);
   const now = ref(new Date());
-  const petState = ref<PetState>('idle');
-  const petMessage = ref('');
+  const wallpaperSample = ref<WallpaperSample | null>(null);
+  const petAction = ref<'checking' | 'ok' | 'vpn' | 'warn' | 'happy' | null>(null);
+  const petActionMessage = ref('');
+  const lastNetworkTone = ref<ToastTone | null>(null);
   const toast = ref<{ id: number; message: string; tone: ToastTone } | null>(null);
 
   let promptedUpdate = '';
@@ -84,6 +89,7 @@ export function useAppShellState() {
   const petUnlisteners: (() => void)[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
   let accountGeneration = 0;
+  let wallpaperSampleGeneration = 0;
   let disposed = false;
   let pendingConfig: AppConfig | null = null;
 
@@ -111,9 +117,21 @@ export function useAppShellState() {
   const wallpaperPanel = computed(() =>
     wallpaperPanelOpacity(config.value.wallpaperPanel, wallpaperPreset.value),
   );
+  const wallpaperSurface = computed(() =>
+    resolveWallpaperSurface(
+      config.value.wallpaperTextTone,
+      config.value.wallpaperTextBackdrop,
+      wallpaperSample.value,
+    ),
+  );
   const wallpaperStyle = computed<Record<string, string>>(() =>
     showWallpaper.value
-      ? wallpaperTokens(wallpaperPreset.value, wallpaperPanel.value, config.value.accent)
+      ? wallpaperTokens(
+          wallpaperPreset.value,
+          wallpaperPanel.value,
+          config.value.accent,
+          wallpaperSurface.value,
+        )
       : {},
   );
   const updateReady = computed(() =>
@@ -129,6 +147,19 @@ export function useAppShellState() {
   const todayCourses = computed(() =>
     timetable.value ? coursesForDay(timetable.value, now.value) : [],
   );
+  const currentHour = computed(() => now.value.getHours());
+  const ambientPet = computed(() =>
+    resolveAmbientPetState({
+      hour: currentHour.value,
+      updateReady: updateReady.value,
+      todayCourses: todayCourses.value,
+      lastNetworkTone: lastNetworkTone.value,
+    }),
+  );
+  const petState = computed<PetState>(() => petAction.value ?? ambientPet.value.state);
+  const petMessage = computed(() =>
+    petAction.value ? petActionMessage.value : ambientPet.value.message,
+  );
   const displayName = computed(
     () =>
       config.value.nickname ||
@@ -142,6 +173,23 @@ export function useAppShellState() {
 
   // Accent tokens live on the document root so teleported dialogs inherit them too.
   watch(() => config.value.accent, applyAccent, { immediate: true });
+  // Sample the wallpaper's top-region brightness & contrast locally whenever it changes.
+  watch(
+    () => config.value.wallpaper,
+    (src) => {
+      const generation = ++wallpaperSampleGeneration;
+      if (!src) {
+        wallpaperSample.value = null;
+        return;
+      }
+      void sampleWallpaperImage(src).then((sample) => {
+        if (!disposed && generation === wallpaperSampleGeneration) {
+          wallpaperSample.value = sample;
+        }
+      });
+    },
+    { immediate: true },
+  );
   // The font plugin only changes the document when it is enabled; its settings
   // are still loaded while it is off so turning it on applies them at once.
   watch(
@@ -285,14 +333,14 @@ export function useAppShellState() {
   // Clicking the sidebar pet checks whether the campus host answers directly and,
   // if not, through WebVPN, then reports which network the app is on.
   async function checkNetwork() {
-    if (petState.value === 'checking') return;
+    if (petAction.value === 'checking') return;
     if (petTimer) clearTimeout(petTimer);
     if (toastTimer) clearTimeout(toastTimer);
     toast.value = null;
-    petState.value = 'checking';
-    petMessage.value = '';
+    petAction.value = 'checking';
+    petActionMessage.value = '';
     const started = performance.now();
-    let next: PetState = 'warn';
+    let next: 'ok' | 'vpn' | 'warn' = 'warn';
     let tone: ToastTone = 'neutral';
     let message = '';
     let directSession = false;
@@ -301,8 +349,10 @@ export function useAppShellState() {
       message = result.message;
       tone = result.tone;
       directSession = result.directSession;
-      next = result.tone === 'campus' || result.tone === 'vpn' ? 'ok' : 'warn';
+      lastNetworkTone.value = result.tone;
+      next = result.tone === 'campus' ? 'ok' : result.tone === 'vpn' ? 'vpn' : 'warn';
     } catch (e) {
+      lastNetworkTone.value = 'neutral';
       message = errorText(e);
     }
     // The self-check may have prepared the direct session in the background; pick
@@ -312,19 +362,30 @@ export function useAppShellState() {
     }
     // A failed launch-time timetable fetch may have run before the self-check
     // renewed the campus session; try it again now that the check passed.
-    if (scheduleError.value && next === 'ok') void refreshTimetable();
+    if (scheduleError.value && (next === 'ok' || next === 'vpn')) void refreshTimetable();
     // Keep the thinking pose on screen long enough to read.
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, 900 - (performance.now() - started))),
     );
     if (disposed) return;
-    petMessage.value = message;
-    petState.value = next;
+    petActionMessage.value = message;
+    petAction.value = next;
     showToast(message, tone);
     petTimer = setTimeout(() => {
-      petState.value = 'idle';
-      petMessage.value = '';
-    }, 3000);
+      petAction.value = null;
+      petActionMessage.value = '';
+    }, 3200);
+  }
+
+  function petCelebrate() {
+    if (petAction.value === 'checking') return;
+    if (petTimer) clearTimeout(petTimer);
+    petAction.value = 'happy';
+    petActionMessage.value = `${petDisplayName(petVariant.value)}被你摸开心啦`;
+    petTimer = setTimeout(() => {
+      petAction.value = null;
+      petActionMessage.value = '';
+    }, 2400);
   }
 
   async function refreshNotices() {
@@ -533,6 +594,7 @@ export function useAppShellState() {
     campusScope,
     showWallpaper,
     wallpaperPreset,
+    wallpaperSurface,
     wallpaperStyle,
     updateReady,
     timetableEnabled,
@@ -549,6 +611,7 @@ export function useAppShellState() {
     checkNetwork,
     refreshNotices,
     openLink,
+    petCelebrate,
     togglePluginSidebar,
     togglePlugin,
     disablePlugin,

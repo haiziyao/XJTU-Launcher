@@ -1,0 +1,1434 @@
+/* ==========================================================================
+   XJTU-Launcher v0.9.0 灵动白板工作坊
+   核心视觉提炼：
+   - 极薄磨砂材质 (#ffffff66) + 纯白发丝边 + 38px 柔润圆角 + 内发光
+   - 54px 高斯模糊动态柔光 <canvas> 背景
+   - 纯 SVG 7 段数码管电子钟
+   - 全白板自由拖拽坐标 + 15 个可拆选真实校园小组件
+   ========================================================================== */
+
+:root {
+  --font-ui:
+    'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --font-display:
+    'SF Pro Rounded', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Default palette: 晴空蓝 (Sky — bright luminous pearl canvas) */
+  --bg: #f7f9fc;
+  --card: rgba(255, 255, 255, 0.56);
+  --card-strong: rgba(255, 255, 255, 0.92);
+  --card-border: rgba(255, 255, 255, 0.98);
+  --card-shadow:
+    0 34px 48px -30px rgba(15, 23, 42, 0.08),
+    inset 0 0 22px rgba(255, 255, 255, 0.48);
+  --card-shadow-hover:
+    0 40px 56px -28px rgba(15, 23, 42, 0.13),
+    inset 0 0 24px rgba(255, 255, 255, 0.65);
+
+  --ink: #243442;
+  --ink-2: #627383;
+  --ink-3: #95a3b0;
+  --divider: rgba(36, 52, 66, 0.065);
+
+  --brand: #1f6fe5;
+  --brand-hover: #1a5ec6;
+  --brand-soft: rgba(31, 111, 229, 0.12);
+  --brand-glow: rgba(31, 111, 229, 0.28);
+
+  --clock-outer: rgba(255, 255, 255, 0.62);
+  --clock-screen: rgba(226, 231, 237, 0.86);
+  --clock-seg-on: #2c3e4f;
+  --clock-seg-off: rgba(44, 62, 79, 0.09);
+
+  --dot-course: #1f6fe5;
+  --dot-todo: #e58316;
+  --dot-overdue: #e53935;
+  --dot-exam: #12a18e;
+
+  --tint-course: rgba(31, 111, 229, 0.1);
+  --tint-todo: rgba(229, 131, 22, 0.14);
+  --tint-overdue: rgba(229, 57, 53, 0.14);
+
+  --popover-bg: rgba(255, 255, 255, 0.92);
+  --popover-border: rgba(255, 255, 255, 0.98);
+  --popover-shadow: 0 24px 54px -16px rgba(15, 23, 42, 0.16);
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-soft: cubic-bezier(0.28, 1.32, 0.52, 1);
+}
+
+/* Palette: 薄荷青 (Mint — closest to reference calm jade aura) */
+[data-palette='mint'] {
+  --bg: #f6faf8;
+  --ink: #2b4447;
+  --ink-2: #687d81;
+  --ink-3: #96a8ac;
+  --brand: #26b5a0;
+  --brand-hover: #1e9c89;
+  --brand-soft: rgba(38, 181, 160, 0.14);
+  --brand-glow: rgba(38, 181, 160, 0.3);
+  --dot-course: #26b5a0;
+}
+
+/* Palette: 樱花粉 (Sakura — XJTU Spring Cherry Blossom) */
+[data-palette='sakura'] {
+  --bg: #fbf6f9;
+  --ink: #3c2b35;
+  --ink-2: #7c6773;
+  --ink-3: #ab98a3;
+  --brand: #df5b86;
+  --brand-hover: #c94872;
+  --brand-soft: rgba(223, 91, 134, 0.13);
+  --brand-glow: rgba(223, 91, 134, 0.28);
+  --dot-course: #df5b86;
+}
+
+/* Palette: 银杏暖 (Ginkgo — XJTU Autumn Golden) */
+[data-palette='ginkgo'] {
+  --bg: #fbf8f2;
+  --ink: #3d3324;
+  --ink-2: #7b6e5c;
+  --ink-3: #a89b88;
+  --brand: #d98218;
+  --brand-hover: #bf6f0f;
+  --brand-soft: rgba(217, 130, 24, 0.13);
+  --brand-glow: rgba(217, 130, 24, 0.28);
+  --dot-course: #d98218;
+}
+
+/* Palette: 暗夜蓝 (Dark) */
+[data-palette='dark'] {
+  color-scheme: dark;
+  --bg: #0c1018;
+  --card: rgba(22, 29, 43, 0.56);
+  --card-strong: rgba(30, 40, 58, 0.9);
+  --card-border: rgba(255, 255, 255, 0.11);
+  --card-shadow:
+    0 36px 56px -26px rgba(0, 0, 0, 0.62), inset 0 0 22px rgba(255, 255, 255, 0.045);
+  --card-shadow-hover:
+    0 40px 64px -24px rgba(0, 0, 0, 0.72), inset 0 0 26px rgba(125, 180, 255, 0.09);
+
+  --ink: #edf2fa;
+  --ink-2: #9ba8bd;
+  --ink-3: #6a788f;
+  --divider: rgba(255, 255, 255, 0.08);
+
+  --brand: #4d90f7;
+  --brand-hover: #65a0f9;
+  --brand-soft: rgba(77, 144, 247, 0.18);
+  --brand-glow: rgba(77, 144, 247, 0.36);
+
+  --clock-outer: rgba(24, 32, 47, 0.72);
+  --clock-screen: rgba(11, 16, 26, 0.88);
+  --clock-seg-on: #edf4ff;
+  --clock-seg-off: rgba(237, 244, 255, 0.08);
+
+  --dot-course: #60a5fa;
+  --dot-todo: #fbbf24;
+  --dot-overdue: #f87171;
+  --dot-exam: #2dd4bf;
+
+  --tint-course: rgba(96, 165, 250, 0.16);
+  --tint-todo: rgba(251, 191, 36, 0.18);
+  --tint-overdue: rgba(248, 113, 113, 0.18);
+
+  --popover-bg: rgba(22, 29, 43, 0.94);
+  --popover-border: rgba(255, 255, 255, 0.12);
+  --popover-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.68);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Living Blurred Ambient Backdrop Canvas (matches reference filter:blur(50px))
+   -------------------------------------------------------------------------- */
+.aura-layer {
+  position: fixed;
+  inset: -40px;
+  z-index: 0;
+  overflow: hidden;
+  filter: blur(54px);
+  pointer-events: none;
+}
+.aura-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Free Whiteboard Canvas & Draggable Widget Shell
+   -------------------------------------------------------------------------- */
+.board-viewport {
+  position: relative;
+  z-index: 10;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  transition: padding-right 280ms var(--ease);
+}
+.board-viewport.drawer-open {
+  padding-right: 332px;
+}
+
+.board-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.wb-widget {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate3d(var(--wx, 0px), var(--wy, 0px), 0);
+  will-change: transform;
+  z-index: 10;
+}
+.wb-widget:hover {
+  z-index: 25;
+}
+.wb-widget.is-entering .widget-spring-body {
+  animation: widget-pop-in 520ms var(--spring) var(--stagger, 0ms) backwards;
+}
+.wb-widget.is-leaving {
+  pointer-events: none;
+}
+.wb-widget.is-leaving .widget-spring-body {
+  animation: widget-pop-out 200ms var(--ease) forwards;
+}
+.wb-widget.is-dragging {
+  z-index: 80 !important;
+  cursor: grabbing !important;
+}
+.wb-widget.is-dragging .widget-spring-body {
+  transform: scale(1.045) translateY(-4px);
+}
+.wb-widget.is-dragging .glass-card {
+  box-shadow:
+    0 46px 72px -20px rgba(15, 23, 42, 0.22),
+    inset 0 0 28px rgba(255, 255, 255, 0.62);
+}
+.wb-widget.has-popover {
+  z-index: 65 !important;
+}
+
+/* Inner spring wrapper separates drag (translate3d on .wb-widget) from tactile hover/tap scale! */
+.widget-spring-body {
+  transform-origin: center center;
+  transition: transform 360ms var(--spring);
+}
+.wb-widget:not(.is-dragging):not(.has-popover):hover .widget-spring-body {
+  transform: translateY(-4px) scale(1.042);
+}
+.wb-widget:not(.is-dragging):not(.has-popover):active .widget-spring-body {
+  transform: translateY(-1px) scale(0.965);
+  transition-duration: 140ms;
+}
+/* Dock & calendar keep subtle lift so clicking individual icons/dates feels rock-steady */
+.wb-widget[data-widget-id='dock']:hover .widget-spring-body,
+.wb-widget[data-widget-id='calendar']:hover .widget-spring-body,
+.wb-widget[data-widget-id='nav']:hover .widget-spring-body {
+  transform: translateY(-3px) scale(1.022);
+}
+.wb-widget[data-widget-id='dock']:active .widget-spring-body,
+.wb-widget[data-widget-id='calendar']:active .widget-spring-body,
+.wb-widget[data-widget-id='nav']:active .widget-spring-body {
+  transform: translateY(-2px) scale(1.01);
+}
+
+@keyframes widget-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.66) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes widget-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.68);
+  }
+}
+
+/* Gossamer translucent glass card (exact reference material recipe!) */
+.glass-card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 36px;
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow: var(--card-shadow);
+  transition:
+    box-shadow 240ms var(--ease),
+    transform 240ms var(--ease),
+    border-color 200ms ease;
+}
+.glass-card:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+.glass-card.pill-radius {
+  border-radius: 22px;
+}
+.glass-card.compact-radius {
+  border-radius: 28px;
+}
+
+/* Drag Affordance (subtle grab & hide button in arrange mode or on hover) */
+.board-viewport.arrange-mode .wb-widget {
+  cursor: grab;
+}
+.board-viewport.arrange-mode .wb-widget::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 1.5px dashed var(--brand);
+  border-radius: 40px;
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.board-viewport.arrange-mode .wb-widget:hover::after {
+  opacity: 0.9;
+}
+
+.widget-remove-btn {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 10;
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1.5px solid var(--card-border);
+  border-radius: 50%;
+  background: var(--card-strong);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+.widget-remove-btn:hover {
+  background: #ef4444;
+  color: #ffffff;
+  border-color: #ef4444;
+}
+.board-viewport.arrange-mode .widget-remove-btn {
+  display: grid;
+}
+
+/* --------------------------------------------------------------------------
+   Widget 1: Floating Nav Card (左上方)
+   -------------------------------------------------------------------------- */
+.w-nav {
+  width: 244px;
+  padding: 20px 16px 22px;
+}
+.w-nav-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 6px 16px;
+}
+.w-nav-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand) 0%, #38bdf8 100%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 4px 12px var(--brand-glow);
+  flex-shrink: 0;
+}
+.w-nav-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.w-nav-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.w-nav-kicker {
+  padding: 0 10px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--ink-3);
+  text-transform: uppercase;
+}
+.w-nav-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.w-nav-pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--card-strong);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
+  pointer-events: none;
+  transition: transform 340ms var(--spring-soft);
+}
+.w-nav-btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  transition:
+    color 180ms ease,
+    transform 220ms var(--spring);
+}
+.w-nav-btn:hover:not(.active) {
+  color: var(--ink);
+  transform: translateX(3px);
+}
+.w-nav-btn:active {
+  transform: scale(0.97);
+}
+.w-nav-btn.active {
+  color: var(--ink);
+  font-weight: 650;
+}
+.w-nav-btn.active svg {
+  color: var(--brand);
+}
+
+/* --------------------------------------------------------------------------
+   Widget 2: Scenic Campus Postcard (正中上方)
+   -------------------------------------------------------------------------- */
+.w-scenic {
+  width: 310px;
+  height: 140px;
+  padding: 7px;
+  border-radius: 34px;
+}
+.w-scenic-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 27px;
+  overflow: hidden;
+}
+.w-scenic-inner svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.w-scenic-cap {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(8px);
+  color: #1f2e3d;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+[data-palette='dark'] .w-scenic-cap {
+  background: rgba(15, 23, 42, 0.58);
+  color: #e2e8f0;
+}
+
+/* --------------------------------------------------------------------------
+   Widget 3: Protagonist Greeting Hero Card (正中 C 位)
+   -------------------------------------------------------------------------- */
+.w-hero {
+  width: 310px;
+  padding: 26px 24px 28px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.w-hero-avatar {
+  width: 82px;
+  height: 82px;
+  margin-bottom: 16px;
+  padding: 0;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(145deg, #e0f2fe 0%, #bfdbfe 100%);
+  box-shadow: 0 12px 26px var(--brand-glow);
+  transition: transform 240ms var(--ease);
+}
+[data-palette='dark'] .w-hero-avatar {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.w-hero-avatar:hover {
+  transform: scale(1.04);
+}
+.w-hero-avatar svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.w-hero-l1,
+.w-hero-l2 {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.w-hero-name {
+  color: var(--brand);
+}
+.w-hero-l3 {
+  margin-top: 2px;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* --------------------------------------------------------------------------
+   Widget 4: Unboxed Floating Colorful Feature Icons (悬空图标排)
+   -------------------------------------------------------------------------- */
+.w-dock {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 4px;
+}
+.dock-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  color: #ffffff;
+  background: var(--app-bg);
+  box-shadow:
+    0 8px 18px var(--app-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition:
+    transform 320ms var(--spring),
+    box-shadow 240ms var(--ease);
+}
+.dock-btn:hover {
+  transform: translateY(-6px) scale(1.12);
+  box-shadow:
+    0 14px 26px var(--app-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+.dock-btn:active {
+  transform: translateY(-1px) scale(0.91);
+  transition-duration: 120ms;
+}
+.dock-btn.t-blue {
+  --app-bg: linear-gradient(145deg, #3b82f6, #1d4ed8);
+  --app-shadow: rgba(37, 99, 235, 0.3);
+}
+.dock-btn.t-coral {
+  --app-bg: linear-gradient(145deg, #fb7185, #e11d48);
+  --app-shadow: rgba(225, 29, 72, 0.28);
+}
+.dock-btn.t-pink {
+  --app-bg: linear-gradient(145deg, #f472b6, #db2777);
+  --app-shadow: rgba(219, 39, 119, 0.28);
+}
+.dock-btn.t-teal {
+  --app-bg: linear-gradient(145deg, #2dd4bf, #0d9488);
+  --app-shadow: rgba(13, 148, 136, 0.28);
+}
+.dock-btn.t-amber {
+  --app-bg: linear-gradient(145deg, #fbbf24, #d97706);
+  --app-shadow: rgba(217, 119, 6, 0.28);
+}
+.dock-btn.t-ink {
+  --app-bg: linear-gradient(145deg, #334155, #0f172a);
+  --app-shadow: rgba(15, 23, 42, 0.3);
+}
+.dock-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+.dock-badge.blue {
+  background: var(--brand);
+}
+.dock-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 180ms var(--ease);
+}
+.dock-btn:hover .dock-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* --------------------------------------------------------------------------
+   Widget 5: True SVG 7-Segment Digital Clock (右侧电子钟)
+   -------------------------------------------------------------------------- */
+.w-clock {
+  width: 210px;
+  padding: 10px;
+  border-radius: 32px;
+  background: var(--clock-outer);
+}
+.w-clock-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 82px;
+  padding: 0 18px;
+  border-radius: 23px;
+  background: var(--clock-screen);
+  box-shadow:
+    inset 0 2px 6px rgba(15, 23, 42, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+}
+[data-palette='dark'] .w-clock-screen {
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+.seg-clock-svg {
+  width: 152px;
+  height: 44px;
+  display: block;
+}
+.seg {
+  fill: var(--clock-seg-off);
+  transition: fill 180ms ease;
+}
+.seg.on {
+  fill: var(--clock-seg-on);
+}
+.seg-colon {
+  fill: var(--clock-seg-on);
+  opacity: 0.85;
+}
+
+/* --------------------------------------------------------------------------
+   Widget 6: Ultra-Airy Month Calendar + Floating Day Popover
+   -------------------------------------------------------------------------- */
+.w-cal {
+  width: 288px;
+  padding: 20px 20px 18px;
+  border-radius: 34px;
+}
+.w-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 0 2px;
+}
+.w-cal-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.w-cal-nav {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0.45;
+  transition: opacity 150ms ease;
+}
+.w-cal:hover .w-cal-nav {
+  opacity: 1;
+}
+.w-cal-nav button {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.w-cal-nav button:hover {
+  background: var(--divider);
+  color: var(--ink);
+}
+.w-cal-wds {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 6px;
+  text-align: center;
+}
+.w-cal-wd {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.w-cal-wd.today {
+  color: var(--brand);
+}
+.w-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px 2px;
+}
+.w-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 33px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+.w-day:hover:not(.blank) {
+  background: var(--divider);
+  color: var(--ink);
+}
+.w-day.blank {
+  pointer-events: none;
+}
+.w-day.today {
+  background: var(--brand);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 5px 14px var(--brand-glow);
+}
+.w-day.selected:not(.today) {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 700;
+}
+.w-dots {
+  display: flex;
+  gap: 2.5px;
+  height: 5px;
+  margin-top: 1px;
+}
+.w-dot {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+}
+.w-dot.course {
+  background: var(--dot-course);
+}
+.w-dot.todo {
+  background: var(--dot-todo);
+}
+.w-dot.overdue {
+  background: var(--dot-overdue);
+}
+.w-dot.exam {
+  background: var(--dot-exam);
+}
+.w-day.today .w-dot {
+  background: rgba(255, 255, 255, 0.92);
+}
+.w-day.today .w-dot.todo,
+.w-day.today .w-dot.overdue {
+  background: #fde68a;
+}
+
+.w-cnt {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--brand);
+}
+.w-cnt.todo {
+  color: var(--dot-todo);
+}
+.w-cnt.overdue {
+  color: var(--dot-overdue);
+}
+.w-day.today .w-cnt {
+  color: rgba(255, 255, 255, 0.92);
+}
+.w-day.tint-course:not(.today):not(.selected) {
+  background: var(--tint-course);
+}
+.w-day.tint-todo:not(.today):not(.selected) {
+  background: var(--tint-todo);
+}
+.w-day.tint-overdue:not(.today):not(.selected) {
+  background: var(--tint-overdue);
+}
+
+/* Floating Day Popover */
+.cal-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 288px;
+  padding: 14px 16px;
+  border: 1px solid var(--popover-border);
+  border-radius: 24px;
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: blur(20px);
+  transform-origin: top right;
+  animation: pop-rise 280ms var(--spring);
+}
+@keyframes pop-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.cal-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.cal-pop-close {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--divider);
+  color: var(--ink-2);
+}
+.cal-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.cal-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--divider);
+  font-size: 12px;
+  text-align: left;
+}
+.cal-pop-row:hover {
+  background: var(--brand-soft);
+}
+.cal-pop-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.cal-pop-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-pop-time {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Mini Info Widgets (下一节课 / 最近待办 / 考试倒计时 / 校园卡 / 图书馆余座)
+   -------------------------------------------------------------------------- */
+.w-mini {
+  width: 224px;
+  padding: 15px 16px 16px;
+}
+.w-mini-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  margin-bottom: 9px;
+}
+.w-mini-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.w-mini-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.w-mini-copy {
+  min-width: 0;
+  flex: 1;
+}
+.w-mini-title {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-mini-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-mini-meta {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.w-mini-meta.urgent {
+  color: var(--dot-overdue);
+  font-weight: 650;
+}
+
+/* --------------------------------------------------------------------------
+   Capsule / Action Widgets (问 Agent / 学期进度条 / 通知球 / 校内直达条)
+   -------------------------------------------------------------------------- */
+.w-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.w-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 17px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: 14px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px var(--brand-glow);
+  transition:
+    transform 280ms var(--spring),
+    background 150ms ease,
+    box-shadow 200ms ease;
+}
+.w-brand-btn:hover {
+  background: var(--brand-hover);
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 12px 26px var(--brand-glow);
+}
+.w-brand-btn:active {
+  transform: scale(0.94);
+  transition-duration: 110ms;
+}
+
+.w-strip {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 262px;
+  height: 54px;
+  padding: 0 10px 0 14px;
+}
+.w-strip-icon {
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+}
+.w-strip-mid {
+  flex: 1;
+  min-width: 0;
+}
+.w-strip-label {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-strip-track {
+  margin-top: 6px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--divider);
+  overflow: hidden;
+}
+.w-strip-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand), #38bdf8);
+}
+.w-strip-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--card-strong);
+  color: var(--brand);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.w-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  color: #ef4444;
+  transition: transform 320ms var(--spring);
+}
+.w-orb.pop-pulse {
+  animation: orb-bounce 420ms var(--spring);
+}
+@keyframes orb-bounce {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.22) rotate(-10deg);
+  }
+  70% {
+    transform: scale(0.95) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+.w-orb-badge {
+  position: absolute;
+  top: -5px;
+  right: -11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.22);
+  backdrop-filter: blur(8px);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.w-links-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.w-link-chip {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card-strong);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 550;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+.w-link-chip:hover {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+/* --------------------------------------------------------------------------
+   Studio Trigger Pill (Top-Right Corner — discreet, clean)
+   -------------------------------------------------------------------------- */
+.studio-fab {
+  position: fixed;
+  top: 20px;
+  right: 22px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--card-strong);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(14px);
+  transition:
+    transform 180ms var(--ease),
+    background 160ms ease,
+    right 280ms var(--ease);
+}
+.studio-fab:hover {
+  transform: translateY(-1px);
+}
+.studio-fab.active {
+  background: var(--brand);
+  border-color: transparent;
+  color: #ffffff;
+  right: 348px;
+}
+.studio-fab.is-hidden {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Visual Widget Studio Drawer ("不用文字，拆成小组件，选要不要、放哪里")
+   -------------------------------------------------------------------------- */
+.studio-drawer {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  bottom: 14px;
+  z-index: 95;
+  width: 318px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--popover-border);
+  border-radius: 28px;
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  transform: translateX(360px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 280ms var(--ease),
+    opacity 220ms ease;
+}
+.studio-drawer.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.studio-head {
+  padding: 18px 18px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+.studio-head h2 {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.studio-head p {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.studio-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
+  scrollbar-width: thin;
+}
+
+.studio-sec-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin: 12px 2px 8px;
+}
+.studio-sec-label:first-child {
+  margin-top: 0;
+}
+
+/* Palette & Mark Swatches */
+.palette-row {
+  display: flex;
+  gap: 8px;
+}
+.palette-dot {
+  flex: 1;
+  height: 30px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #ffffff;
+  transition: transform 150ms var(--ease);
+}
+.palette-dot:hover {
+  transform: translateY(-1px);
+}
+.palette-dot.active {
+  border-color: var(--ink);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.seg-row {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--divider);
+}
+.seg-btn {
+  flex: 1;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.seg-btn.active {
+  background: var(--card-strong);
+  color: var(--brand);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+/* Widget Toggle Cards inside Drawer */
+.catalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cat-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.35);
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+[data-palette='dark'] .cat-item {
+  background: rgba(255, 255, 255, 0.03);
+}
+.cat-item.on {
+  border-color: var(--brand-soft);
+  background: var(--brand-soft);
+}
+.cat-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.cat-info {
+  flex: 1;
+  min-width: 0;
+}
+.cat-info strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.cat-info small {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cat-toggle {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--divider);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.cat-item.on .cat-toggle {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.studio-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--divider);
+}
+.studio-foot-btn {
+  flex: 1;
+  height: 34px;
+  border: 1px solid var(--divider);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.studio-foot-btn:hover {
+  background: var(--divider);
+  color: var(--ink);
+}
+.studio-foot-btn.primary {
+  border-color: transparent;
+  background: var(--brand);
+  color: #ffffff;
+}
+
+/* Toast */
+.wb-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 110;
+  padding: 8px 16px;
+  border: 1px solid var(--popover-border);
+  border-radius: 999px;
+  background: var(--popover-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--popover-shadow);
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 220ms var(--ease);
+}
+.wb-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-widget,
+  .widget-spring-body,
+  .w-nav-pill,
+  .w-nav-btn,
+  .dock-btn,
+  .w-brand-btn,
+  .w-orb,
+  .cal-pop {
+    animation: none !important;
+    transition: none !important;
+  }
+  .wb-widget:hover .widget-spring-body,
+  .dock-btn:hover,
+  .w-brand-btn:hover,
+  .w-hero-avatar:hover {
+    transform: none !important;
+  }
+}
