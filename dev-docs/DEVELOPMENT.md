@@ -13,6 +13,8 @@ open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --
 
 验收包仅用于本地调试。核对 [账号与登录验收项](../acceptance_list.md#账号与登录) 后再评估后续迁移。
 
+运行 `npm test -- src/components/spatial/FloatingCard.test.ts src/features/home/useHomeLayout.test.ts` 可回归主页切换、排布记忆和白板动效。手测时对比最早入场的画框与最后入场的教务通知，确认两者都能在移入、按下、松开和移出时及时响应。展开九宫格并拖动时钟，再检查减少动态效果选项。
+
 ## 代码与分支
 
 `main` 已整合校园登录、原生校园窗口、本地 auth.json、校园后台适配、内置插件中心与 Updater 实现。README 面向使用者；工程资料集中在 `dev-docs/`，产品与设计资料在 `docs/`（分工见 [开发文档索引](README.md)）。
