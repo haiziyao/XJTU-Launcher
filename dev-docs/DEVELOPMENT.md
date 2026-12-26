@@ -1,6 +1,6 @@
 # 开发指南
 
-当前开发版为 0.9.0，最新发布版为 0.8.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.2.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+当前开发版为 0.9.0，最新发布版为 0.8.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
 ## 0.9.0 本地验收
 

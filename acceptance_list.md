@@ -53,6 +53,10 @@
 
 ## 账号与登录
 
+- [x] 2026-12-26 桌面端 #12（`e17a653`）使用 crates.io `xjtu-login-core 0.3.0`（`service`，发布包提交 `1e466541bf452833587a37e8be8381ff109df4ad`），依赖树只有一份 Core。`cargo check --locked`、格式检查和全目标 Clippy 通过。打包并行时 rustdoc 找不到 Tauri，打包结束后完整复跑 `cargo test --locked` 通过，366 通过、20 忽略。离线覆盖账号隔离、异常不重放、写前身份校验、分页映射、分片、虚拟目录及 WebDAV。核对了 MCP 上传、新建、重命名、删除的预览和确认分支。
+- [x] 单独运行 `cargo test --locked --lib core_public_notices -- --ignored`，公开入口和模拟账号上下文均能匿名读取教务公告。
+- [x] 0.9.0 macOS arm64 未签名验收包构建成功，已核对应用标识、版本和三份校园依赖许可文件。以独立 profile `v090core03` 启动，确认进程持续运行超过 20 秒。
+- [ ] 0.3.0 真实账号复测思源活动、个人与小组提交记录、网盘翻页搜索、用量、关联处、删除预览、分片和 Finder WebDAV。默认列表缺少引用次数，需核对删除提示。未进行真实写入，研究生账号和 Windows 真机待验收。
 - [x] 2026-12-22 D1 桌面端：基于 `bb5d5d3`，`cargo tree -i xjtu-login-core -e features --locked` 确认 crates.io 0.2.0（`service`，发布包提交 `70d55fc000f1690b3919be3ecacacb577e683463`）。`cargo check --locked` 通过；`cargo test --locked` 363 通过、19 忽略，含离线策略回归。
   - 另在 `src-tauri` 执行 `cargo test --locked --lib core_anonymous_routes -- --ignored --nocapture`。本机关闭自动认证，每次清除选路偏好，匿名 GET 本科教务入口。响应扩展显示 Direct 走 Direct（332 ms）、WebVPN 走 WebVPN（124 ms）、Auto 走 Direct（65 ms），均为 HTTP 302。仅验证入口选路，非认证成功。
 - [ ] D1 后续 Q1（待真实账号与换网）：校内无 WebVPN 权限的本科、研究生账号登录和课表；校外代理下图书馆只读及评教首次与复用、切回校内直连；交互挑战不重复提交。下方升级前记录不作为 0.2.0 验收依据。
