@@ -46,10 +46,10 @@ jobs:
 
       # Build only the internal branch. No release token, tag or updater keys.
       - name: Package isolated internal build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.1'
         shell: bash
         env:
-          XJTU_LAUNCHER_HOME_DIR: .xjtu-launcher-acceptance-v090
+          XJTU_LAUNCHER_HOME_DIR: .xjtu-launcher-acceptance-v091
           XJTU_UPDATE_PUBLIC_KEY: ''
         run: |
           set -euo pipefail
@@ -72,7 +72,7 @@ jobs:
             Linux) cp "$out"/deb/*.deb internal-build/ ;;
           esac
       - name: Install and launch the isolated Windows package
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.0' && runner.os == 'Windows'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.1' && runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 5
         run: |
@@ -89,13 +89,13 @@ jobs:
             if ($app.WaitForExit(12000)) { throw "Launcher exited with $($app.ExitCode)" }
             $app.Refresh()
             if ($app.MainWindowHandle -eq 0) { throw 'Launcher did not open a window' }
-            $marker = Join-Path $HOME '.xjtu-launcher-acceptance-v090-smoke/state/home-whiteboard-intro-v1.seen'
+            $marker = Join-Path $HOME '.xjtu-launcher-acceptance-v091-smoke/state/home-whiteboard-intro-v1.seen'
             if (!(Test-Path -LiteralPath $marker)) { throw 'Fresh profile not initialized' }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
       - name: Keep internal package for seven days
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.0'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev-v0.9.1'
         uses: actions/upload-artifact@v4
         with:
           name: launcher-internal-${{ runner.os }}-${{ runner.arch }}-${{ github.run_number }}
