@@ -1,6 +1,6 @@
 # 开发指南
 
-当前开发版为 0.9.0，最新发布版为 0.8.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+当前版本为 0.9.0。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
 ## 0.9.0 本地验收
 
@@ -13,7 +13,11 @@ open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --
 
 验收包仅用于本地调试。核对 [账号与登录验收项](../acceptance_list.md#账号与登录) 后再评估后续迁移。
 
-运行 `npm test -- src/components/spatial/FloatingCard.test.ts src/features/home/useHomeLayout.test.ts` 可回归主页切换、排布记忆和白板动效。手测时对比最早入场的画框与最后入场的教务通知，确认两者都能在移入、按下、松开和移出时及时响应。展开九宫格并拖动时钟，再检查减少动态效果选项。
+旧版在首次运行时会创建 `state/`。用独立标识和独立目录区分新装与升级，使用空目录验证新装，预先创建空的 `state/` 模拟旧版。检查默认经典主页、跳过介绍、首次进入白板、通过九宫格和「白板设置」返回、重启后不再提示。不要通过清除日用配置来重置引导。
+
+真实账号只读联调可指定已配置的独立验收 profile，运行 `XJTU_LAUNCHER_PROFILE=<验收配置名> cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_core_profile_and_drive_reads -- --ignored`。该测试经 LoginContext 新建内存会话，验证思源身份、课程和网盘分页、搜索、空间用量。需要该验收账号保存密码，不打印返回内容。
+
+运行 `npm test -- src/components/spatial/FloatingCard.test.ts src/features/home/useHomeLayout.test.ts src/features/home/HomeView.test.ts` 可回归主页切换、排布记忆和白板动效。手测时对比最早入场的画框与最后入场的教务通知，确认两者都能在移入、按下、松开和移出时及时响应。展开九宫格并拖动时钟，再检查减少动态效果选项。
 
 ## 代码与分支
 
