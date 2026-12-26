@@ -149,33 +149,21 @@ interface StoredLayout {
   widgets?: Record<string, { enabled: boolean; x: number; y: number }>;
 }
 
-function readStored(): { current: StoredLayout | null; legacy: StoredLayout | null } {
-  if (typeof localStorage === 'undefined') return { current: null, legacy: null };
-  let current: StoredLayout | null = null;
-  let legacy: StoredLayout | null = null;
+function readStored(key: string): StoredLayout | null {
   try {
-    current = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as StoredLayout | null;
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
   } catch {
-    current = null;
+    return null;
   }
-  if (!current) {
-    try {
-      legacy = JSON.parse(
-        localStorage.getItem(LEGACY_STORAGE_KEY) ?? 'null',
-      ) as StoredLayout | null;
-    } catch {
-      legacy = null;
-    }
-  }
-  return { current, legacy };
 }
 
-const { current: initial, legacy: legacyInitial } = readStored();
-const prefSource = initial ?? legacyInitial;
+const initial = readStored(STORAGE_KEY);
+const prefSource = initial ?? readStored(LEGACY_STORAGE_KEY);
 
-/** Shared module-level reactive mode so App.vue hides the fixed sidebar only on spatial Home. */
+/** New installs and upgrades keep the classic home unless the user opted into the board. */
 export const homeLayoutMode = ref<HomeLayoutMode>(
-  prefSource?.mode === 'classic' ? 'classic' : 'spatial',
+  prefSource?.mode === 'spatial' ? 'spatial' : 'classic',
 );
 
 export const spatialPalette = ref<SpatialPalette>(
@@ -193,12 +181,19 @@ export const calendarMarkStyle = ref<CalendarMarkStyle>(
 export const spatialWidgets = ref<SpatialWidgetConfig[]>(
   DEFAULT_SPATIAL_WIDGETS.map((def) => {
     const saved = initial?.widgets?.[def.id];
-    return saved ? { ...def, enabled: saved.enabled, x: saved.x, y: saved.y } : { ...def };
+    if (
+      !saved ||
+      typeof saved.enabled !== 'boolean' ||
+      !Number.isFinite(saved.x) ||
+      !Number.isFinite(saved.y)
+    ) {
+      return { ...def };
+    }
+    return { ...def, enabled: saved.enabled, x: saved.x, y: saved.y };
   }),
 );
 
 function persist() {
-  if (typeof localStorage === 'undefined') return;
   const widgets: Record<string, { enabled: boolean; x: number; y: number }> = {};
   for (const w of spatialWidgets.value) {
     widgets[w.id] = { enabled: w.enabled, x: Math.round(w.x), y: Math.round(w.y) };
@@ -248,11 +243,6 @@ export function resetSpatialLayout() {
   spatialPalette.value = 'sky';
   calendarMarkStyle.value = 'dots';
   spatialWidgets.value = DEFAULT_SPATIAL_WIDGETS.map((def) => ({ ...def }));
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }
+  // Mode and layout share one key. Keep the mode even if the app closes before the debounce.
+  persist();
 }
