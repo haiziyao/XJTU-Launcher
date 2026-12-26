@@ -2,6 +2,14 @@
 
 当前版本为 0.9.1。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
+## 0.9.1 发布记录（2026-12-26 UTC）
+
+[PR #15](https://github.com/haiziyao/XJTU-Launcher/pull/15) 通过三平台集成检查后合入 `main`。[正式发布](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51955601398) 的标签 [v0.9.1](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.1) 指向 `eb9a48c`。北京时间 2026-12-27 06:53 上线。Intel 版构建曾因未分配到托管机器而中止，重跑后完成，两份 macOS 应用均通过启动测试。
+
+GitHub 的 9 个文件均通过 SHA-256 核对，3 个更新包的签名和版本校验通过。官网 5 个文件与 GitHub 完整文件逐字节相同。两份更新清单均有 6 个平台映射，`notes` 与[发布时的版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.1/docs/releases/v0.9.1.md)一致。用正式包生成的 `website/downloads.json` 与线上文件一致。
+
+Apple 芯片 Mac 从 0.9.0 正式版在线升级，选择「稍后」并在原隔离环境重开。软件更新页显示 0.9.1，保留白板和收起的侧栏，两条手绘提示记录未改写。最小窗口的坐标点击、交互耗时与未覆盖项见[验收清单](../acceptance_list.md#桌面端与插件)。
+
 ## 0.9.0 发布记录（2026-12-26）
 
 [PR #13](https://github.com/haiziyao/XJTU-Launcher/pull/13) 经 `dev` 集成测试合入 `main`，发布提交为 `14812bc`。[签名发布工作流](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51921427727) 已完成。[v0.9.0](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.0) 发布时标记为 Latest。发布时使用的[版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.0/docs/releases/v0.9.0.md) 与 GitHub 正文和客户端镜像的 `notes` 一致。
