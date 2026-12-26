@@ -44,7 +44,11 @@ pub fn run() {
         .manage(expose::State::default())
         .manage(features::http_panel::State::default())
         .setup(|app| {
-            vault::initialize(storage::home(app.handle())?)?;
+            let home = storage::home(app.handle())?;
+            if let Err(error) = features::home_guide::initialize(&home) {
+                eprintln!("无法初始化主页引导记录：{}", error.kind());
+            }
+            vault::initialize(home)?;
             // Moves the agent data and MCP config older builds wrote to
             // ~/.xjtu-launcher into the single data folder; the credentials
             // file next to them stays where the convention says it lives.
@@ -295,6 +299,7 @@ pub fn run() {
             commands::personal::personal_image_source,
             commands::personal::read_personal_image,
             commands::config::load_config,
+            commands::config::take_home_guide,
             commands::config::save_config,
             commands::config::list_plugins,
             commands::accounts::account_status,

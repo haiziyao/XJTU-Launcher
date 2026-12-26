@@ -3,6 +3,7 @@
 pub(crate) mod admin;
 pub(crate) mod community;
 pub(crate) mod fonts;
+pub(crate) mod home_guide;
 pub(crate) mod http_panel;
 pub(crate) mod icons;
 pub(crate) mod library;

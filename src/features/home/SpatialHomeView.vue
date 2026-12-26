@@ -53,6 +53,7 @@ import {
   type SpatialDockItem,
 } from './homeModel';
 import { useHomeData } from './useHomeData';
+import HomeGuide from './HomeGuide.vue';
 import {
   calendarMarkStyle,
   homeLayoutMode,
@@ -101,7 +102,9 @@ const { todos, todosLoading, todosError, exams, examsLoading, refreshAll } = use
 
 const editing = ref(false);
 const menuTrigger = ref<HTMLButtonElement | null>(null);
+const settingsTrigger = ref<HTMLButtonElement | null>(null);
 const menuOffscreen = ref(false);
+const needsSettings = computed(() => !widgetOf('actions').enabled || menuOffscreen.value);
 const noticePopoverOpen = ref(false);
 const noticeFilter = ref('all');
 const hoveredDateKey = ref<string | null>(null);
@@ -658,6 +661,7 @@ const MODE_TABS = [
       <FloatingCard
         v-if="widgetOf('actions').enabled"
         id="actions"
+        class="sp-actions-slot"
         label="Agent 与编辑入口"
         :x="widgetOf('actions').x"
         :y="widgetOf('actions').y"
@@ -1263,7 +1267,8 @@ const MODE_TABS = [
 
     <!-- Keep the settings reachable even if the actions card is hidden or outside the window. -->
     <button
-      v-if="!widgetOf('actions').enabled || menuOffscreen || editing"
+      v-if="needsSettings || editing"
+      ref="settingsTrigger"
       type="button"
       class="sp-studio-fab"
       :class="{ active: editing }"
@@ -1347,6 +1352,12 @@ const MODE_TABS = [
         </div>
       </Motion>
     </AnimatePresence>
+    <HomeGuide
+      v-if="!editing"
+      mode="spatial"
+      :target="needsSettings ? settingsTrigger : menuTrigger"
+      :fallback="needsSettings"
+    />
   </div>
 </template>
 
@@ -1368,6 +1379,12 @@ const MODE_TABS = [
   z-index: 2;
   width: 100%;
   min-height: 100dvh;
+}
+
+/* Users can stack cards. Keep the way back to classic above the other cards
+   without disabling the normal hover and press animations. */
+.sp-actions-slot:not(.is-editing) {
+  z-index: 61;
 }
 
 /* 1. Floating Nav */

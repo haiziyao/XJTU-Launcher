@@ -4,6 +4,17 @@ use crate::*;
 use tauri::WebviewWindow;
 
 #[tauri::command]
+pub(crate) fn take_home_guide(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    mode: features::home_guide::Mode,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    features::home_guide::take(&storage::home(&app)?, mode)
+        .map_err(|error| format!("无法记录主页引导：{}", error.kind()))
+}
+
+#[tauri::command]
 pub(crate) fn load_config(
     app: tauri::AppHandle,
     window: WebviewWindow,

@@ -32,9 +32,11 @@ import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
 import SegmentedTabs from '../../components/ui/SegmentedTabs.vue';
 import { pluginGlyph, pluginTone } from '../plugins/pluginGlyph';
+import HomeGuide from './HomeGuide.vue';
 import SpatialHomeView from './SpatialHomeView.vue';
 import { homeLayoutMode } from './useHomeLayout';
 
+const boardSwitch = ref<InstanceType<typeof UiButton> | null>(null);
 const props = defineProps<{
   config: AppConfig;
   plugins: Plugin[];
@@ -180,14 +182,14 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
           :datetime="now.toISOString()"
           >{{ time }}</time
         >
-        <UiButton variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
+        <UiButton ref="boardSwitch" variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
           切换灵动白板
         </UiButton>
       </div>
     </header>
     <div v-else class="home-hero home-hero-minimal">
       <div class="home-hero-right">
-        <UiButton variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
+        <UiButton ref="boardSwitch" variant="ghost" size="sm" @click="homeLayoutMode = 'spatial'">
           切换灵动白板
         </UiButton>
       </div>
@@ -403,6 +405,7 @@ const splitNotices = computed(() => showNotices.value && (showCourses.value || s
       title="主页暂无组件"
       description="在“主页主题”插件中打开需要的元素。"
     />
+    <HomeGuide mode="classic" :target="boardSwitch?.$el ?? null" />
   </div>
 </template>
 

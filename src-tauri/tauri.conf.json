@@ -46,6 +46,7 @@
     "resources": {
       "../resources/licenses/": "licenses/olympus/",
       "../src/assets/fonts/OFL.txt": "licenses/OFL.txt",
+      "../src/assets/fonts/home-guide-OFL.txt": "licenses/home-guide-OFL.txt",
       "../resources/community/": "community/"
     }
   },

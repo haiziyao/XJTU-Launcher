@@ -53,6 +53,7 @@ SOFTWARE.
 ## 其他素材
 
 - 内嵌 Noto Sans SC 字体：SIL Open Font License 1.1，许可证文本见 `src/assets/fonts/OFL.txt`。
+- 主页手绘引导使用 [霞鹜文楷 Regular v1.522](https://github.com/lxgw/LxgwWenKai/tree/v1.522) 的字形子集（Launcher Home Notes）。仅保留引导所用字符，重命名并转为 WOFF2。版权声明及 SIL Open Font License 1.1 见 `src/assets/fonts/home-guide-OFL.txt`。
 - 桌面宠物精灵图：来源与条款见 `src/assets/pets/NOTICE.md`，不适用 MIT，仅限非商业使用。
 - 校园协议参考：[XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)（GPL-3.0）。本项目按其公开行为独立用 Rust 重新实现，未复制其源码。
 

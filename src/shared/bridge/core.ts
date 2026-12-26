@@ -18,12 +18,19 @@ import type {
 } from '../../types';
 
 export const native = isTauri();
+const checkedHomeGuides = new Set<'classic' | 'spatial'>();
 
 export function requireNative(): void {
   if (!native) throw new Error('请从 XJTU Launcher 桌面应用打开。');
 }
 
 export const coreBridge = {
+  async takeHomeGuide(mode: 'classic' | 'spatial') {
+    if (!native || checkedHomeGuides.has(mode)) return false;
+    const show = await invoke<boolean>('take_home_guide', { mode });
+    checkedHomeGuides.add(mode);
+    return show;
+  },
   // Entry icons under `~/.xjtu-launcher/resources/icons`; never an error, an
   // empty set just means every entry keeps its built-in glyph.
   entryIcons: () => invoke<EntryIconSet>('entry_icons'),
