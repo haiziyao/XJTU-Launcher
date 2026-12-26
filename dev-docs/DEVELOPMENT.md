@@ -1,22 +1,22 @@
 # 开发指南
 
-当前版本为 0.9.0。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+当前版本为 0.9.1。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
 ## 0.9.0 发布记录（2026-12-26）
 
-[PR #13](https://github.com/haiziyao/XJTU-Launcher/pull/13) 经 `dev` 集成测试合入 `main`，发布提交为 `14812bc`。[签名发布工作流](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51921427727) 已完成。[v0.9.0](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.0) 已标记为 Latest。发布时使用的[版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.0/docs/releases/v0.9.0.md) 与 GitHub 正文和客户端镜像的 `notes` 一致。
+[PR #13](https://github.com/haiziyao/XJTU-Launcher/pull/13) 经 `dev` 集成测试合入 `main`，发布提交为 `14812bc`。[签名发布工作流](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51921427727) 已完成。[v0.9.0](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.0) 发布时标记为 Latest。发布时使用的[版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.0/docs/releases/v0.9.0.md) 与 GitHub 正文和客户端镜像的 `notes` 一致。
 
 下载全部 9 个文件并核对 GitHub 的 SHA-256。用更新公钥校验两份 macOS 更新包及 Windows NSIS 安装包的签名和版本。两套清单的 6 个平台条目均指向对应资产，客户端镜像的 5 个下载地址均返回 HTTP 206，前 1024 字节逐一比对通过。官网的下载清单由正式文件重新生成并核对，仓库的静态副本已同步。
 
 Apple 芯片 Mac 使用独立主目录与 WebKit 数据目录，从 0.8.2 正式包走线上检查、下载和安装。选择「稍后」退出，再用同一隔离环境启动，保留侧栏偏好且能看到升级介绍。更新后的应用内 19 个文件均与签名更新包一致。双架构启动、Windows 托管验收和未覆盖项见[验收清单](../acceptance_list.md#桌面端与插件)。
 
-## 0.9.0 本地验收
+## 0.9.1 本地验收
 
 在 macOS 仓库根目录执行以下命令。编译变量为验收应用指定独立的账号与设置目录，启动参数再隔离工作台文件。单独修改应用标识仍然会读到默认账号目录。
 
 ```bash
-XJTU_LAUNCHER_HOME_DIR=.xjtu-launcher-acceptance-v090 npm run app:build -- --debug --bundles app --config src-tauri/tauri.acceptance.conf.json --no-sign
-open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --profile v090
+XJTU_LAUNCHER_HOME_DIR=.xjtu-launcher-acceptance-v091 npm run app:build -- --debug --bundles app --config src-tauri/tauri.acceptance.conf.json --no-sign
+open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --profile v091
 ```
 
 验收包仅用于本地调试。核对 [账号与登录验收项](../acceptance_list.md#账号与登录) 后再评估后续迁移。
@@ -26,6 +26,8 @@ open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --
 真实账号只读联调可指定已配置的独立验收 profile，运行 `XJTU_LAUNCHER_PROFILE=<验收配置名> cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_core_profile_and_drive_reads -- --ignored`。该测试经 LoginContext 新建内存会话，验证思源身份、课程和网盘分页、搜索、空间用量。需要该验收账号保存密码，不打印返回内容。
 
 运行 `npm test -- src/components/spatial/FloatingCard.test.ts src/features/home/useHomeLayout.test.ts src/features/home/HomeView.test.ts` 可回归主页切换、排布记忆和白板动效。手测时对比最早入场的画框与最后入场的教务通知，确认两者都能在移入、按下、松开和移出时及时响应。展开九宫格并拖动时钟，再检查减少动态效果选项。
+
+运行 `npm test -- src/App.test.ts` 检查经典主页、白板和个人页面切换时 macOS 拖动区的层级，Windows 不应出现此区域。用 900 × 640 的窗口点击九宫格中心，选择「经典主页」，再次进入白板。核对「问 Agent」可点，抽屉开关前后均能从顶部空白处拖动窗口。
 
 ## 代码与分支
 
