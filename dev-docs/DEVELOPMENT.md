@@ -2,6 +2,14 @@
 
 当前版本为 0.9.0。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
+## 0.9.0 发布记录（2026-12-26）
+
+[PR #13](https://github.com/haiziyao/XJTU-Launcher/pull/13) 经 `dev` 集成测试合入 `main`，发布提交为 `14812bc`。[签名发布工作流](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51921427727) 已完成。[v0.9.0](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.0) 已标记为 Latest。发布时使用的[版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.0/docs/releases/v0.9.0.md) 与 GitHub 正文和客户端镜像的 `notes` 一致。
+
+下载全部 9 个文件并核对 GitHub 的 SHA-256。用更新公钥校验两份 macOS 更新包及 Windows NSIS 安装包的签名和版本。两套清单的 6 个平台条目均指向对应资产，客户端镜像的 5 个下载地址均返回 HTTP 206，前 1024 字节逐一比对通过。官网的下载清单由正式文件重新生成并核对，仓库的静态副本已同步。
+
+Apple 芯片 Mac 使用独立主目录与 WebKit 数据目录，从 0.8.2 正式包走线上检查、下载和安装。选择「稍后」退出，再用同一隔离环境启动，保留侧栏偏好且能看到升级介绍。更新后的应用内 19 个文件均与签名更新包一致。双架构启动、Windows 托管验收和未覆盖项见[验收清单](../acceptance_list.md#桌面端与插件)。
+
 ## 0.9.0 本地验收
 
 在 macOS 仓库根目录执行以下命令。编译变量为验收应用指定独立的账号与设置目录，启动参数再隔离工作台文件。单独修改应用标识仍然会读到默认账号目录。
