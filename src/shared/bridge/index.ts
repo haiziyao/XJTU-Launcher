@@ -7,6 +7,9 @@ import { lmsDriveBridge } from './lmsDrive';
 import { teamworkBridge } from './teamwork';
 import { workbenchBridge } from './workbench';
 
+export const macNative = native && /Mac/.test(navigator.userAgent);
+export const windowsNative = native && /Windows/.test(navigator.userAgent);
+
 export {
   accountsBridge,
   agentBridge,

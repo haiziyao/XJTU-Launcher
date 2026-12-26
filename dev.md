@@ -7,7 +7,7 @@
 3. [dev-docs/README.md](dev-docs/README.md)：开发文档索引。
 4. [dev-docs/CONVENTIONS.md](dev-docs/CONVENTIONS.md)：**唯一规则来源**。本文件与它冲突时，以约定手册为准。
 
-产品面向西安交通大学学生，技术栈固定为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。当前版本为 **0.9.0**（2026-12-26）。校园查询迁移范围见 [登录运行时](dev-docs/architecture/AUTH.md)。
+产品面向西安交通大学学生，技术栈固定为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。当前版本为 **0.9.1**（2026-12-26）。校园查询迁移范围见 [登录运行时](dev-docs/architecture/AUTH.md)。
 
 ## 环境
 

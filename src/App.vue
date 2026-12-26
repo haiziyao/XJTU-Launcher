@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { AlertCircle, ChevronLeft, Contrast, Wifi, WifiOff, X } from 'lucide-vue-next';
-import { native } from './shared/bridge';
+import { macNative, native, windowsNative } from './shared/bridge';
 import { useAppShellState } from './composables/useAppShellState';
 import { useSidebarNav } from './composables/useSidebarNav';
 import { useSidebarResize } from './composables/useSidebarResize';
@@ -65,8 +65,6 @@ const navigation = ref<HTMLElement | null>(null);
 const content = ref<HTMLElement | null>(null);
 const navIndicator = useSlidingIndicator(navigation, () => route.value);
 
-const macNative = native && /Mac/.test(navigator.userAgent);
-const windowsNative = native && /Windows/.test(navigator.userAgent);
 // The embedded macOS title bar paints the window buttons over the rail's top-left.
 const sidebarCollapsedWidth = macNative ? 76 : 64;
 
@@ -307,8 +305,13 @@ onBeforeUnmount(() => {
           <span>{{ toast.message }}</span>
         </div>
       </Transition>
-      <!-- The macOS title bar is embedded, so this strip keeps the window draggable. -->
-      <div v-if="macNative" class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
+      <!-- The whiteboard owns its strip so cards can sit above it. -->
+      <div
+        v-if="macNative && !isSpatialHome"
+        class="titlebar-drag"
+        data-tauri-drag-region
+        aria-hidden="true"
+      ></div>
       <!-- Cycles the wallpaper presets. Icon only: the label lives in the tooltip
            and in 设置 → 外观与交互, so this never competes with page actions. -->
       <button

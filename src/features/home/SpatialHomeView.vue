@@ -30,6 +30,7 @@ import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
 import UiSwitch from '../../components/ui/UiSwitch.vue';
 import SegmentedTabs from '../../components/ui/SegmentedTabs.vue';
+import { macNative } from '../../shared/bridge';
 import { entryIcon } from '../../shared/icons';
 import { campusLastSection } from '../campus/campusNav';
 import type {
@@ -471,6 +472,9 @@ const MODE_TABS = [
     />
 
     <div class="spatial-stage">
+      <!-- Keep the drag strip below movable controls, even at the 640px minimum height. -->
+      <div v-if="macNative" class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
+
       <!-- 1. Floating Minimalist Navigation Card -->
       <FloatingCard
         v-if="widgetOf('nav').enabled"
@@ -1379,6 +1383,11 @@ const MODE_TABS = [
   z-index: 2;
   width: 100%;
   min-height: 100dvh;
+}
+
+/* The drawer narrows the stage, but the empty strip above it still drags the window. */
+.spatial-stage > .titlebar-drag {
+  width: 100vw;
 }
 
 /* Users can stack cards. Keep the way back to classic above the other cards
