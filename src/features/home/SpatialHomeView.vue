@@ -1491,9 +1491,13 @@ const MODE_TABS = [
 }
 .sp-art-photo,
 .sp-art-ambient {
+  /* WebKit may composite the blurred orbs outside overflow:hidden. Clip the
+     image layer itself, inset by the frame border and padding (38 - 1 - 7). */
+  --art-radius: 30px;
   width: 100%;
   height: 100%;
-  border-radius: 27px;
+  border-radius: var(--art-radius);
+  clip-path: inset(0 round var(--art-radius));
   object-fit: cover;
   display: block;
 }
