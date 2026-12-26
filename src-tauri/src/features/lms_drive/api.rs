@@ -30,7 +30,8 @@ impl std::fmt::Display for Error {
 }
 
 pub(crate) struct LmsApi {
-    transport: Transport,
+    transport: Option<Transport>,
+    core: Option<crate::context::CoreSession>,
     mode: AccessMode,
     student_number: String,
     // A closure may perform many mutations (chunk upload or batch delete).
@@ -65,11 +66,30 @@ fn verify_owner(profile: &Value, expected: &str) -> Result<()> {
     Ok(())
 }
 
+fn supports_core_list(conditions: &Value) -> bool {
+    conditions["fileType"] == "all"
+        && conditions["sortPredicate"] == "created_at"
+        && conditions["reverse"] == true
+}
+
+// Core handles its own session refresh. Never replay via cookie authentication.
+fn core_error(error: xjtu_login_core::service::Error) -> Error {
+    Error::Unexpected(error.to_string())
+}
+
 impl LmsApi {
-    pub(super) fn new(cookies: &str, account: &crate::accounts::Account) -> Result<Self> {
-        let transport = Transport::new(Some(cookies)).map_err(|_| Error::Expired)?;
+    pub(super) fn new(
+        cookies: Option<&str>,
+        account: &crate::accounts::Account,
+        core: Option<crate::context::CoreSession>,
+    ) -> Result<Self> {
+        let transport = cookies
+            .map(|value| Transport::new(Some(value)))
+            .transpose()
+            .map_err(|_| Error::Expired)?;
         Ok(Self {
             transport,
+            core,
             mode: account.mode,
             student_number: account
                 .student_id
@@ -86,12 +106,18 @@ impl LmsApi {
         !self.wrote.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    // Only legacy endpoints need a saved LMS session. A missing cookie triggers
+    // the existing one-shot renewal before any mutation.
+    fn transport(&self) -> Result<&Transport> {
+        self.transport.as_ref().ok_or(Error::Expired)
+    }
+
     fn request(&self, method: Method, path: &str) -> Result<RequestBuilder> {
         let url = Url::parse(&format!("{LMS_LOGIN}{path}"))
             .map_err(|_| Error::Unexpected("网盘路径无效".into()))?;
         let address = Transport::address(&url, self.mode).map_err(Error::Unexpected)?;
         Ok(self
-            .transport
+            .transport()?
             .client
             .request(method, address)
             .header("Referer", format!("{LMS_LOGIN}/"))
@@ -186,6 +212,31 @@ impl LmsApi {
         page_size: u32,
         conditions: &Value,
     ) -> Result<Value> {
+        // Core only supports all types in descending creation order.
+        // Filtering a single page locally would change the server's pagination.
+        if let Some(core) = self
+            .core
+            .as_ref()
+            .filter(|_| supports_core_list(conditions))
+        {
+            let services = core.services();
+            let result = services
+                .extension()
+                .drive()
+                .list()
+                .folder(
+                    conditions["parentId"]
+                        .as_u64()
+                        .ok_or_else(|| Error::Unexpected("网盘目录编号无效".into()))?,
+                )
+                .keyword(conditions["keyword"].as_str().unwrap_or_default())
+                .page(page)
+                .page_size(page_size)
+                .await
+                .map_err(core_error)?;
+            return serde_json::to_value(result)
+                .map_err(|_| Error::Unexpected("网盘目录转换失败".into()));
+        }
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("page", &page.to_string())
             .append_pair("page_size", &page_size.to_string())
@@ -233,7 +284,7 @@ impl LmsApi {
             .map_err(Error::Unexpected)?;
         let address = Transport::address(&url, self.mode).map_err(Error::Unexpected)?;
         self.json(
-            self.transport
+            self.transport()?
                 .client
                 .put(address)
                 .timeout(FILE_TIMEOUT)
@@ -269,7 +320,7 @@ impl LmsApi {
                 .ok_or_else(|| Error::Unexpected("附件地址缺失".into()))?;
             let url = lms::media_url(location, self.mode).map_err(|_| Error::Expired)?;
             resp = self
-                .send(self.transport.client.get(url).timeout(FILE_TIMEOUT))
+                .send(self.transport()?.client.get(url).timeout(FILE_TIMEOUT))
                 .await?;
         }
         Self::check(resp.status())?;
@@ -284,14 +335,28 @@ impl LmsApi {
         Ok(bytes)
     }
 
+    async fn used_storage(&self) -> Result<u64> {
+        if let Some(core) = &self.core {
+            return core
+                .services()
+                .extension()
+                .drive()
+                .used_storage()
+                .await
+                .map_err(core_error);
+        }
+        super::json_u64(&self.get("/api/user/storage-used").await?["storage_used"])
+            .ok_or_else(|| Error::Unexpected("思源学堂未返回有效的已用空间".into()))
+    }
+
     pub(super) async fn storage(&self) -> Result<Value> {
         let (used, assigned, available) = tokio::try_join!(
-            self.get("/api/user/storage-used"),
+            self.used_storage(),
             self.get("/api/user/storage-assigned"),
             self.get("/api/user/available-storage")
         )?;
         Ok(
-            json!({"used":used["storage_used"],"assigned":assigned["storage_assigned"],"available":available["available_storage"]}),
+            json!({"used":used,"assigned":assigned["storage_assigned"],"available":available["available_storage"]}),
         )
     }
 
@@ -308,6 +373,37 @@ impl LmsApi {
 mod tests {
     use super::*;
     use reqwest::StatusCode;
+
+    #[test]
+    fn core_list_preserves_server_filter_and_order() {
+        let default = json!({"fileType":"all","sortPredicate":"created_at","reverse":true,"parentId":42,"keyword":"讲义"});
+        assert!(supports_core_list(&default));
+        for (key, value) in [
+            ("fileType", json!("image")),
+            ("sortPredicate", json!("name")),
+            ("reverse", json!(false)),
+        ] {
+            let mut custom = default.clone();
+            custom[key] = value;
+            assert!(!supports_core_list(&custom));
+        }
+    }
+
+    #[test]
+    fn core_failures_are_visible_and_never_trigger_cookie_replay() {
+        use xjtu_login_core::service::Error as ServiceError;
+        let error = core_error(ServiceError::Business {
+            operation: "目录",
+            code: 403,
+        });
+        assert!(matches!(error, Error::Unexpected(ref reason) if reason.contains("403")));
+        assert!(matches!(
+            core_error(ServiceError::Request(
+                xjtu_login_core::Error::SessionExpired
+            )),
+            Error::Unexpected(_)
+        ));
+    }
 
     #[test]
     fn write_preflight_requires_authenticated_profile_and_exact_student_number() {

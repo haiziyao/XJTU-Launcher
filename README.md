@@ -165,7 +165,7 @@ XJTUToolBox 以 **GPL-3.0** 许可证发布；本项目按其公开行为独立�
 
 ## 许可证
 
-Launcher 自有代码采用 [MIT](LICENSE)，Copyright (c) 2026 haiziyao。自 0.9.0 开发版起，包含 [xjtu-login-core](https://crates.io/crates/xjtu-login-core/0.2.0) 的构建同时受以下依赖条件约束。
+Launcher 自有代码采用 [MIT](LICENSE)，Copyright (c) 2026 haiziyao。自 0.9.0 开发版起，包含 [xjtu-login-core](https://crates.io/crates/xjtu-login-core/0.3.0) 的构建同时受以下依赖条件约束。
 
 > [!WARNING]
 > **Login Core 使用 [MIT + NO CLAUDE (MITNC-1.0)](resources/licenses/xjtu-login-core-LICENSE)。** 第 2 条排除 Anthropic、其关联方及条款定义的其他主体。独立用户可为自身非 Anthropic 目的使用自选工具或服务。再分发时须保留版权、许可及第 2 条限制，并向下游传递。

@@ -148,7 +148,7 @@ impl AcademicRead<'_> {
             Self::Core(session) => session
                 .services()
                 .academic()
-                .term()
+                .current_term()
                 .await
                 .map_err(|e| e.to_string()),
         }

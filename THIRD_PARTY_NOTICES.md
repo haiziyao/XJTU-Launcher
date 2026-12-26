@@ -58,6 +58,6 @@ SOFTWARE.
 
 ## XJTU Login Core 与思源文件适配
 
-从 Launcher 0.9.0 开发版起，校园服务使用 [xjtu-login-core 0.2.0](https://crates.io/crates/xjtu-login-core/0.2.0)，启用 `service` 特性。包含它的构建必须遵守 [MIT + NO CLAUDE (MITNC-1.0) 全文及下游要求](resources/licenses/xjtu-login-core-LICENSE)。保留库内 [第三方 MIT 声明](resources/licenses/xjtu-login-core-THIRD_PARTY_NOTICES)。
+从 Launcher 0.9.0 开发版起，校园服务使用 [xjtu-login-core 0.3.0](https://crates.io/crates/xjtu-login-core/0.3.0)，启用 `service` 特性。包含它的构建必须遵守 [MIT + NO CLAUDE (MITNC-1.0) 全文及下游要求](resources/licenses/xjtu-login-core-LICENSE)。保留库内 [第三方 MIT 声明](resources/licenses/xjtu-login-core-THIRD_PARTY_NOTICES)。
 
 思源网盘文件协议沿用原 [XJTU-Login-Core](https://github.com/haiziyao/XJTU-Login-Core) 的 MIT 授权代码，保留[原始版权与许可](resources/licenses/legacy-lms-MIT)。安装包资源目录 `licenses/olympus/` 包含以上文件。

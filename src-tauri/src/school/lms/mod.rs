@@ -214,8 +214,7 @@ impl Client {
         match self {
             Self::Core(session) => session
                 .services()
-                .site()
-                .lms()
+                .learning()
                 .activity(id)
                 .await
                 .map_err(|err| err.to_string()),
@@ -261,8 +260,7 @@ impl Client {
         let activities = match self {
             Self::Core(session) => session
                 .services()
-                .site()
-                .lms()
+                .learning()
                 .activities(course)
                 .await
                 .map_err(|err| err.to_string())?,
@@ -397,41 +395,40 @@ impl Client {
             .get("submit_by_group")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let path = if group {
-            let group_id = detail
-                .get("group_id")
-                .and_then(Value::as_u64)
-                .or_else(|| detail.pointer("/data/group_id").and_then(Value::as_u64))
-                .filter(|id| *id > 0)
-                .ok_or("这是一次小组作业，但思源学堂没有返回小组编号")?;
-            format!("/api/activities/{activity}/groups/{group_id}/submission_list")
-        } else {
-            let user = match self {
-                Self::Core(session) => {
-                    session
-                        .services()
-                        .site()
-                        .lms()
-                        .profile()
-                        .await
-                        .map_err(|err| err.to_string())?
-                        .id
-                }
-                Self::Saved { .. } => self
-                    .get("/api/profile")
-                    .await?
-                    .get("id")
-                    .and_then(Value::as_u64)
-                    .filter(|id| *id > 0)
-                    .ok_or("无法获取思源学堂用户编号")?,
-            };
-            format!("/api/activities/{activity}/students/{user}/submission_list")
+        let list = match self {
+            Self::Core(session) => session
+                .services()
+                .learning()
+                .submissions(activity)
+                .await
+                .map_err(|err| err.to_string())?,
+            Self::Saved { .. } => {
+                let path = if group {
+                    let group_id = detail
+                        .get("group_id")
+                        .and_then(Value::as_u64)
+                        .or_else(|| detail.pointer("/data/group_id").and_then(Value::as_u64))
+                        .filter(|id| *id > 0)
+                        .ok_or("这是一次小组作业，但思源学堂没有返回小组编号")?;
+                    format!("/api/activities/{activity}/groups/{group_id}/submission_list")
+                } else {
+                    let user = self
+                        .get("/api/profile")
+                        .await?
+                        .get("id")
+                        .and_then(Value::as_u64)
+                        .filter(|id| *id > 0)
+                        .ok_or("无法获取思源学堂用户编号")?;
+                    format!("/api/activities/{activity}/students/{user}/submission_list")
+                };
+                let mut value = self.get(&path).await?;
+                value
+                    .get_mut("list")
+                    .and_then(Value::as_array_mut)
+                    .map(std::mem::take)
+                    .ok_or("思源学堂提交记录格式已变化")?
+            }
         };
-        let value = self.get(&path).await?;
-        let list = value
-            .get("list")
-            .and_then(Value::as_array)
-            .ok_or("思源学堂提交记录格式已变化")?;
         Ok(json!({
             "activity": activity,
             "title": text(detail.get("title")),

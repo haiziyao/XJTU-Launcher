@@ -483,6 +483,21 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "reads public notices over the network with a synthetic account"]
+    async fn core_public_notices_require_no_login() {
+        use xjtu_login_core::service::{Channel, PublicServices};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let session = login.core_session(&snapshot).await.unwrap().unwrap();
+        let public = PublicServices::new();
+        let services = session.services();
+        for notices in [public.notices(), services.notices()] {
+            let rows = notices.latest(Channel::Dean).await.unwrap();
+            assert!(!rows.is_empty());
+        }
+    }
+
+    #[tokio::test]
     #[ignore = "anonymous network check against the undergraduate portal"]
     async fn core_anonymous_routes() {
         use xjtu_login_core::{AccessMode as Mode, AccessPolicy};

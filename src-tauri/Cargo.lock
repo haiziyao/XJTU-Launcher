@@ -6378,15 +6378,16 @@ dependencies = [
 
 [[package]]
 name = "xjtu-login-core"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92f6209123bdac3c4d822c08cbc602dd024a5e436a052efcbee88db9b33068d3"
+checksum = "84a41a067119a9c3eda82a4e1bf29a14caa53460d41b69a6025ac4f39d138259"
 dependencies = [
  "aes",
  "base64 0.22.1",
  "cfb-mode",
  "chrono",
  "hex",
+ "md-5",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",

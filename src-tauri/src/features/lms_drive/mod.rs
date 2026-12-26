@@ -134,11 +134,8 @@ where
     for renewed in [false, true] {
         let snapshot = login.snapshot().await?;
         login.ensure_current(&original).await?;
-        let result = match snapshot
-            .lms_cookies()
-            .ok_or(api::Error::Expired)
-            .and_then(|cookies| LmsApi::new(cookies, &snapshot.account))
-        {
+        let core = login.core_session(&snapshot).await?;
+        let result = match LmsApi::new(snapshot.lms_cookies(), &snapshot.account, core) {
             Ok(api) => {
                 let api = Arc::new(api);
                 let result = task(api.clone()).await;
@@ -391,7 +388,10 @@ pub(crate) async fn remote_children(api: &LmsApi, parent: u64) -> api::Result<Ve
         let parsed = parse_list_page(&value, page, PAGE_LIMIT);
         let count = parsed.items.len();
         items.extend(parsed.items);
-        if count < PAGE_LIMIT as usize || items.len() as u64 >= parsed.total || page >= 50 {
+        if count < PAGE_LIMIT as usize
+            || total_of(&value).is_some_and(|total| items.len() as u64 >= total)
+            || page >= 50
+        {
             break;
         }
         page += 1;
@@ -404,7 +404,9 @@ pub(crate) fn parse_list_page(value: &Value, page: u32, page_size: u32) -> Drive
         .into_iter()
         .filter_map(drive_item)
         .collect();
-    let total = total_of(value).unwrap_or(items.len() as u64);
+    let total = total_of(value).unwrap_or_else(|| {
+        u64::from(page.saturating_sub(1)) * u64::from(page_size) + items.len() as u64
+    });
     DrivePage {
         items,
         total,
@@ -1517,6 +1519,36 @@ pub(crate) async fn references_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_page_keeps_chunk_identity_and_unknown_total() {
+        use xjtu_login_core::service::{DriveItem as Item, DrivePage as Page};
+        let item = |id, name: &str| Item {
+            id,
+            name: name.into(),
+            size: Some(12),
+            parent_id: Some(42),
+            is_folder: false,
+        };
+        let raw = serde_json::to_value(Page {
+            page: 2,
+            page_size: 10,
+            total: None,
+            items: vec![
+                item(1, "报告.zip.manifest.txt"),
+                item(2, "报告.zip.part001.tar"),
+            ],
+        })
+        .unwrap();
+        assert_eq!(total_of(&raw), None);
+        let page = parse_list_page(&raw, 2, 10);
+        assert_eq!(page.total, 12);
+        let grouped = group_chunked(page.items);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].id, 1);
+        assert_eq!(grouped[0].parent_id, Some(42));
+        assert_eq!(grouped[0].kind, "chunked");
+    }
 
     #[test]
     fn parses_a_resource_list_with_total() {
