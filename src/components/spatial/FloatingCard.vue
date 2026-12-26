@@ -54,15 +54,16 @@ let origX = 0;
 let origY = 0;
 let moved = false;
 
-const springTransition = computed(() =>
+const spring = { type: 'spring' as const, stiffness: 320, damping: 25, mass: 0.85 };
+
+// Only the transition out of the initial state should wait for the card's turn.
+const initialState = computed(() =>
   props.reducedMotion
-    ? { duration: 0 }
+    ? { opacity: 1, scale: 1 }
     : {
-        type: 'spring' as const,
-        stiffness: 320,
-        damping: 25,
-        mass: 0.85,
-        delay: Math.min(props.order * 0.055, 0.38),
+        opacity: 0,
+        scale: 0.72,
+        transition: { out: { ...spring, delay: Math.min(props.order * 0.055, 0.38) } },
       },
 );
 
@@ -147,11 +148,11 @@ onBeforeUnmount(stopDragListeners);
         !bare && shape,
         { 'is-bare': bare, 'is-dragging-card': dragging },
       ]"
-      :initial="reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.72 }"
-      :animate="{ opacity: 1, scale: dragging ? 1.04 : 1 }"
+      :initial="initialState"
+      :animate="{ opacity: 1, scale: dragging ? 1.04 : 1, y: 0 }"
       :while-hover="hoverState"
       :while-press="pressState"
-      :transition="springTransition"
+      :transition="reducedMotion ? { duration: 0 } : spring"
     >
       <button
         v-if="editing && removable"
