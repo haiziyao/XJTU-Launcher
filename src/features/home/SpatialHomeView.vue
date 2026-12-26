@@ -100,6 +100,8 @@ const { todos, todosLoading, todosError, exams, examsLoading, refreshAll } = use
 );
 
 const editing = ref(false);
+const menuTrigger = ref<HTMLButtonElement | null>(null);
+const menuOffscreen = ref(false);
 const noticePopoverOpen = ref(false);
 const noticeFilter = ref('all');
 const hoveredDateKey = ref<string | null>(null);
@@ -150,6 +152,22 @@ watch(editing, (isEditing) => {
     cancelCalendarClose();
     hoveredDateKey.value = null;
   }
+});
+
+// Dragging the actions card or shrinking the window can put the only exit out of reach.
+watch(menuTrigger, (button, _, onCleanup) => {
+  menuOffscreen.value = false;
+  if (!button || typeof IntersectionObserver === 'undefined') return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const entry = entries.at(-1);
+      if (entry && menuTrigger.value === button)
+        menuOffscreen.value = entry.intersectionRatio < 0.5;
+    },
+    { threshold: 0.5 },
+  );
+  observer.observe(button);
+  onCleanup(() => observer.disconnect());
 });
 
 const reducedMotion = computed(() => props.config.reduceMotion || prefersReducedMotion.value);
@@ -666,6 +684,7 @@ const MODE_TABS = [
             <span>问 Agent</span>
           </Motion>
           <button
+            ref="menuTrigger"
             type="button"
             class="sp-dots-trigger"
             :class="{ active: editing }"
@@ -1242,9 +1261,9 @@ const MODE_TABS = [
       </FloatingCard>
     </div>
 
-    <!-- Fallback corner trigger when Actions widget is hidden -->
+    <!-- Keep the settings reachable even if the actions card is hidden or outside the window. -->
     <button
-      v-if="!widgetOf('actions').enabled || editing"
+      v-if="!widgetOf('actions').enabled || menuOffscreen || editing"
       type="button"
       class="sp-studio-fab"
       :class="{ active: editing }"
