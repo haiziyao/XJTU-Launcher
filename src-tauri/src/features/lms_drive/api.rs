@@ -374,6 +374,57 @@ mod tests {
     use super::*;
     use reqwest::StatusCode;
 
+    /// Explicitly opt in with a named test profile. A new Core session exercises
+    /// authentication without printing personal data or writing to the drive.
+    #[tokio::test]
+    #[ignore = "requires a signed-in XJTU_LAUNCHER_PROFILE with a saved password"]
+    async fn live_core_profile_and_drive_reads() -> std::result::Result<(), String> {
+        crate::storage::init_profile()?;
+        let profile = crate::storage::profile().ok_or("需要指定验收 profile")?;
+        let home = std::env::home_dir()
+            .ok_or("找不到用户目录")?
+            .join(format!(".xjtu-launcher-{profile}"));
+        if !home.is_dir() {
+            return Err("验收目录不存在".into());
+        }
+        crate::vault::initialize(home.clone())?;
+        let login = crate::context::LoginContext::bootstrap(home.join("state/campus-accounts.enc"));
+        let snapshot = login.snapshot().await?;
+        let core = login
+            .core_session(&snapshot)
+            .await?
+            .ok_or("验收账号没有保存密码")?;
+        core.services()
+            .profile()
+            .student()
+            .await
+            .map_err(|e| e.to_string())?;
+        let client = lms::Client::Core(core.clone());
+        let courses = client.courses().await?;
+        if let Some(id) = courses["courses"][0]["id"].as_u64() {
+            core.services()
+                .learning()
+                .activities(id)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        let api = LmsApi::new(None, &snapshot.account, Some(core)).map_err(|e| e.to_string())?;
+        for (page, keyword) in [(1, ""), (2, ""), (1, "pdf")] {
+            let conditions = json!({
+                "fileType":"all", "sortPredicate":"created_at", "reverse":true,
+                "parentId":0, "keyword":keyword
+            });
+            let data = api
+                .resources(page, 10, &conditions)
+                .await
+                .map_err(|e| e.to_string())?;
+            let parsed = super::super::parse_list_page(&data, page, 10);
+            assert_eq!(parsed.items.len(), super::super::list_values(&data).len());
+        }
+        api.used_storage().await.map_err(|e| e.to_string())?;
+        login.ensure_current(&snapshot).await
+    }
+
     #[test]
     fn core_list_preserves_server_filter_and_order() {
         let default = json!({"fileType":"all","sortPredicate":"created_at","reverse":true,"parentId":42,"keyword":"讲义"});
