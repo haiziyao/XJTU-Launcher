@@ -96,4 +96,6 @@ v0.5.2 上线时逐个文件与 GitHub Release 的 `sha256` 比对通过；从�
 
 未来 Agent 有实际运行任务后，必须把任务锁接入更新前检查，不能宣称目前已经覆盖尚不存在的 Agent 运行时。
 
-参考：Tauri Updater 官方文档与 `tauri-apps/tauri-action` 官方 README。未使用真实发布包进行跨版本安装，Windows 安装行为仍需 Windows 实机验收。
+2026-12-26 在 Apple 芯片 Mac 的独立目录中，使用 0.8.2 正式包自动检查、下载并安装了 0.9.0。选择「稍后」退出并手动重开，侧栏偏好保留。更新器内的「重新启动」按钮和 Windows 用户真机升级仍待验证。详见[验收清单](../../acceptance_list.md#桌面端与插件)。
+
+参考资料包括 Tauri Updater 官方文档与 `tauri-apps/tauri-action` 官方 README。
