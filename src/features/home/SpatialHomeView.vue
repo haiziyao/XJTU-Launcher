@@ -625,11 +625,7 @@ const MODE_TABS = [
             :transition="{ type: 'spring', stiffness: 420, damping: 22 }"
             @click="openDockItem(item)"
           >
-            <SpatialAppIcon
-              :kind="item.iconKind"
-              :entry-name="item.iconName"
-              :size="46"
-            />
+            <SpatialAppIcon :kind="item.iconKind" :entry-name="item.iconName" :size="46" />
             <span v-if="item.badge" class="sp-dock-badge" :class="`tone-${item.badgeTone}`">
               {{ item.badge }}
             </span>
