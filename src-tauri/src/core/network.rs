@@ -8,7 +8,8 @@ use url::Url;
 
 const VPN_HOST: &str = "webvpn.xjtu.edu.cn";
 const VPN_KEY: &[u8; 16] = b"wrdvpnisthebest!";
-pub const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) XJTU-Launcher/0.1 Safari/537.36";
+/// Keep the campus backend identity stable across Launcher and Login Core releases.
+pub const USER_AGENT: &str = "xjtu-login-core";
 
 /// Campus web pages run in a real browser engine; a launcher token in the UA
 /// makes sites such as TronClass reject the page as an unsupported browser.
@@ -115,6 +116,7 @@ pub fn vpn_url(url: &Url) -> Result<Url, String> {
 /// use it to tell an authenticated VPN from a rejected one.
 pub fn webvpn_host(url: &Url) -> bool {
     let mapped = url.path().starts_with("/https/")
+        || url.path().starts_with("/https-")
         || url.path().starts_with("/http/")
         || url.path().starts_with("/http-");
     url.scheme() == "https"
@@ -335,40 +337,12 @@ pub fn original_url(url: &Url) -> Result<Url, String> {
     if url.host_str() != Some(VPN_HOST) {
         return Ok(url.clone());
     }
-    let path = url.path();
-    if !path.starts_with("/https/") && !path.starts_with("/http/") && !path.starts_with("/http-") {
-        // The WebVPN portal's own pages are not mapped campus addresses.
-        return Ok(url.clone());
-    }
-    // `/https/<key+host>/<path>` or `/http-<port>/<key+host>/<path>`.
-    let mut parts = url.path().splitn(4, '/');
-    let _leading = parts.next();
-    let segment = parts.next().ok_or("VPN 地址格式不受支持")?;
-    let encoded = parts.next().ok_or("VPN 地址格式不受支持")?;
-    if !matches!(segment, "https" | "http") && !segment.starts_with("http-") {
+    // Login Core owns WebVPN decoding. The Launcher still decides which
+    // logical destinations are allowed to receive a campus request.
+    let ordinary = xjtu_login_core::logical_url(url).map_err(|_| "VPN 地址格式不受支持")?;
+    if ordinary == *url && !webvpn_host(url) {
         return Err("VPN 地址格式不受支持".into());
     }
-    if !encoded.starts_with(&hex::encode(VPN_KEY)) {
-        return Err("VPN 地址格式不受支持".into());
-    }
-    let mut host = hex::decode(&encoded[32..]).map_err(|_| "VPN 地址格式不受支持")?;
-    cfb_mode::Decryptor::<aes::Aes128>::new(VPN_KEY.into(), VPN_KEY.into()).decrypt(&mut host);
-    let host = String::from_utf8(host).map_err(|_| "VPN 地址格式不受支持")?;
-    let (scheme, port) = if let Some(port) = segment.strip_prefix("http-") {
-        if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err("VPN 地址格式不受支持".into());
-        }
-        ("http", format!(":{port}"))
-    } else {
-        (segment, String::new())
-    };
-    let mut ordinary = Url::parse(&format!(
-        "{scheme}://{host}{port}/{}",
-        parts.next().unwrap_or_default()
-    ))
-    .map_err(|_| "VPN 地址格式不受支持")?;
-    ordinary.set_query(url.query());
-    ordinary.set_fragment(url.fragment());
     if !trusted(&ordinary) && !service_http(&ordinary) && gmis_callback(&ordinary).is_none() {
         return Err("VPN 目标地址不受支持".into());
     }
@@ -744,6 +718,16 @@ mod tests {
         }
     }
     #[test]
+    fn decoded_vpn_target_still_needs_launcher_approval() {
+        let foreign = Url::parse("https://outside.example/path").unwrap();
+        let mapped = encode_vpn_url(&foreign).unwrap();
+        assert_eq!(xjtu_login_core::logical_url(&mapped).unwrap(), foreign);
+        assert_eq!(original_url(&mapped).unwrap_err(), "VPN 目标地址不受支持");
+        let invalid = Url::parse("https://webvpn.xjtu.edu.cn/https/invalid/path").unwrap();
+        assert!(original_url(&invalid).is_err());
+    }
+
+    #[test]
     fn the_portal_page_is_distinct_from_mapped_campus_sites() {
         assert!(webvpn_host(
             &Url::parse("https://webvpn.xjtu.edu.cn/login?cas_login=true").unwrap()
@@ -761,6 +745,7 @@ mod tests {
         let portal = Url::parse("https://webvpn.xjtu.edu.cn/login?cas_login=true").unwrap();
         assert_eq!(original_url(&portal).unwrap(), portal);
         for bad in [
+            "https://webvpn.xjtu.edu.cn/https-8443/77726476/login",
             "http://webvpn.xjtu.edu.cn/login",
             "https://webvpn.xjtu.edu.cn.evil.test/login",
             "https://u:p@webvpn.xjtu.edu.cn/login",

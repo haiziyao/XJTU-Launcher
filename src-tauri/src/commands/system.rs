@@ -45,3 +45,12 @@ pub(crate) fn entry_icons(window: WebviewWindow, app: tauri::AppHandle) -> icons
     }
     icons::load(&app).unwrap_or_default()
 }
+
+#[tauri::command]
+pub(crate) fn cache_read(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    key: String,
+) -> Result<Option<serde_json::Value>, String> {
+    crate::core::cache::cache_read(app, window, key)
+}

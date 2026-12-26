@@ -72,21 +72,25 @@ const updated = computed(() =>
   min-width: 0;
 }
 .section-heading h2 {
+  color: var(--canvas-text);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  text-shadow: var(--canvas-text-shadow);
   white-space: nowrap;
 }
 .section-subtitle {
-  color: var(--text-secondary);
+  color: var(--canvas-text-secondary);
   font-size: 12px;
+  text-shadow: var(--canvas-text-shadow);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .section-updated {
-  color: var(--text-tertiary);
+  color: var(--canvas-text-tertiary);
   font-size: 11.5px;
+  text-shadow: var(--canvas-text-shadow);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

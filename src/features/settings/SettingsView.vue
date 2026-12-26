@@ -14,8 +14,12 @@ import { DEFAULT_SIDEBAR_WIDTH } from '../../shared/domain';
 import {
   ACCENT_PRESETS,
   WALLPAPER_MODES,
+  WALLPAPER_TEXT_BACKDROPS,
+  WALLPAPER_TEXT_TONES,
   normalizeAccent,
   normalizeWallpaperDisplay,
+  normalizeWallpaperTextBackdrop,
+  normalizeWallpaperTextTone,
   wallpaperMode,
   wallpaperPanelOpacity,
 } from '../appearance/theme';
@@ -51,12 +55,38 @@ const currentPet = computed(() => normalizePet(props.config.pet));
 // The wallpaper preset also drives the top-right switch on the main window.
 const wallpaperDisplay = computed(() => normalizeWallpaperDisplay(props.config.wallpaperDisplay));
 const wallpaperTabs = WALLPAPER_MODES.map((mode) => ({ id: mode.id, title: mode.label }));
+const wallpaperTextTone = computed(() =>
+  normalizeWallpaperTextTone(props.config.wallpaperTextTone),
+);
+const wallpaperTextToneTabs = WALLPAPER_TEXT_TONES.map((item) => ({
+  id: item.id,
+  title: item.label,
+}));
+const wallpaperTextBackdrop = computed(() =>
+  normalizeWallpaperTextBackdrop(props.config.wallpaperTextBackdrop),
+);
+const wallpaperTextBackdropTabs = WALLPAPER_TEXT_BACKDROPS.map((item) => ({
+  id: item.id,
+  title: item.label,
+}));
 const wallpaperPanel = computed(() =>
   wallpaperPanelOpacity(props.config.wallpaperPanel, wallpaperMode(wallpaperDisplay.value)),
 );
 function setWallpaperDisplay(id: string) {
   const next = normalizeWallpaperDisplay(id);
   if (next !== wallpaperDisplay.value) emit('update', { ...props.config, wallpaperDisplay: next });
+}
+function setWallpaperTextTone(id: string) {
+  const next = normalizeWallpaperTextTone(id);
+  if (next !== wallpaperTextTone.value) {
+    emit('update', { ...props.config, wallpaperTextTone: next });
+  }
+}
+function setWallpaperTextBackdrop(id: string) {
+  const next = normalizeWallpaperTextBackdrop(id);
+  if (next !== wallpaperTextBackdrop.value) {
+    emit('update', { ...props.config, wallpaperTextBackdrop: next });
+  }
 }
 function setWallpaperPanel(value: number) {
   if (!Number.isFinite(value)) return;
@@ -164,6 +194,30 @@ const sections = [
                   label="壁纸显示样式"
                   compact
                   @update:model-value="setWallpaperDisplay"
+                />
+              </SettingRow>
+              <SettingRow
+                title="壁纸文字颜色"
+                description="仅调整直接压在壁纸上的标题、标签与分组名；卡片内文字保持深色"
+              >
+                <SegmentedTabs
+                  :model-value="wallpaperTextTone"
+                  :tabs="wallpaperTextToneTabs"
+                  label="壁纸文字颜色"
+                  compact
+                  @update:model-value="setWallpaperTextTone"
+                />
+              </SettingRow>
+              <SettingRow
+                title="标题护字样式"
+                description="柔光羽化无边框过渡；磨砂底托为标题与分组加轻毛玻璃底；自动在花图时切到磨砂底托"
+              >
+                <SegmentedTabs
+                  :model-value="wallpaperTextBackdrop"
+                  :tabs="wallpaperTextBackdropTabs"
+                  label="标题护字样式"
+                  compact
+                  @update:model-value="setWallpaperTextBackdrop"
                 />
               </SettingRow>
               <SettingRow

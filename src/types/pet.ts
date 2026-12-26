@@ -29,4 +29,5 @@ export interface PetPluginSettings {
   sources: string[];
   position: [number, number] | null;
 }
-export type PetState = 'idle' | 'checking' | 'ok' | 'warn';
+export type PetState =
+  'idle' | 'sleepy' | 'checking' | 'ok' | 'vpn' | 'classSoon' | 'update' | 'warn' | 'happy';

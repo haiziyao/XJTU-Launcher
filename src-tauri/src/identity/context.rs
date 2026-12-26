@@ -10,6 +10,7 @@
 //! takes a per-service flight (see [`LoginContext::flight`]); the first caller
 //! logs in, later callers see the bumped revision and skip the duplicate login.
 
+pub(crate) use super::core_session::CoreSession;
 use crate::identity::accounts::{self, Account, Book, Profile, SiteSession};
 use crate::network::AccessMode;
 use std::{
@@ -28,6 +29,18 @@ use zeroize::Zeroizing;
 pub(crate) struct Snapshot {
     pub(crate) account: Account,
     pub(crate) generation: u64,
+}
+
+impl Snapshot {
+    pub(crate) fn lms_cookies(&self) -> Option<&str> {
+        self.account
+            .sites
+            .get("lms")?
+            .cookies
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    }
 }
 
 /// Everything a service needs to sign in again with the saved password.
@@ -52,6 +65,7 @@ pub(crate) struct LoginContext {
     /// unavailable instead of silently showing "not logged in".
     load_error: Mutex<Option<String>>,
     generation: AtomicU64,
+    core: Mutex<Option<CoreSession>>,
     /// Bumped whenever a service session is replaced; auto-renewal uses it to
     /// skip a second login that a queued request no longer needs.
     revisions: Mutex<HashMap<String, u64>>,
@@ -73,6 +87,7 @@ impl LoginContext {
             active_id: std::sync::RwLock::new(active_id),
             load_error: Mutex::new(error),
             generation: AtomicU64::new(0),
+            core: Mutex::new(None),
             revisions: Mutex::new(HashMap::new()),
             flights: Mutex::new(HashMap::new()),
         }
@@ -99,6 +114,7 @@ impl LoginContext {
             active_id: std::sync::RwLock::new(None),
             load_error: Mutex::new(Some(error)),
             generation: AtomicU64::new(0),
+            core: Mutex::new(None),
             revisions: Mutex::new(HashMap::new()),
             flights: Mutex::new(HashMap::new()),
         }
@@ -168,6 +184,62 @@ impl LoginContext {
         })
     }
 
+    fn current<'a>(&self, book: &'a Book, snapshot: &Snapshot) -> Result<&'a Account, String> {
+        book.active()
+            .filter(|account| {
+                account.id == snapshot.account.id && self.generation() == snapshot.generation
+            })
+            .ok_or_else(|| "账号已切换，请重新打开".to_string())
+    }
+
+    pub(crate) async fn ensure_current(&self, snapshot: &Snapshot) -> Result<(), String> {
+        let book = self.book.read().await;
+        self.current(&book, snapshot).map(|_| ())
+    }
+
+    pub(crate) async fn core_session(
+        &self,
+        snapshot: &Snapshot,
+    ) -> Result<Option<CoreSession>, String> {
+        // Read credentials from the live book, never from a retained snapshot.
+        let cached = || self.core.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        {
+            let book = self.book.read().await;
+            let account = self.current(&book, snapshot)?;
+            if account.password.is_none() {
+                return Ok(None);
+            }
+            if let Some(session) = cached() {
+                return Ok(Some(session));
+            }
+        }
+        let _flight = self.flight("login-core").await;
+        let account = {
+            let book = self.book.read().await;
+            let account = self.current(&book, snapshot)?;
+            if let Some(session) = cached() {
+                return Ok(Some(session));
+            }
+            account.clone()
+        };
+        // Device name resolution may invoke scutil on macOS.
+        let session = tokio::task::spawn_blocking(move || CoreSession::new(&account))
+            .await
+            .map_err(|_| "校园登录上下文初始化失败")??;
+        let book = self.book.read().await;
+        self.current(&book, snapshot)?;
+        *self.core.lock().unwrap_or_else(|e| e.into_inner()) = session.clone();
+        Ok(session)
+    }
+
+    // Called under the book write lock after a successful durable write.
+    fn invalidate_session(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(session) = self.core.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            session.ctx.forget_password();
+        }
+    }
+
     pub(crate) async fn account(&self, id: &str) -> Option<Account> {
         self.book
             .read()
@@ -202,15 +274,21 @@ impl LoginContext {
 
     /// Mutates the whole book atomically: the new value is only visible (and
     /// only replaces the file) after it passed validation and the save.
-    pub(crate) async fn mutate_book<F, T>(&self, f: F) -> Result<T, String>
+    async fn mutate_book<F, T>(&self, expected_generation: Option<u64>, f: F) -> Result<T, String>
     where
-        F: FnOnce(&mut Book) -> Result<T, String>,
+        F: FnOnce(&mut Book) -> Result<(T, bool), String>,
     {
         self.ensure_available()?;
         let mut guard = self.book.write().await;
+        if expected_generation.is_some_and(|expected| expected != self.generation()) {
+            return Err("账号已切换，请重新打开".into());
+        }
         let mut next = (*guard).clone();
-        let value = f(&mut next)?;
+        let (value, invalidate) = f(&mut next)?;
         accounts::save(&self.path, &next)?;
+        if invalidate {
+            self.invalidate_session();
+        }
         self.sync_active_id(&next);
         *guard = next;
         self.note_error();
@@ -270,47 +348,73 @@ impl LoginContext {
     /// Adds or updates an account after an interactive login and invalidates
     /// every in-flight request from the previous active account.
     pub(crate) async fn upsert(&self, account: Account) -> Result<Profile, String> {
-        let profile = self.mutate_book(|book| book.upsert(account)).await?;
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        Ok(profile)
-    }
-
-    pub(crate) async fn switch(&self, account_id: &str) -> Result<(), String> {
-        self.mutate_book(|book| book.select(account_id)).await?;
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-
-    /// Returns whether the removed account was the active one.
-    pub(crate) async fn remove(&self, account_id: &str) -> Result<bool, String> {
-        let was_active = self
-            .mutate_book(|book| {
-                let was_active = book.active_id.as_deref().is_some_and(|id| id == account_id);
-                book.remove(account_id)?;
-                Ok(was_active)
-            })
-            .await?;
-        if was_active {
-            self.generation.fetch_add(1, Ordering::SeqCst);
-        }
-        Ok(was_active)
-    }
-
-    pub(crate) async fn forget_password(&self, account_id: &str) -> Result<(), String> {
-        self.mutate_book(|book| book.forget_password(account_id))
+        self.mutate_book(None, |book| Ok((book.upsert(account)?, true)))
             .await
     }
 
+    pub(crate) async fn renew_account(
+        &self,
+        generation: u64,
+        mut account: Account,
+    ) -> Result<(), String> {
+        self.mutate_book(Some(generation), |book| {
+            let active = book.active().ok_or("账号已切换，请重新打开")?;
+            if active.username != account.username
+                || active.degree != account.degree
+                || matches!((&active.student_id, &account.student_id), (Some(a),Some(b)) if a != b)
+            {
+                return Err("校园账号身份不一致，已拒绝续期".into());
+            }
+            // Merge under the write lock. A parallel service refresh may have
+            // updated its cookies while CAS was pending.
+            account.sites = active.sites.clone();
+            account.direct_cookies = account
+                .direct_cookies
+                .or_else(|| active.direct_cookies.clone());
+            account.webvpn_cookies = account
+                .webvpn_cookies
+                .or_else(|| active.webvpn_cookies.clone());
+            account.password = active.password.clone();
+            account.student_id = account.student_id.or_else(|| active.student_id.clone());
+            book.upsert(account)?;
+            Ok(((), true))
+        })
+        .await
+    }
+
+    pub(crate) async fn switch(&self, account_id: &str) -> Result<(), String> {
+        self.mutate_book(None, |book| {
+            book.select(account_id)?;
+            Ok(((), true))
+        })
+        .await
+    }
+
+    pub(crate) async fn remove(&self, account_id: &str) -> Result<bool, String> {
+        self.mutate_book(None, |book| {
+            let active = book.active_id.as_deref() == Some(account_id);
+            book.remove(account_id)?;
+            Ok((active, active))
+        })
+        .await
+    }
+
+    pub(crate) async fn forget_password(&self, account_id: &str) -> Result<(), String> {
+        self.mutate_book(None, |book| {
+            book.forget_password(account_id)?;
+            Ok(((), book.active_id.as_deref() == Some(account_id)))
+        })
+        .await
+    }
+
     pub(crate) async fn logout(&self) -> Result<(), String> {
-        self.mutate_book(|book| {
+        self.mutate_book(None, |book| {
             if let Some(id) = book.active_id.clone() {
                 book.remove(&id)?;
             }
-            Ok(())
+            Ok(((), true))
         })
-        .await?;
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+        .await
     }
 
     /// Serializes sign-ins for one service. The returned guard must be held
@@ -325,5 +429,148 @@ impl LoginContext {
             Err(_) => Arc::new(tokio::sync::Mutex::new(())),
         };
         lock.lock_owned().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::SavedPassword;
+
+    // Keep tests independent of the OS credential vault.
+    async fn signed_in(username: &str) -> LoginContext {
+        let login = LoginContext::unavailable("unused".into());
+        let mut book = login.book.write().await;
+        book.upsert(Account {
+            id: uuid::Uuid::new_v4().to_string(),
+            username: username.into(),
+            degree: "undergraduate".into(),
+            name: None,
+            student_id: None,
+            avatar: None,
+            mode: AccessMode::Direct,
+            token: "test".into(),
+            cookies: "[]".into(),
+            direct_cookies: None,
+            webvpn_cookies: None,
+            sites: Default::default(),
+            password: Some(SavedPassword("test".into())),
+        })
+        .unwrap();
+        drop(book);
+        login
+    }
+
+    #[tokio::test]
+    async fn core_requester_respects_policy_before_network_io() {
+        use xjtu_login_core::{AccessMode as Mode, AccessPolicy};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let mut session = login.core_session(&snapshot).await.unwrap().unwrap();
+        assert!(matches!(session.policy, AccessPolicy::Auto));
+        for (policy, expected) in [
+            (AccessPolicy::Direct, Mode::Direct),
+            (AccessPolicy::WebVpn, Mode::WebVpn),
+            (AccessPolicy::Auto, Mode::Direct),
+        ] {
+            session.policy = policy;
+            let hint = session
+                .requester()
+                .mode_for(crate::school::JWXT_ENTRY)
+                .await;
+            assert_eq!(hint.unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "reads public notices over the network with a synthetic account"]
+    async fn core_public_notices_require_no_login() {
+        use xjtu_login_core::service::{Channel, PublicServices};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let session = login.core_session(&snapshot).await.unwrap().unwrap();
+        let public = PublicServices::new();
+        let services = session.services();
+        for notices in [public.notices(), services.notices()] {
+            let rows = notices.latest(Channel::Dean).await.unwrap();
+            assert!(!rows.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "anonymous network check against the undergraduate portal"]
+    async fn core_anonymous_routes() {
+        use xjtu_login_core::{AccessMode as Mode, AccessPolicy};
+        let login = signed_in("alias").await;
+        let snapshot = login.snapshot().await.unwrap();
+        let mut session = login.core_session(&snapshot).await.unwrap().unwrap();
+        let mut failures = 0;
+        for policy in [
+            AccessPolicy::Direct,
+            AccessPolicy::WebVpn,
+            AccessPolicy::Auto,
+        ] {
+            session.ctx.clear_route_preferences();
+            session.policy = policy;
+            let start = std::time::Instant::now();
+            let result = session
+                .requester()
+                .auto_login(false)
+                .get(crate::school::JWXT_ENTRY)
+                .send()
+                .await;
+            let elapsed = start.elapsed();
+            let Ok(response) = result else {
+                eprintln!("{policy:?}: no response, {elapsed:?}");
+                failures += 1;
+                continue;
+            };
+            let mode = response.extensions().get::<Mode>().copied();
+            let status = response.status();
+            eprintln!("{policy:?}: {mode:?}, {status}, {elapsed:?}");
+            if !matches!(
+                (policy, mode),
+                (AccessPolicy::Direct, Some(Mode::Direct))
+                    | (AccessPolicy::WebVpn, Some(Mode::WebVpn))
+                    | (AccessPolicy::Auto, Some(_))
+            ) || !(status.is_success() || status.is_redirection())
+            {
+                failures += 1;
+            }
+        }
+        assert_eq!(failures, 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_reads_share_identity_but_reauthentication_starts_fresh() {
+        let login = signed_in("alias").await;
+        let old = login.snapshot().await.unwrap();
+        let (a, b) = tokio::join!(login.core_session(&old), login.core_session(&old));
+        let a = a.unwrap().unwrap();
+        let b = b.unwrap().unwrap();
+        a.ctx.check_student_number("001").unwrap();
+        assert!(b.ctx.check_student_number("002").is_err());
+        login.invalidate_session();
+        assert!(login.ensure_current(&old).await.is_err());
+        assert!(login.core_session(&old).await.is_err());
+        let new = login.snapshot().await.unwrap();
+        let c = login.core_session(&new).await.unwrap().unwrap();
+        assert_eq!(a.ctx.visitor_id(), c.ctx.visitor_id());
+        c.ctx.check_student_number("002").unwrap();
+    }
+
+    #[tokio::test]
+    async fn snapshot_cannot_restore_a_forgotten_password_or_override_student_id() {
+        let login = signed_in("001").await;
+        let old = login.snapshot().await.unwrap();
+        login.book.write().await.accounts[0].student_id = Some("002".into());
+        assert!(login.core_session(&old).await.is_err());
+        login
+            .book
+            .write()
+            .await
+            .forget_password(&old.account.id)
+            .unwrap();
+        assert!(login.core_session(&old).await.unwrap().is_none());
     }
 }

@@ -51,27 +51,29 @@ function key(event: KeyboardEvent, index: number) {
   gap: 10px;
   margin-bottom: 30px;
   padding: 0 0 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--canvas-border);
 }
 button {
   padding: 6px 12px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--canvas-text-secondary);
+  text-shadow: var(--canvas-text-shadow);
   transition:
     background var(--duration-fast) ease,
     color var(--duration) ease;
 }
 button:hover:not(.active) {
   background: var(--accent-wash);
-  color: var(--text);
+  color: var(--canvas-text);
 }
 /* The selected pill keeps the opaque tint: a translucent one lets the
    wallpaper pattern show through the label. */
 button.active {
   background: var(--accent-soft);
   color: var(--accent);
+  text-shadow: none;
 }
 button:active {
   transform: scale(0.98);

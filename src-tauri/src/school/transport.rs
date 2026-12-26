@@ -101,36 +101,7 @@ impl Client {
         table: &str,
         data: &[(String, String)],
     ) -> Result<Vec<Value>, String> {
-        let mut result = Vec::new();
-        let mut previous = None;
-        for page in 1..=100 {
-            let mut fields = data.to_vec();
-            fields.extend([
-                ("pageSize".into(), "100".into()),
-                ("pageNumber".into(), page.to_string()),
-            ]);
-            let value = self.post(path, &fields).await?;
-            let batch = rows(&value, table)?;
-            let total = value["datas"][table]["totalSize"].as_u64().or_else(|| {
-                value["datas"][table]["totalSize"]
-                    .as_str()
-                    .and_then(|v| v.parse().ok())
-            });
-            let fingerprint = serde_json::to_string(&batch).map_err(|_| "教务分页格式无效")?;
-            if previous.as_ref() == Some(&fingerprint) && !batch.is_empty() {
-                return Err("教务系统重复返回同一页，已停止查询".into());
-            }
-            previous = Some(fingerprint);
-            let count = batch.len();
-            result.extend(batch);
-            if total.is_some_and(|n| result.len() as u64 >= n)
-                || count == 0
-                || (total.is_none() && count < 100)
-            {
-                return Ok(result);
-            }
-        }
-        Err("教务数据超出单次查询范围，请缩小学期或课程范围".into())
+        AcademicRead::Saved(self).paged(path, table, data).await
     }
     pub async fn student_role(&self) -> Result<(), String> {
         let user = self
@@ -160,6 +131,115 @@ impl Client {
         required(result.first().ok_or("教务系统未提供当前学期")?, "DM")
     }
 }
+
+/// Only the two read-only academic record queries use the Core transport.
+/// Existing role switches and evaluation submissions stay on their own session.
+pub(super) enum AcademicRead<'a> {
+    Saved(&'a Client),
+    Core(&'a crate::context::CoreSession),
+}
+
+pub(super) const CAMPUS_CODES: &str = "/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do";
+
+impl AcademicRead<'_> {
+    pub(super) async fn term(&self) -> Result<String, String> {
+        match self {
+            Self::Saved(client) => client.term().await,
+            Self::Core(session) => session
+                .services()
+                .academic()
+                .current_term()
+                .await
+                .map_err(|e| e.to_string()),
+        }
+    }
+
+    pub(super) async fn campus_codes(&self) -> Result<Vec<Value>, String> {
+        rows(&self.read_page(CAMPUS_CODES, &[]).await?, "code")
+    }
+
+    async fn read_page(&self, path: &str, data: &[(String, String)]) -> Result<Value, String> {
+        let session = match self {
+            Self::Saved(client) => return client.post(path, data).await,
+            Self::Core(session) => session,
+        };
+        // These read-only endpoints use POST. Never retry arbitrary
+        // form submissions or replay a request on a transport failure.
+        if !matches!(
+            path,
+            CAMPUS_CODES
+                | "/jwapp/sys/cjcx/modules/cjcx/xscjcx.do"
+                | "/jwapp/sys/studentWdksapApp/modules/wdksap/wdksap.do"
+        ) {
+            return Err("此教务接口不支持只读查询".into());
+        }
+        let requester = session.requester();
+        let url = format!("{BASE}{path}");
+        let page = || {
+            requester
+                .post(&url)
+                .header("Referer", ENTRY)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .form(data)
+                .send()
+        };
+        let mut response = page().await.map_err(|e| e.to_string())?;
+        use xjtu_login_core::{AccessMode, AuthState, Service};
+        let expired_redirect = response.status().is_redirection()
+            && response
+                .extensions()
+                .get::<AccessMode>()
+                .is_some_and(|&mode| {
+                    session.ctx.auth_state(mode, Service::Jwxt) == AuthState::Expired
+                        || (mode == AccessMode::WebVpn
+                            && session.ctx.gateway_state() == AuthState::Expired)
+                });
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED || expired_redirect {
+            // Core invalidated this session. It does not replay POST itself.
+            response = page().await.map_err(|e| e.to_string())?;
+        }
+        decode(response).await
+    }
+
+    pub async fn paged(
+        &self,
+        path: &str,
+        table: &str,
+        data: &[(String, String)],
+    ) -> Result<Vec<Value>, String> {
+        let mut result = Vec::new();
+        let mut previous = None;
+        for page in 1..=100 {
+            let mut fields = data.to_vec();
+            fields.extend([
+                ("pageSize".into(), "100".into()),
+                ("pageNumber".into(), page.to_string()),
+            ]);
+            let value = self.read_page(path, &fields).await?;
+            let batch = rows(&value, table)?;
+            let total = value["datas"][table]["totalSize"].as_u64().or_else(|| {
+                value["datas"][table]["totalSize"]
+                    .as_str()
+                    .and_then(|v| v.parse().ok())
+            });
+            let fingerprint = serde_json::to_string(&batch).map_err(|_| "教务分页格式无效")?;
+            if previous.as_ref() == Some(&fingerprint) && !batch.is_empty() {
+                return Err("教务系统重复返回同一页，已停止查询".into());
+            }
+            previous = Some(fingerprint);
+            let count = batch.len();
+            result.extend(batch);
+            if total.is_some_and(|n| result.len() as u64 >= n)
+                || count == 0
+                || (total.is_none() && count < 100)
+            {
+                return Ok(result);
+            }
+        }
+        Err("教务数据超出单次查询范围，请缩小学期或课程范围".into())
+    }
+}
+
 pub fn success(value: &Value) -> bool {
     value == "0" || value == 0
 }

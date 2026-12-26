@@ -1,4 +1,4 @@
-use super::transport::{condition, field, Client};
+use super::transport::{condition, field, AcademicRead, Client, CAMPUS_CODES};
 use crate::{
     accounts::Account,
     network::{self, AccessMode, Transport},
@@ -445,6 +445,14 @@ pub async fn query(
     account: Option<Account>,
     query: Query,
 ) -> Result<(Value, Option<String>), String> {
+    query_with_core(account, query, None).await
+}
+
+pub(crate) async fn query_with_core(
+    account: Option<Account>,
+    query: Query,
+    core: Option<crate::context::CoreSession>,
+) -> Result<(Value, Option<String>), String> {
     query.validate()?;
     if matches!(query, Query::Calendar) {
         return calendar().await.map(|v| (v, None));
@@ -596,7 +604,10 @@ pub async fn query(
             | Query::LmsTodos
     ) {
         let account = account.ok_or("请先登录校园账号")?;
-        let client = super::lms::Client::connect(&account)?;
+        let client = match core {
+            Some(session) => super::lms::Client::Core(session),
+            None => super::lms::Client::connect(&account)?,
+        };
         let value = match query {
             Query::LmsCourses => client.courses().await?,
             Query::LmsActivities { course } => client.activities(course).await?,
@@ -675,36 +686,19 @@ pub async fn query(
     if account.degree == "postgraduate" {
         return super::graduate::query(&account, query).await;
     }
+    if matches!(query, Query::Grades { .. } | Query::Exams { .. }) {
+        // Session cookies owned by Login Core never enter the persistent book.
+        if let Some(session) = core {
+            let value = academic_records(AcademicRead::Core(&session), query).await?;
+            return Ok((value, None));
+        }
+        let client = Client::connect(account).await?;
+        let value = academic_records(AcademicRead::Saved(&client), query).await?;
+        return Ok((value, Some(client.transport.snapshot()?)));
+    }
     let client = Client::connect(account).await?;
     let value = match query {
-        Query::Grades { term } => {
-            let mut filters = vec![condition("SFYX", "1")];
-            if let Some(t) = term {
-                filters.push(condition("XNXQDM", &t));
-            }
-            let rows = client
-                .paged(
-                    "/jwapp/sys/cjcx/modules/cjcx/xscjcx.do",
-                    "xscjcx",
-                    &[("querySetting".into(), json!(filters).to_string())],
-                )
-                .await?;
-            json!({"rows":rows.iter().map(grade).collect::<Vec<_>>()})
-        }
-        Query::Exams { term } => {
-            let term = term_or_current(&client, term).await?;
-            let rows = client
-                .paged(
-                    "/jwapp/sys/studentWdksapApp/modules/wdksap/wdksap.do",
-                    "wdksap",
-                    &[
-                        ("XNXQDM".into(), term.clone()),
-                        ("*order".into(), "-KSRQ,-KSSJMS".into()),
-                    ],
-                )
-                .await?;
-            json!({"term":term,"rows":rows.iter().map(|r| json!({"course":field(r,"KCM"),"date":field(r,"KSRQ"),"time":field(r,"KSSJMS"),"location":field(r,"JASMC"),"seat":field(r,"ZWH"),"campus":field(r,"XXXQDM_DISPLAY")})).collect::<Vec<_>>()})
-        }
+        Query::Grades { .. } | Query::Exams { .. } => unreachable!(),
         Query::Terms => {
             client.initialize_courses().await?;
             let rows = client
@@ -721,13 +715,7 @@ pub async fn query(
         }
         Query::RoomOptions => {
             client.student_role().await?;
-            let campuses = client
-                .rows(
-                    "/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do",
-                    "code",
-                    &[],
-                )
-                .await?;
+            let campuses = client.rows(CAMPUS_CODES, "code", &[]).await?;
             let buildings = client
                 .rows(
                     "/jwapp/code/551fbcc3-cf07-4566-af1e-fc7ce272ddc1.do",
@@ -834,6 +822,78 @@ pub async fn query(
     };
     Ok((value, Some(client.transport.snapshot()?)))
 }
+
+// The typed summaries omit grade IDs, course categories and exam campuses.
+// Both session sources must produce exactly the same Launcher response.
+async fn academic_records(client: AcademicRead<'_>, query: Query) -> Result<Value, String> {
+    Ok(match query {
+        Query::Grades { term } => {
+            let mut filters = vec![condition("SFYX", "1")];
+            if let Some(t) = term {
+                filters.push(condition("XNXQDM", &t));
+            }
+            let rows = client
+                .paged(
+                    "/jwapp/sys/cjcx/modules/cjcx/xscjcx.do",
+                    "xscjcx",
+                    &[("querySetting".into(), json!(filters).to_string())],
+                )
+                .await?;
+            json!({"rows":rows.iter().map(grade).collect::<Vec<_>>()})
+        }
+        Query::Exams { term } => {
+            let term = match term {
+                Some(term) => term,
+                None => client.term().await?,
+            };
+            let rows = client
+                .paged(
+                    "/jwapp/sys/studentWdksapApp/modules/wdksap/wdksap.do",
+                    "wdksap",
+                    &[
+                        ("XNXQDM".into(), term.clone()),
+                        ("*order".into(), "-KSRQ,-KSSJMS".into()),
+                    ],
+                )
+                .await?;
+            // Some exam responses contain only the campus code. Resolve all rows
+            // with one optional lookup, never lose the schedule if it fails.
+            let codes = if rows.iter().any(|r| {
+                field(r, "XXXQDM_DISPLAY").trim().is_empty() && !field(r, "XXXQDM").is_empty()
+            }) {
+                client.campus_codes().await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let exams = rows
+                .iter()
+                .map(|r| {
+                    json!({
+                        "course": field(r,"KCM"), "date": field(r,"KSRQ"),
+                        "time": field(r,"KSSJMS"), "location": field(r,"JASMC"),
+                        "seat": field(r,"ZWH"), "campus": exam_campus(r, &codes)
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"term":term,"rows":exams})
+        }
+        _ => unreachable!(),
+    })
+}
+
+fn exam_campus(row: &Value, codes: &[Value]) -> String {
+    let name = field(row, "XXXQDM_DISPLAY");
+    if !name.trim().is_empty() {
+        return name;
+    }
+    let code = field(row, "XXXQDM");
+    codes
+        .iter()
+        .find(|c| !code.is_empty() && field(c, "id") == code)
+        .map(|c| field(c, "name"))
+        .unwrap_or_default()
+}
+
 async fn term_or_current(client: &Client, term: Option<String>) -> Result<String, String> {
     match term {
         Some(t) => Ok(t),
@@ -897,6 +957,18 @@ fn calendar_images(html: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exam_campus_prefers_display_and_only_resolves_matching_codes() {
+        let codes = [json!({"id":"1","name":"甲校区"})];
+        assert_eq!(exam_campus(&json!({"XXXQDM":1}), &codes), "甲校区");
+        assert_eq!(
+            exam_campus(&json!({"XXXQDM":"1","XXXQDM_DISPLAY":"乙校区"}), &codes),
+            "乙校区"
+        );
+        assert_eq!(exam_campus(&json!({"XXXQDM":"01"}), &codes), "");
+        assert_eq!(exam_campus(&json!({"XXXQDM":1}), &[]), "");
+    }
+
     #[test]
     fn cache_ttl_keeps_live_pages_short_and_evaluations_uncached() {
         assert_eq!(Query::Terms.cache_ttl(), Some(86_400));

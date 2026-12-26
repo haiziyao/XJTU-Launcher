@@ -16,7 +16,6 @@ import {
 import { bridge } from '../../shared/bridge';
 import { courseHue, displayCourseCode } from '../../shared/domain';
 import type {
-  LmsSubmitPreview,
   WorkbenchAssignment,
   WorkbenchCourse,
   WorkbenchFile,
@@ -28,6 +27,7 @@ import PageHeader from '../../components/ui/PageHeader.vue';
 import SettingsDialog from '../../components/ui/SettingsDialog.vue';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
+import WorkbenchSubmitDialog from './WorkbenchSubmitDialog.vue';
 
 /**
  * 工作台 shows the user's own folders rather than a private file store: the
@@ -60,13 +60,7 @@ const bindNote = ref('');
 
 const submitOpen = ref(false);
 const submitAssignment = ref<WorkbenchAssignment | null>(null);
-const submitFiles = ref<WorkbenchFile[]>([]);
-const submitChecked = ref(new Set<string>());
-const submitComment = ref('');
-const preview = ref<LmsSubmitPreview | null>(null);
-const previewing = ref(false);
-const submitting = ref(false);
-const submitError = ref('');
+const submitFolder = ref('');
 const lastSubmit = ref('');
 
 const children = computed(() => {
@@ -460,83 +454,19 @@ async function saveBinding() {
   }
 }
 
-async function openSubmit(assignment: WorkbenchAssignment) {
-  const folder = selectedCourse.value?.folder || selected.value;
+function openSubmit(assignment: WorkbenchAssignment) {
+  submitFolder.value = selectedCourse.value?.folder || selected.value;
   submitAssignment.value = assignment;
-  submitComment.value = '';
-  preview.value = null;
-  submitError.value = '';
   lastSubmit.value = '';
-  submitChecked.value = new Set();
-  try {
-    submitFiles.value = await bridge.workbenchFolder(folder);
-  } catch (failure) {
-    submitFiles.value = [];
-    submitError.value = String(failure);
-  }
   submitOpen.value = true;
 }
 
-function toggleSubmitFile(path: string) {
-  const next = new Set(submitChecked.value);
-  if (next.has(path)) next.delete(path);
-  else next.add(path);
-  submitChecked.value = next;
-  preview.value = null;
-}
-
-async function previewSubmit() {
-  const assignment = submitAssignment.value;
-  if (!assignment) return;
-  const paths = [...submitChecked.value];
-  if (!paths.length && !submitComment.value.trim()) {
-    submitError.value = '请选择文件或填写文字说明';
-    return;
-  }
-  previewing.value = true;
-  submitError.value = '';
-  try {
-    preview.value = await bridge.workbenchSubmitPreview(
-      assignment.id,
-      submitComment.value.trim(),
-      paths,
-    );
-  } catch (failure) {
-    preview.value = null;
-    submitError.value = String(failure);
-  } finally {
-    previewing.value = false;
-  }
-}
-
-async function confirmSubmit() {
-  const assignment = submitAssignment.value;
-  const checked = preview.value;
-  if (!assignment || !checked) return;
-  const what = checked.files.length ? `${checked.files.length} 个文件` : '文字说明';
-  const ok = await ask(`确认把${what}提交到「${checked.title}」？提交后不能再撤回。`, {
-    title: '确认提交作业',
-    kind: 'warning',
-    okLabel: '确认提交',
-    cancelLabel: '取消',
-  });
-  if (!ok) return;
-  submitting.value = true;
-  submitError.value = '';
-  try {
-    const result = await bridge.workbenchSubmit(assignment.id, submitComment.value.trim(), [
-      ...submitChecked.value,
-    ]);
-    submitOpen.value = false;
-    lastSubmit.value = result.message || `已提交「${result.title}」`;
-    notice.value = lastSubmit.value;
-    await load();
-    void refreshAfterSubmit();
-  } catch (failure) {
-    submitError.value = String(failure);
-  } finally {
-    submitting.value = false;
-  }
+async function onSubmitted(message: string) {
+  submitOpen.value = false;
+  lastSubmit.value = message;
+  notice.value = message;
+  await load();
+  void refreshAfterSubmit();
 }
 
 // Pull the assignment list again so 未交 / 已交 matches the school. A failure
@@ -990,70 +920,13 @@ onMounted(load);
       </template>
     </SettingsDialog>
 
-    <SettingsDialog :open="submitOpen" title="提交作业" wide @close="submitOpen = false">
-      <p class="muted">{{ submitAssignment?.title }}</p>
-
-      <div class="submit-files">
-        <label v-for="file in submitFiles" :key="file.path" class="check">
-          <input
-            type="checkbox"
-            :checked="submitChecked.has(file.path)"
-            @change="toggleSubmitFile(file.path)"
-          />
-          <span class="ellipsis">{{ file.name }}</span>
-          <span class="muted">{{ sizeLabel(file.size) }}</span>
-        </label>
-        <p v-if="!submitFiles.length" class="muted">这个课程文件夹里还没有文件。</p>
-      </div>
-
-      <textarea
-        v-model="submitComment"
-        class="wb-input"
-        rows="3"
-        placeholder="提交说明（可选）"
-        @input="preview = null"
-      ></textarea>
-
-      <InlineAlert v-if="submitError" tone="error" title="提交没有完成">
-        {{ submitError }}
-      </InlineAlert>
-
-      <div v-if="preview" class="preview">
-        <div class="preview-row">
-          <span>作业</span><b>{{ preview.title }}</b>
-        </div>
-        <div class="preview-row">
-          <span>截止</span><b>{{ preview.end || '不限' }}</b>
-        </div>
-        <div class="preview-row">
-          <span>状态</span>
-          <b>{{ preview.closed ? '已截止 · 仍可尝试提交' : '可提交' }}</b>
-        </div>
-        <div class="preview-row">
-          <span>文件</span>
-          <b v-if="preview.files.length"
-            >{{ preview.files.length }} 个 · {{ sizeLabel(preview.totalSize) }}</b
-          >
-          <b v-else>不提交文件</b>
-        </div>
-        <p class="muted small">{{ preview.note }}</p>
-      </div>
-
-      <template #footer>
-        <UiButton size="sm" @click="submitOpen = false">取消</UiButton>
-        <UiButton size="sm" :disabled="previewing || submitting" @click="previewSubmit">
-          预览提交
-        </UiButton>
-        <UiButton
-          size="sm"
-          variant="primary"
-          :disabled="!preview || submitting"
-          @click="confirmSubmit"
-        >
-          {{ submitting ? '正在提交…' : '确认提交' }}
-        </UiButton>
-      </template>
-    </SettingsDialog>
+    <WorkbenchSubmitDialog
+      :open="submitOpen"
+      :assignment="submitAssignment"
+      :folder="submitFolder"
+      @close="submitOpen = false"
+      @submitted="onSubmitted"
+    />
   </section>
 </template>
 <style scoped>

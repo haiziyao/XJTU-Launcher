@@ -1,6 +1,23 @@
 # 开发指南
 
-更新于 2026-11-14。最新发布版为 0.7.0（2026-11-13 发布；0.5.1 与 0.5.0 已撤回）。已完成的代码与尚待验收的能力分别记录。
+当前版本为 0.9.0。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+
+## 0.9.0 本地验收
+
+在 macOS 仓库根目录执行以下命令。编译变量为验收应用指定独立的账号与设置目录，启动参数再隔离工作台文件。单独修改应用标识仍然会读到默认账号目录。
+
+```bash
+XJTU_LAUNCHER_HOME_DIR=.xjtu-launcher-acceptance-v090 npm run app:build -- --debug --bundles app --config src-tauri/tauri.acceptance.conf.json --no-sign
+open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --profile v090
+```
+
+验收包仅用于本地调试。核对 [账号与登录验收项](../acceptance_list.md#账号与登录) 后再评估后续迁移。
+
+旧版在首次运行时会创建 `state/`。用独立标识和独立目录区分新装与升级，使用空目录验证新装，预先创建空的 `state/` 模拟旧版。检查默认经典主页、跳过介绍、首次进入白板、通过九宫格和「白板设置」返回、重启后不再提示。不要通过清除日用配置来重置引导。
+
+真实账号只读联调可指定已配置的独立验收 profile，运行 `XJTU_LAUNCHER_PROFILE=<验收配置名> cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_core_profile_and_drive_reads -- --ignored`。该测试经 LoginContext 新建内存会话，验证思源身份、课程和网盘分页、搜索、空间用量。需要该验收账号保存密码，不打印返回内容。
+
+运行 `npm test -- src/components/spatial/FloatingCard.test.ts src/features/home/useHomeLayout.test.ts src/features/home/HomeView.test.ts` 可回归主页切换、排布记忆和白板动效。手测时对比最早入场的画框与最后入场的教务通知，确认两者都能在移入、按下、松开和移出时及时响应。展开九宫格并拖动时钟，再检查减少动态效果选项。
 
 ## 代码与分支
 
@@ -314,5 +331,7 @@ Windows 默认的微软雅黑在界面字号下偏粗，因此把 Noto Sans SC�
 2026-11-23 桌面宠物全线关闭收尾（按待办清单「桌宠插件全线关闭」：桌宠卡顿和 bug 太多，修复并验证前不恢复默认启用）：新装配置早已是 `enabledByDefault: false`，但 `pluginLayout` 1 的旧配置会保留正在使用的桌宠。新增 revision 2 迁移：`migrate_plugin_layout` 对 revision < 2 的配置无条件把 `cn.xjtu.desktop-pet` 加入 `disabledPlugins`，并把标记写到 2；已经手动重新打开的配置（`pluginLayout` 2 且不在禁用列表）再次加载不会被覆盖，避免每次启动都把用户的开关改回去。前端 `defaultConfig` 的 `pluginLayout` 同步为 2，`AppConfig::validate` 的迁移上限改为 2。关闭状态下：侧栏与插件页面沿 `disabledPlugins` 过滤；`initialize` 不创建隐藏的宠物窗口；校园通知轮询改为 `start_polling` 惰性启动，只有初始化或 `sync_config` 时桌宠为启用才创建任务，关闭启动的进程完全不建轮询；`pet_preview` 在插件关闭时直接拒绝，防止陈旧调用把窗口叫回来。测试：更新两条迁移用例，新增「revision 2 不会撤销之后的手动启用」。验证：Rust 224 项通过（14 项联网探测默认忽略）、Clippy `-D warnings`、`cargo fmt --check`、Vitest 124 项、Prettier 与前端构建通过。**未验证**：没有构建真机验收包，旧配置升级后的迁移、关闭状态下无窗口 / 无轮询、重新打开后重启仍保持，均待用户真机确认；Windows 未验证。
 
 2026-11-23 反馈页 P0.5 收尾（按待办清单「反馈页 P0.5 收尾」）：Q&A 页底部操作区在下载按钮与 GitHub 提问之间新增「反馈与建议」，指向 `../../feedback/`；同一段回答改为先引导反馈页提交版本号、系统与复现步骤，再给 GitHub Issue 作为备选。首页、preview、社区、Q&A、致谢五个页脚在 GitHub 后补「反馈」链接，反馈页自身不重复；preview 页依赖 `<base href="../">`，链接仍按站点根解析。验证：本地脚本检查 `website/` 六个页面的相对链接无断链（preview 的 base 已计入），未新增样式或脚本。**未部署**：线上 `/feedback/` 返回 200，但新按钮与页脚改动要重新上传 `website/` 后才可见；部署与线上链接检查待下一次网站发布。
+
+2026-12-05 0.8.2 发布（按用户“把思源网盘也默认打开，像我现在这样；把新加的功能都 MCP 透出；之后直接推过去，发版本 0.8.2”）：思源网盘改为默认开启，`pluginLayout` 4 迁移会移除此前自动写入的禁用标记，用户仍可在插件中心或插件页关闭。MCP 新增 `campus_lms_drive`（列表 / 容量 / 限额 / 关联处 / WebDAV 状态）、`campus_lms_drive_download`（分片自动合并）与 `campus_lms_drive_edit`（上传 / 新建 / 重命名 / 删除，默认预览、`confirm=true` 执行），内置工具从 17 个增至 20 个（15 只读 + 5 写）；`tool_names`、MCP 页面分类与 README 计数同步。首次推送后 CI 三平台全部失败，原因是 `src-tauri/Cargo.toml` 的 `xjtu-login-core` 只指向本机同级目录，GitHub Actions 上没有该路径；把这份 MIT 内核源码收进 `vendor/xjtu-login-core` 并改为仓库内路径依赖，补充 `VENDORED.md` 说明更新方式，之后 CI 通过。发布流程：PR #11（`tested` 标签）合并到 `main`（`f317ca3`），发布工作流 `47499704045` 成功，GitHub Release `v0.8.2` 九个资产齐全；线上 `latest.json` 返回 0.8.2、`notes` 为版本记录正文、六个平台地址指向 `https://xjtu-launcher.cn/download/v0.8.2/`，`website/downloads.json` 已同步三个安装包的实际大小与 SHA-256。验证：前端 Vitest 185 项、Rust 352 项、Clippy `-D warnings`、`cargo fmt --check`、`vue-tsc` 与前端构建通过；macOS 构建包由用户自测确认。**未验证**：Windows 实机安装、2 GB 分片下载、Finder Range / 锁 / 断线重连、MCP 三个网盘工具的真实账号逐项调用。
 
 2026-11-23 更新源切回 HTTPS（按用户「ssl好了」）：域名 `xjtu-launcher.cn` 与 `www` 已解析，Let's Encrypt ECC 证书（2026-11-23 → 2027-02-21）上线，443 正常、80 强制跳转；外网核对 `https://xjtu-launcher.cn/`、`/api/stats`、`/feedback/`、`/community/`、`/thanks/`、`/doc/qa/` 均为 200，`/latest.json` 302 到私有 OSS，`/download/v0.7.0/XJTU.Launcher_0.7.0_x64.dmg` 跟随跳转后 200。代码按 [P0.md](operations/P0.md) 的退出条件切换：`features/updates.rs` 的 `DEFAULT_ENDPOINT`、`release.yml` 的 `XJTU_UPDATE_ENDPOINT` 改为 `https://xjtu-launcher.cn/latest.json`；`core/config.rs` 的 `bad_update_endpoint` 只接受 HTTPS，并在 `load` 时清空旧配置里保存的 HTTP 自建镜像、回退到内置地址，避免升级后整份配置校验失败；`AppUpdateSettings.vue` 同步只接受 HTTPS；`tools/prepare-release.mjs` 要求 HTTPS，且不再写入 `dangerousInsecureTransportProtocol`。GitHub 仓库变量 `OSS_PUBLIC_BASE` 与 `XJTU_UPDATE_ENDPOINT` 已同步改为 HTTPS，下一版 `oss` 作业会把清单里六个平台地址改写成域名。0.5.x 的 `/xjtu-launcher/latest.json` 与 0.6.0–0.7.0 的 `http://8.152.100.169/latest.json` 继续由 nginx 转发，IP 站点与 80 端口保留到旧版装机量可忽略。验证：Rust 配置测试 18 项（新增 HTTP 镜像回退与 HTTPS-only 用例）、Clippy `-D warnings`、`cargo fmt --check` 待整批跑；`node tools/prepare-release.mjs` 对 HTTP 端点报错退出、对 HTTPS 端点生成不含 `dangerousInsecureTransportProtocol` 的发布配置。**未完成 / 未验证**：当前线上 `latest.json` 的六个平台下载地址仍指向 `http://8.152.100.169/download/...`，要在下一次 `oss` 作业或手动重写清单后才会变成 HTTPS 域名；没有用 0.7.0 客户端走一遍 HTTPS 检查更新，也没有用新安装包验证下载、签名与安装重启。证书续期定时任务尚未安装（见 [WEBSITE.md](operations/WEBSITE.md)）。

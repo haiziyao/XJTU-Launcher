@@ -1,0 +1,18 @@
+[Unit]
+Description=Verify and mirror Launcher Android previews for the website
+After=network-online.target xjtu-oss-gateway.service
+
+[Service]
+Type=oneshot
+User=www
+Group=www
+ExecStart=/usr/bin/python3 -B /srv/xjtu-launcher/gateway/sync_preview.py
+TimeoutStartSec=5min
+StateDirectory=xjtu-preview
+ProtectSystem=strict
+ReadWritePaths=/srv/xjtu-launcher/site/android
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

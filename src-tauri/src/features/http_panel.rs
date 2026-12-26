@@ -389,7 +389,6 @@ async fn token_infos(
 /// Re-run the 学籍档案 OAuth with the saved password and persist the new JWT
 /// under `sites["profile"]`. Returns the masked token and its expiry so the
 /// page can prove the stored token actually changed.
-#[tauri::command]
 pub(crate) async fn http_panel_refresh_profile(
     window: WebviewWindow,
     app: AppHandle,
@@ -402,7 +401,7 @@ pub(crate) async fn http_panel_refresh_profile(
         .password
         .as_ref()
         .ok_or("此账号未保存密码，无法自动登录学籍档案")?;
-    let visitor = crate::device_visitor(&app)?;
+    let visitor = crate::device_visitor(&app, &creds.username).await?;
     let (cookies, token, system_type) =
         auth::hello_login(&creds.username, password.as_str(), &visitor).await?;
     let expires_at =
@@ -434,7 +433,6 @@ pub(crate) async fn http_panel_refresh_profile(
 
 /// Read an API document the user picked with the native dialog. Parsing happens
 /// in the frontend so API changes need neither a rebuild nor a restart.
-#[tauri::command]
 pub(crate) fn http_panel_read_doc(window: WebviewWindow, path: String) -> Result<String, String> {
     crate::main_only(&window)?;
     let file = std::path::PathBuf::from(path);
@@ -456,7 +454,6 @@ pub(crate) fn http_panel_read_doc(window: WebviewWindow, path: String) -> Result
     std::fs::read_to_string(&file).map_err(|_| "读取文档失败，请确认文件为 UTF-8 编码".to_string())
 }
 
-#[tauri::command]
 pub(crate) async fn http_panel_status(
     window: WebviewWindow,
     app: AppHandle,
@@ -480,7 +477,6 @@ pub(crate) async fn http_panel_status(
     })
 }
 
-#[tauri::command]
 pub(crate) fn http_panel_clear(
     window: WebviewWindow,
     state: tauri::State<'_, State>,
@@ -492,7 +488,6 @@ pub(crate) fn http_panel_clear(
     Ok(())
 }
 
-#[tauri::command]
 pub(crate) async fn http_panel_request(
     window: WebviewWindow,
     app: AppHandle,

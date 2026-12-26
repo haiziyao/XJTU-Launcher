@@ -20,17 +20,9 @@ import {
   RefreshCw,
   Trash2,
   Upload,
-  X,
 } from 'lucide-vue-next';
 import { bridge } from '../../shared/bridge';
-import type {
-  LmsDriveFileInfo,
-  LmsDriveItem,
-  LmsDriveKind,
-  LmsDriveReference,
-  LmsDriveStorage,
-  LmsDriveWebdavStatus,
-} from '../../types';
+import type { LmsDriveFileInfo, LmsDriveItem, LmsDriveKind, LmsDriveStorage } from '../../types';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import DataTable, { type DataColumn } from '../../components/ui/DataTable.vue';
 import FilterBar from '../../components/ui/FilterBar.vue';
@@ -43,9 +35,9 @@ import InlineAlert from '../../components/ui/InlineAlert.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
 import SettingGroup from '../../components/ui/SettingGroup.vue';
 import SettingRow from '../../components/ui/SettingRow.vue';
-import StatusBadge from '../../components/ui/StatusBadge.vue';
-import Skeleton from '../../components/ui/Skeleton.vue';
 import MoreMenu, { type MoreItem } from '../../components/ui/MoreMenu.vue';
+import LmsDriveWebdavDialog from './LmsDriveWebdavDialog.vue';
+import LmsDriveReferencesDrawer from './LmsDriveReferencesDrawer.vue';
 import {
   MAX_UPLOAD,
   chunkBase,
@@ -108,19 +100,6 @@ const rowActions: MoreItem[] = [
   { id: 'rename', label: '重命名', icon: Pencil },
   { id: 'delete', label: '删除', icon: Trash2, danger: true },
 ];
-const REFERENCE_KINDS: Record<string, string> = {
-  homework: '作业',
-  assignment: '作业',
-  exam: '考试',
-  bulletin: '公告',
-  announcement: '公告',
-  material: '资料',
-  resource: '资料',
-  courseware: '课件',
-  forum: '讨论',
-  discussion: '讨论',
-  live: '直播',
-};
 
 const crumbs = ref<Crumb[]>([{ id: null, name: '全部文件' }]);
 const items = ref<LmsDriveItem[]>([]);
@@ -158,15 +137,7 @@ const uploadCancelled = ref(false);
 const uploadProgress = ref({ index: 0, total: 0, name: '' });
 
 const webdavOpen = ref(false);
-const webdav = ref<LmsDriveWebdavStatus | null>(null);
-const webdavBusy = ref(false);
-const webdavError = ref('');
-let webdavTimer = 0;
-
 const referenceTarget = ref<LmsDriveItem | null>(null);
-const references = ref<LmsDriveReference[]>([]);
-const referenceLoading = ref(false);
-const referenceError = ref('');
 
 const parentId = computed(() => crumbs.value[crumbs.value.length - 1]?.id ?? null);
 const pages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
@@ -230,10 +201,6 @@ function kindIcon(value: LmsDriveKind | string) {
     default:
       return FileText;
   }
-}
-
-function referenceKind(value: string): string {
-  return REFERENCE_KINDS[value] ?? '引用';
 }
 
 let noticeTimer = 0;
@@ -382,37 +349,12 @@ async function download(item: LmsDriveItem) {
   }
 }
 
-async function openReferences(item: LmsDriveItem) {
+function openReferences(item: LmsDriveItem) {
   referenceTarget.value = item;
-  references.value = [];
-  referenceError.value = '';
-  referenceLoading.value = true;
-  try {
-    const result = await bridge.lmsDriveReferences(item.id);
-    references.value = result.items;
-  } catch (reason) {
-    referenceError.value = errorText(reason);
-  } finally {
-    referenceLoading.value = false;
-  }
 }
 
 function closeReferences() {
   referenceTarget.value = null;
-  references.value = [];
-  referenceError.value = '';
-}
-
-async function openReference(reference: LmsDriveReference) {
-  const url =
-    reference.url ||
-    (reference.courseId ? `https://lms.xjtu.edu.cn/course/${reference.courseId}` : '');
-  if (!url) return;
-  try {
-    await bridge.openUrl(url);
-  } catch (reason) {
-    referenceError.value = errorText(reason);
-  }
 }
 
 function openNewFolder() {
@@ -733,78 +675,8 @@ async function confirmUploads() {
   await refreshAll();
 }
 
-async function openWebdav() {
+function openWebdav() {
   webdavOpen.value = true;
-  webdavError.value = '';
-  await loadWebdav();
-}
-
-async function loadWebdav() {
-  try {
-    webdav.value = await bridge.lmsDriveWebdavStatus();
-    webdavError.value = webdav.value.error ?? '';
-  } catch (reason) {
-    webdavError.value = errorText(reason);
-  }
-}
-
-async function toggleWebdav() {
-  if (webdavBusy.value) return;
-  webdavBusy.value = true;
-  webdavError.value = '';
-  try {
-    webdav.value = webdav.value?.running
-      ? await bridge.lmsDriveWebdavStop()
-      : await bridge.lmsDriveWebdavStart();
-    if (webdav.value.running) showNotice('WebDAV 已启动，索引正在后台刷新');
-  } catch (reason) {
-    webdavError.value = errorText(reason);
-  } finally {
-    webdavBusy.value = false;
-  }
-}
-
-async function refreshIndex() {
-  if (webdavBusy.value) return;
-  webdavBusy.value = true;
-  webdavError.value = '';
-  try {
-    const result = await bridge.lmsDriveWebdavRefresh();
-    await loadWebdav();
-    showNotice(`索引已刷新：新增 ${result.added}，移除 ${result.removed}`);
-  } catch (reason) {
-    webdavError.value = errorText(reason);
-  } finally {
-    webdavBusy.value = false;
-  }
-}
-
-async function copyMount() {
-  webdavBusy.value = true;
-  webdavError.value = '';
-  try {
-    const mount = await bridge.lmsDriveWebdavMount();
-    await navigator.clipboard.writeText(mount.url);
-    showNotice('挂载地址已复制，在 Finder「前往 → 连接服务器」粘贴');
-  } catch (reason) {
-    webdavError.value = errorText(reason);
-  } finally {
-    webdavBusy.value = false;
-  }
-}
-
-async function copyPassword() {
-  webdavBusy.value = true;
-  webdavError.value = '';
-  try {
-    const mount = await bridge.lmsDriveWebdavMount();
-    await navigator.clipboard.writeText(mount.password);
-    showNotice('WebDAV 密码已复制');
-  } catch (reason) {
-    webdavError.value = errorText(reason);
-  } finally {
-    webdavBusy.value = false;
-  }
 }
 
 async function requestDisable() {
@@ -815,32 +687,13 @@ async function requestDisable() {
   if (confirmed) emit('disable-plugin');
 }
 
-watch(webdavOpen, (open) => {
-  window.clearInterval(webdavTimer);
-  if (!open) return;
-  webdavTimer = window.setInterval(() => {
-    if (!webdavBusy.value) void loadWebdav();
-  }, 5000);
-});
-
-function closeOnEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeReferences();
-}
-
-watch(referenceTarget, (target) => {
-  if (target) window.addEventListener('keydown', closeOnEscape);
-  else window.removeEventListener('keydown', closeOnEscape);
-});
-
 onMounted(() => {
   void refreshAll();
 });
 onBeforeUnmount(() => {
-  window.clearInterval(webdavTimer);
   window.clearTimeout(noticeTimer);
   window.clearTimeout(queryTimer);
   window.clearTimeout(loadTimer);
-  window.removeEventListener('keydown', closeOnEscape);
 });
 </script>
 
@@ -1110,59 +963,7 @@ onBeforeUnmount(() => {
       </template>
     </SettingsDialog>
 
-    <SettingsDialog :open="webdavOpen" title="挂载到 Finder" @close="webdavOpen = false">
-      <InlineAlert v-if="webdavError" tone="warning" title="WebDAV 暂不可用">
-        {{ webdavError }}
-      </InlineAlert>
-      <SettingGroup title="本地网关">
-        <SettingRow
-          title="启用 WebDAV"
-          description="只监听 127.0.0.1，供 Finder 挂载；关闭后端口立即释放"
-        >
-          <UiSwitch
-            :checked="webdav?.running ?? false"
-            label="启用 WebDAV"
-            :disabled="webdavBusy"
-            @toggle="toggleWebdav"
-          />
-        </SettingRow>
-        <SettingRow title="状态">
-          <StatusBadge
-            :status="webdav?.running ? 'done' : 'neutral'"
-            :label="webdav?.running ? '运行中' : '已停止'"
-          />
-        </SettingRow>
-        <SettingRow title="地址">
-          <code>{{ webdav?.address ?? '—' }}</code>
-        </SettingRow>
-        <SettingRow title="用户名">
-          <code>{{ webdav?.username ?? 'xjtu' }}</code>
-        </SettingRow>
-        <SettingRow title="本地索引">
-          <span
-            >{{ webdav?.nodeCount ?? 0 }} 项 ·
-            {{ formatDateTime(webdav?.lastRefresh ?? null) }}</span
-          >
-        </SettingRow>
-      </SettingGroup>
-      <p class="drive-hint">
-        Finder 里「前往 → 连接服务器」，粘贴复制出来的地址。挂载后可以直接拖文件进去；
-        跨文件夹移动只改本地索引，不会重新上传；远端扫描每 5 分钟一次。
-      </p>
-      <template #footer>
-        <UiButton :disabled="webdavBusy" @click="webdavOpen = false">关闭</UiButton>
-        <UiButton v-if="webdav?.running" :disabled="webdavBusy" @click="refreshIndex">
-          <RefreshCw :size="14" class="spinning" v-if="webdavBusy" />
-          <span>刷新索引</span>
-        </UiButton>
-        <UiButton v-if="webdav?.running" :disabled="webdavBusy" @click="copyMount">
-          复制挂载地址
-        </UiButton>
-        <UiButton v-if="webdav?.running" :disabled="webdavBusy" @click="copyPassword">
-          复制密码
-        </UiButton>
-      </template>
-    </SettingsDialog>
+    <LmsDriveWebdavDialog :open="webdavOpen" @close="webdavOpen = false" @notice="showNotice" />
 
     <SettingsDialog :open="uploadOpen" title="上传到思源网盘" wide @close="closeUpload">
       <InlineAlert v-if="uploadSkipped.length" tone="warning" title="以下文件未加入上传">
@@ -1195,59 +996,7 @@ onBeforeUnmount(() => {
       </template>
     </SettingsDialog>
 
-    <Teleport to="body">
-      <div v-if="referenceTarget" class="drive-drawer-backdrop" @click.self="closeReferences">
-        <aside
-          class="drive-drawer"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="`${referenceTarget.name} 的关联处`"
-        >
-          <header class="drive-drawer-head">
-            <div>
-              <h2>关联处</h2>
-              <p>{{ referenceTarget.name }}</p>
-            </div>
-            <UiIconButton label="关闭关联处" @click="closeReferences">
-              <X :size="16" />
-            </UiIconButton>
-          </header>
-          <div class="drive-drawer-body">
-            <Skeleton v-if="referenceLoading" :lines="4" label="正在读取关联处" />
-            <InlineAlert v-else-if="referenceError" tone="error" title="读取关联失败">
-              {{ referenceError }}
-            </InlineAlert>
-            <EmptyState
-              v-else-if="!references.length"
-              :icon="FileText"
-              title="还没有关联处"
-              description="这个文件没有被课程作业或公告引用。"
-              compact
-            />
-            <ul v-else class="reference-list">
-              <li v-for="reference in references" :key="reference.id">
-                <div class="reference-copy">
-                  <strong>{{ reference.title }}</strong>
-                  <span>
-                    {{ referenceKind(reference.kind) }}
-                    <template v-if="reference.courseName"> · {{ reference.courseName }}</template>
-                  </span>
-                </div>
-                <UiButton
-                  v-if="reference.url || reference.courseId"
-                  size="sm"
-                  variant="ghost"
-                  @click="openReference(reference)"
-                >
-                  <ExternalLink :size="13" />
-                  <span>打开</span>
-                </UiButton>
-              </li>
-            </ul>
-          </div>
-        </aside>
-      </div>
-    </Teleport>
+    <LmsDriveReferencesDrawer :target="referenceTarget" @close="closeReferences" />
   </section>
 </template>
 
@@ -1466,85 +1215,6 @@ onBeforeUnmount(() => {
 .upload-chunk {
   grid-column: 2 / -1;
   color: var(--accent-text);
-  font-size: 11.5px;
-}
-.drive-drawer-backdrop {
-  position: fixed;
-  z-index: 140;
-  inset: 0;
-  display: flex;
-  justify-content: flex-end;
-  background: color-mix(in srgb, var(--text) 28%, transparent);
-}
-.drive-drawer {
-  display: flex;
-  flex-direction: column;
-  width: 360px;
-  max-width: 100%;
-  height: 100%;
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-.drive-drawer-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 18px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.drive-drawer-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-}
-.drive-drawer-head p {
-  margin: 3px 0 0;
-  overflow: hidden;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.drive-drawer-body {
-  flex: 1;
-  min-height: 0;
-  padding: 14px 18px 20px;
-  overflow-y: auto;
-}
-.reference-list {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.reference-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 8px;
-  border-bottom: 1px solid var(--divider);
-}
-.reference-list li:last-child {
-  border-bottom: 0;
-}
-.reference-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.reference-copy strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 560;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reference-copy span {
-  color: var(--text-tertiary);
   font-size: 11.5px;
 }
 </style>

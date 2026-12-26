@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN" data-palette="sky">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>XJTU-Launcher v0.9.0 · 灵动白板组件工作坊</title>
+    <link rel="stylesheet" href="home-v09.css" />
+  </head>
+  <body>
+    <!-- Living 54px Blurred Ambient Canvas Backdrop -->
+    <div class="aura-layer" aria-hidden="true">
+      <canvas id="aura-canvas"></canvas>
+    </div>
+
+    <!-- Free Draggable Whiteboard Canvas -->
+    <main id="board-viewport" class="board-viewport">
+      <div id="board-stage" class="board-stage"></div>
+    </main>
+
+    <!-- Studio Drawer Toggle Pill -->
+    <button
+      type="button"
+      id="studio-fab"
+      class="studio-fab"
+      title="打开组件挑选与自由拖拽模式"
+    >
+      <span id="fab-icon"></span>
+      <span>组件与排布</span>
+    </button>
+
+    <!-- Visual Widget Picker Drawer ("不用文字，拆成小组件，选要不要、放哪里") -->
+    <aside id="studio-drawer" class="studio-drawer" aria-label="白板组件工作坊">
+      <div class="studio-head">
+        <h2>白板组件工作坊</h2>
+        <p>点选要不要 · 左侧自由拖拽摆放位置</p>
+      </div>
+      <div id="studio-body" class="studio-scroll"></div>
+      <div class="studio-foot">
+        <button type="button" id="btn-reset-layout" class="studio-foot-btn">恢复推荐</button>
+        <button type="button" id="btn-copy-layout" class="studio-foot-btn primary">
+          复制我的方案
+        </button>
+      </div>
+    </aside>
+
+    <div id="wb-toast" class="wb-toast" role="status" aria-live="polite"></div>
+
+    <script src="home-v09.js"></script>
+  </body>
+</html>

@@ -40,24 +40,34 @@ pub(crate) fn accounts_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     crate::storage::path(app, "state/campus-accounts.enc")
 }
 
-/// Stable identifier for the campus login's device fingerprint. The school ties
-/// "trusted device" decisions to it, so it is generated once per installation;
-/// a failed write only means the device is never remembered, never a login
-/// failure. It holds no personal data.
-pub(crate) fn device_visitor(app: &tauri::AppHandle) -> Result<String, String> {
-    let path = crate::storage::path(app, "state/device-id")?;
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        let id = text.trim();
-        if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(id.to_string());
-        }
-    }
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(&path, &id);
-    Ok(id)
+/// Match the platform inputs of xjtu-login-core. Only the derived ID
+/// leaves the app. CAS begins before the user supplies their username.
+pub(crate) async fn device_name(_app: &tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let value = tokio::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "LocalHostName"])
+        .output()
+        .await
+        .ok()
+        .filter(|v| v.status.success())
+        .and_then(|v| String::from_utf8(v.stdout).ok());
+    #[cfg(target_os = "linux")]
+    let value = tokio::fs::read_to_string("/proc/sys/kernel/hostname")
+        .await
+        .ok();
+    #[cfg(windows)]
+    let value = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let value: Option<String> = None;
+    value.ok_or_else(|| "无法读取本机设备名，无法生成校园登录设备标识".into())
+}
+
+pub(crate) async fn device_visitor(
+    app: &tauri::AppHandle,
+    username: &str,
+) -> Result<String, String> {
+    xjtu_login_core::derive_visitor_id(username, &device_name(app).await?)
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn main_only(window: &WebviewWindow) -> Result<(), String> {

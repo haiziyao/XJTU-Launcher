@@ -51,6 +51,10 @@ export interface AppConfig {
   wallpaperDisplay: string;
   /** Panel opacity percent the user picked for each wallpaper preset. */
   wallpaperPanel: Record<string, number>;
+  /** Canvas text polarity over wallpaper (auto | dark | light). */
+  wallpaperTextTone?: string;
+  /** Canvas text protection over wallpaper (auto | feather | plate). */
+  wallpaperTextBackdrop?: string;
   /** Optional mirror for the update manifest; empty uses the built-in. */
   updateEndpoint: string;
 }

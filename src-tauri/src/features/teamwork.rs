@@ -13,7 +13,6 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, State, WebviewWindow};
-use xjtu_login_core::{AccessMode, ContextLogin};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// A 25 MB file can take longer than the 20-second API budget; uploads and
@@ -294,13 +293,13 @@ async fn request(
     retry_timeouts: bool,
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
-    let (status, value) = crate::features::community_auth::send_on_chain(
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
+    let (status, value) = crate::features::community::auth::send_on_chain(
         &endpoints,
         retry_timeouts,
         retry_timeouts,
         |endpoint| {
-            let mut builder = crate::features::community_auth::client_with(TIMEOUT, endpoint)?
+            let mut builder = crate::features::community::auth::client_with(TIMEOUT, endpoint)?
                 .request(method.clone(), endpoint.url(path))
                 .bearer_auth(&token)
                 .header(reqwest::header::ACCEPT, "application/json");
@@ -388,11 +387,11 @@ async fn upload_multipart(
     file: &UploadTarget,
 ) -> Result<Value, String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
     let route = format!("/api/team/organizations/{org_id}/files");
     let mut last = "无法连接社区服务，请稍后重试".to_string();
     for endpoint in &endpoints {
-        let client = match crate::features::community_auth::client_with(TRANSFER_TIMEOUT, endpoint)
+        let client = match crate::features::community::auth::client_with(TRANSFER_TIMEOUT, endpoint)
         {
             Ok(client) => client,
             Err(message) => {
@@ -443,11 +442,11 @@ async fn download_to(
     name: &str,
 ) -> Result<(PathBuf, u64), String> {
     let token = access_token(state).await?;
-    let endpoints = crate::features::community_auth::endpoint_chain(app, state).await;
+    let endpoints = crate::features::community::auth::endpoint_chain(app, state).await;
     let route = format!("/api/team/organizations/{org_id}/files/{file_id}/content");
     let mut last = "无法连接社区服务，请稍后重试".to_string();
     for endpoint in &endpoints {
-        let client = match crate::features::community_auth::client_with(TRANSFER_TIMEOUT, endpoint)
+        let client = match crate::features::community::auth::client_with(TRANSFER_TIMEOUT, endpoint)
         {
             Ok(client) => client,
             Err(message) => {
@@ -525,7 +524,6 @@ async fn download_to(
 }
 
 /// 当前账号加入的组织列表；空数组表示还没有加入任何课题组。
-#[tauri::command]
 pub(crate) async fn teamwork_organizations(
     window: WebviewWindow,
     app: AppHandle,
@@ -546,7 +544,6 @@ pub(crate) async fn teamwork_organizations(
 
 /// Leader-only: create a team and its default project. The response carries
 /// the new organization, which doubles as the selection to remember.
-#[tauri::command]
 pub(crate) async fn teamwork_create_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -592,7 +589,6 @@ pub(crate) async fn teamwork_create_org(
 
 /// Leader-only: dissolve a team. The server removes its records; the local
 /// "last team" pointer is cleared only after the request succeeds.
-#[tauri::command]
 pub(crate) async fn teamwork_delete_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -620,7 +616,6 @@ pub(crate) async fn teamwork_delete_org(
 }
 
 /// Any member can read the roster; the leader manages it.
-#[tauri::command]
 pub(crate) async fn teamwork_members(
     window: WebviewWindow,
     app: AppHandle,
@@ -642,7 +637,6 @@ pub(crate) async fn teamwork_members(
 }
 
 /// Leader-only: add one student by number. 409 means already joined.
-#[tauri::command]
 pub(crate) async fn teamwork_add_member(
     window: WebviewWindow,
     app: AppHandle,
@@ -666,7 +660,6 @@ pub(crate) async fn teamwork_add_member(
 }
 
 /// Leader-only: remove one member. The server refuses removing the leader.
-#[tauri::command]
 pub(crate) async fn teamwork_remove_member(
     window: WebviewWindow,
     app: AppHandle,
@@ -692,7 +685,6 @@ pub(crate) async fn teamwork_remove_member(
 
 /// The team the user opened last; invalid or stale ids are ignored so the page
 /// can fall back to the team list.
-#[tauri::command]
 pub(crate) async fn teamwork_last_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -703,7 +695,6 @@ pub(crate) async fn teamwork_last_org(
         .filter(|id| path_part(id, "组织标识").is_ok()))
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_set_last_org(
     window: WebviewWindow,
     app: AppHandle,
@@ -716,7 +707,6 @@ pub(crate) async fn teamwork_set_last_org(
     save_state(&app, &saved)
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_project(
     window: WebviewWindow,
     app: AppHandle,
@@ -737,7 +727,6 @@ pub(crate) async fn teamwork_project(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_experiments(
     window: WebviewWindow,
     app: AppHandle,
@@ -759,7 +748,6 @@ pub(crate) async fn teamwork_experiments(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -782,7 +770,6 @@ pub(crate) async fn teamwork_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_create_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -803,7 +790,6 @@ pub(crate) async fn teamwork_create_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_update_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -826,7 +812,6 @@ pub(crate) async fn teamwork_update_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_delete_experiment(
     window: WebviewWindow,
     app: AppHandle,
@@ -849,7 +834,6 @@ pub(crate) async fn teamwork_delete_experiment(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_todos(
     window: WebviewWindow,
     app: AppHandle,
@@ -870,7 +854,6 @@ pub(crate) async fn teamwork_todos(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_create_todo(
     window: WebviewWindow,
     app: AppHandle,
@@ -891,7 +874,6 @@ pub(crate) async fn teamwork_create_todo(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_patch_todo(
     window: WebviewWindow,
     app: AppHandle,
@@ -914,7 +896,6 @@ pub(crate) async fn teamwork_patch_todo(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_files(
     window: WebviewWindow,
     app: AppHandle,
@@ -937,7 +918,6 @@ pub(crate) async fn teamwork_files(
     .await
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_storage(
     window: WebviewWindow,
     app: AppHandle,
@@ -961,7 +941,6 @@ pub(crate) async fn teamwork_storage(
 /// Upload one file through ApiHub's multipart endpoint. The server stores the
 /// bytes in the leader's 思源网盘, so a member without an LMS session can still
 /// upload. Returns the new file index item.
-#[tauri::command]
 pub(crate) async fn teamwork_upload_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -977,7 +956,6 @@ pub(crate) async fn teamwork_upload_file(
 
 /// Download one file's bytes through ApiHub into `xjtu-launcher-file/download/`
 /// and return the `~/...` path the page shows.
-#[tauri::command]
 pub(crate) async fn teamwork_download_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -1007,7 +985,6 @@ pub(crate) async fn teamwork_download_file(
     }))
 }
 
-#[tauri::command]
 pub(crate) async fn teamwork_delete_file(
     window: WebviewWindow,
     app: AppHandle,
@@ -1030,22 +1007,22 @@ pub(crate) async fn teamwork_delete_file(
     .await
 }
 
-/// Read the saved 思源学堂 cookie session from the active account. The cookie
-/// stays inside this call; it is never returned to the page or written to logs.
-async fn lms_cookies(state: &State<'_, crate::AppState>) -> Result<Option<String>, String> {
-    let snapshot = match state.login().snapshot().await {
-        Ok(snapshot) => snapshot,
-        // No active account yet: the unattended renewal reports the real reason.
-        Err(_) => return Ok(None),
-    };
-    Ok(snapshot
-        .account
-        .sites
-        .get("lms")
-        .and_then(|site| site.cookies.as_deref())
-        .map(str::trim)
-        .filter(|cookies| !cookies.is_empty())
-        .map(str::to_string))
+/// A site snapshot may also contain CAS or portal cookies. Never pass those
+/// to group storage, even when a site session was established over WebVPN.
+fn storage_cookies(jar: &str) -> Option<String> {
+    let mut entries: Vec<Value> = serde_json::from_str(jar).ok()?;
+    entries.retain(|entry| {
+        let domain = &entry["domain"];
+        let host = domain
+            .get("HostOnly")
+            .or_else(|| domain.get("Suffix"))
+            .and_then(Value::as_str);
+        matches!(host, Some("lms.xjtu.edu.cn" | "media.xjtu.edu.cn"))
+    });
+    if entries.is_empty() {
+        return None;
+    }
+    serde_json::to_string(&entries).ok()
 }
 
 /// Run the app's existing unattended LMS login with the account's saved
@@ -1113,47 +1090,10 @@ fn saved_status(value: &Value) -> Option<&str> {
         .or_else(|| value.get("leaderToken").and_then(Value::as_str))
 }
 
-/// Best effort: log in to the LMS over the direct route and return only its
-/// cookies. Used when the saved site snapshot is WebVPN-scoped; any failure
-/// (off campus, captcha, timeout) returns `None` and the caller keeps the old
-/// snapshot so the server can report its own reason.
-async fn direct_lms_cookies(app: &AppHandle, state: &State<'_, crate::AppState>) -> Option<String> {
-    let snapshot = state.login().snapshot().await.ok()?;
-    let account = &snapshot.account;
-    let password = account.password.as_ref()?.0.clone();
-    let username = account
-        .student_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| account.username.clone());
-    let visitor = crate::state::device_visitor(app).ok()?;
-    let mut ctx = ContextLogin::new(username, Some(password));
-    ctx.set_device_id(&visitor).ok()?;
-    ctx.set_mode(AccessMode::Direct);
-    tokio::time::timeout(Duration::from_secs(15), ctx.login())
-        .await
-        .ok()?
-        .ok()?;
-    let jar = ctx.export_cookies(AccessMode::Direct).ok()?;
-    let entries: Vec<Value> = serde_json::from_str(&jar).ok()?;
-    let lms: Vec<Value> = entries
-        .into_iter()
-        .filter(|entry| {
-            let domain = entry.get("domain").cloned().unwrap_or_default().to_string();
-            domain.contains("lms.xjtu.edu.cn") || domain.contains("media.xjtu.edu.cn")
-        })
-        .collect();
-    if lms.is_empty() {
-        return None;
-    }
-    serde_json::to_string(&lms).ok()
-}
-
 /// Leader-only: hand the saved 思源学堂 cookie session to ApiHub so the server
 /// can upload and download on the group's behalf. If the saved session is
 /// missing or the server reports it expired, the existing unattended LMS login
 /// renews it and binding is retried once. The cookie stays inside this call.
-#[tauri::command]
 pub(crate) async fn teamwork_bind_storage(
     window: WebviewWindow,
     app: AppHandle,
@@ -1164,33 +1104,38 @@ pub(crate) async fn teamwork_bind_storage(
     let org_id = path_part(&org_id, "组织标识")?;
     // Binding writes through the community token; check that first so a
     // missing community login is reported before an LMS login is attempted.
+    let login = state.login();
+    let initial = login.snapshot().await?;
     access_token(&state).await?;
-
-    let mut cookies = match lms_cookies(&state).await? {
-        Some(cookies) => cookies,
-        None => {
+    login.ensure_current(&initial).await?;
+    let mut saved = None;
+    if let Some(cookies) = initial.lms_cookies().and_then(storage_cookies) {
+        saved = Some(save_storage_session(&app, &state, &org_id, &cookies).await?);
+    }
+    if saved.as_ref().and_then(saved_status) != Some("active") {
+        login.ensure_current(&initial).await?;
+        let cookies = if initial.account.mode == crate::network::AccessMode::Webvpn {
+            let direct = tokio::time::timeout(
+                Duration::from_secs(15),
+                crate::commands::session::direct_lms_snapshot(&app, &state),
+            )
+            .await
+            .map_err(|_| "思源学堂直连登录超时")??;
+            storage_cookies(&direct)
+        } else {
             renew_lms_for_storage(&app, &state).await?;
-            lms_cookies(&state)
+            login
+                .snapshot()
                 .await?
-                .ok_or_else(|| "无法获取思源学堂会话，请稍后重试".to_string())?
+                .lms_cookies()
+                .and_then(storage_cookies)
         }
-    };
-    let mut saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
-    // The server just verified the new session. If it says expired, the local
-    // cookie is stale: renew once and bind again, but never loop.
-    if saved_status(&saved) != Some("active") {
-        if let Some(direct) = direct_lms_cookies(&app, &state).await {
-            cookies = direct;
-            saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
-        }
+        .ok_or("未取得可供组织网盘使用的思源学堂会话")?;
+        login.ensure_current(&initial).await?;
+        saved = Some(save_storage_session(&app, &state, &org_id, &cookies).await?);
     }
-    if saved_status(&saved) != Some("active") {
-        renew_lms_for_storage(&app, &state).await?;
-        cookies = lms_cookies(&state)
-            .await?
-            .ok_or_else(|| "无法获取思源学堂会话，请稍后重试".to_string())?;
-        saved = save_storage_session(&app, &state, &org_id, &cookies).await?;
-    }
+    let saved = saved.ok_or("未取得网盘绑定结果")?;
+    login.ensure_current(&initial).await?;
 
     // Explicitly call the check command's request once more so the page gets a
     // fresh, directly actionable status even if the PUT response is missing.
@@ -1202,6 +1147,7 @@ pub(crate) async fn teamwork_bind_storage(
             .or_else(|| saved_status(&saved).map(str::to_string)),
         Err(_) => saved_status(&saved).map(str::to_string),
     };
+    login.ensure_current(&initial).await?;
     let status = match status.as_deref() {
         Some("active") => "active",
         _ => "expired",
@@ -1210,7 +1156,6 @@ pub(crate) async fn teamwork_bind_storage(
 }
 
 /// Any member can ask ApiHub to test the leader's stored 思源 session right now.
-#[tauri::command]
 pub(crate) async fn teamwork_check_storage(
     window: WebviewWindow,
     app: AppHandle,
@@ -1226,6 +1171,21 @@ pub(crate) async fn teamwork_check_storage(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn group_storage_only_accepts_exact_lms_and_media_cookie_scopes() {
+        let jar = json!([
+            {"domain":{"HostOnly":"lms.xjtu.edu.cn"}},
+            {"domain":{"Suffix":"media.xjtu.edu.cn"}},
+            {"domain":{"HostOnly":"login.xjtu.edu.cn"}},
+            {"domain":{"Suffix":"xjtu.edu.cn"}},
+            {"domain":{"HostOnly":"lms.xjtu.edu.cn.invalid"}}
+        ]);
+        let filtered = storage_cookies(&jar.to_string()).unwrap();
+        let entries: Vec<Value> = serde_json::from_str(&filtered).unwrap();
+        assert_eq!(entries, &jar.as_array().unwrap()[..2]);
+        assert!(storage_cookies("[]").is_none());
+    }
 
     #[test]
     fn storage_status_prefers_status_then_leader_token() {

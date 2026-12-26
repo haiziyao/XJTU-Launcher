@@ -245,18 +245,40 @@
     if (num) num.textContent = formatCount(value);
   }
 
-  function markVoted(button) {
-    button.classList.add("is-voted");
-    button.setAttribute("aria-pressed", "true");
-    var label = button.querySelector(".like-label");
-    if (label) label.textContent = "人支持 · 你已投";
+  function initPictures() {
+    document.querySelectorAll(".picture-switch").forEach(function (button) {
+      var image = button.parentElement.querySelector("img");
+      var data = button.dataset;
+      button.addEventListener("click", async function () {
+        if (button.disabled) return;
+        button.disabled = true;
+        var next = new Image();
+        next.src = data.next;
+        try {
+          // Keep the current screenshot visible until its replacement is ready.
+          await next.decode();
+          data.next = image.getAttribute("src");
+          image.src = next.src;
+          var previousAlt = image.alt;
+          image.alt = data.alt;
+          data.alt = previousAlt;
+          var previousLabel = data.current;
+          data.current = data.label;
+          data.label = previousLabel;
+          button.textContent = data.current + " ⇄ " + data.label;
+          button.setAttribute("aria-label", "查看 " + data.alt);
+        } catch (error) {
+          button.textContent = "加载失败，点击重试";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
   }
 
-  function markUnvoted(button) {
-    button.classList.remove("is-voted");
-    button.setAttribute("aria-pressed", "false");
-    var label = button.querySelector(".like-label");
-    if (label) label.textContent = "人支持";
+  function markVote(button, voted) {
+    button.classList.toggle("is-voted", voted);
+    button.setAttribute("aria-pressed", String(voted));
   }
 
   function initLikes() {
@@ -265,11 +287,14 @@
 
     Array.prototype.forEach.call(buttons, function (button) {
       var key = button.getAttribute("data-key");
+      var errorTimer;
 
       button.addEventListener("click", function () {
         // The server toggles: clicking a voted button cancels that vote.
         if (button.dataset.busy) return;
         button.dataset.busy = "1";
+        clearTimeout(errorTimer);
+        button.querySelector(".like-label").textContent = "人支持";
         button.classList.remove("is-error");
 
         fetch(assetUrl("api/like"), {
@@ -282,22 +307,19 @@
             return response.json();
           })
           .then(function (result) {
-            setLikeCount(button, result.count);
-            if (result.voted) {
-              markVoted(button);
-            } else {
-              markUnvoted(button);
+            if (!result.ok || typeof result.voted !== "boolean" || !Number.isFinite(result.count)) {
+              throw new Error("Invalid vote response");
             }
+            button.dataset.updated = "1";
+            setLikeCount(button, result.count);
+            markVote(button, result.voted);
           })
           .catch(function () {
             button.classList.add("is-error");
             var label = button.querySelector(".like-label");
-            if (!label) return;
             label.textContent = "暂时不可用";
-            window.setTimeout(function () {
-              label.textContent = button.classList.contains("is-voted")
-                ? "人支持 · 你已投"
-                : "人支持";
+            errorTimer = window.setTimeout(function () {
+              label.textContent = "人支持";
               button.classList.remove("is-error");
             }, 2400);
           })
@@ -327,16 +349,14 @@
         var mine = data && data.voted;
         Array.prototype.forEach.call(document.querySelectorAll(".like"), function (button) {
           var key = button.getAttribute("data-key");
+          // A slow initial stats request must not overwrite a newer vote.
+          if (button.dataset.updated) return;
           setLikeCount(button, likes[key]);
           // The server knows which directions this browser voted for, so the
           // button state survives counter resets and is independent of the
           // total count.
           if (!mine || typeof mine[key] !== "boolean") return;
-          if (mine[key]) {
-            markVoted(button);
-          } else {
-            markUnvoted(button);
-          }
+          markVote(button, mine[key]);
         });
       })
       .catch(function () {
@@ -379,6 +399,7 @@
     .catch(showFallback);
 
   initTitle();
+  initPictures();
   initLikes();
   loadStats();
 })();

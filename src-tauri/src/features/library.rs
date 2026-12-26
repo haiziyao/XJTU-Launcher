@@ -492,13 +492,11 @@ pub fn search(
     matched
 }
 
-#[tauri::command]
 pub fn library_overview(window: WebviewWindow, app: AppHandle) -> Result<Overview, String> {
     crate::main_only(&window)?;
     Ok(overview_all(&app))
 }
 
-#[tauri::command]
 pub fn library_facets(window: WebviewWindow, app: AppHandle) -> Result<Facets, String> {
     crate::main_only(&window)?;
     let (exts, folders, sources) = facets(&entries_all(&app));
@@ -509,7 +507,6 @@ pub fn library_facets(window: WebviewWindow, app: AppHandle) -> Result<Facets, S
     })
 }
 
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn library_search(
     window: WebviewWindow,
@@ -582,7 +579,6 @@ async fn fetch_index() -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-#[tauri::command]
 pub async fn library_refresh(window: WebviewWindow, app: AppHandle) -> Result<Overview, String> {
     crate::main_only(&window)?;
     let mut first_error: Option<String> = None;
@@ -781,7 +777,6 @@ pub async fn download_for_tool(app: &AppHandle, entry_id: &str) -> Result<String
     serde_json::to_string(&saved).map_err(|_| "无法序列化下载结果".to_string())
 }
 
-#[tauri::command]
 pub async fn library_file_url(
     window: WebviewWindow,
     _app: AppHandle,
@@ -792,7 +787,6 @@ pub async fn library_file_url(
     file_link(source, file_id).await
 }
 
-#[tauri::command]
 pub async fn library_save_file(
     window: WebviewWindow,
     app: AppHandle,

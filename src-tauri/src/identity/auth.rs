@@ -559,6 +559,7 @@ pub struct Login {
     encrypted: Zeroizing<String>,
     retained_password: Option<SavedPassword>,
     pending_captcha: String,
+    device_name: String,
     visitor: String,
     /// Whether the user asked the school to remember this device, which is
     /// only submitted when a second step is required.
@@ -575,9 +576,8 @@ pub struct Login {
     pub completed: Option<Account>,
 }
 impl Login {
-    /// `visitor` is the installation's stable device fingerprint; the school
-    /// remembers a trusted device under it, so it must not change per login.
-    pub async fn begin(degree: String, visitor: String) -> Result<Self, String> {
+    /// The username becomes available after the initial CAS challenge.
+    pub async fn begin(degree: String, device_name: String) -> Result<Self, String> {
         let mode = network::probe(&degree).await?;
         let transport = Transport::new(None)?;
         let step = if mode == AccessMode::Webvpn {
@@ -613,7 +613,8 @@ impl Login {
             encrypted: Zeroizing::new(String::new()),
             retained_password: None,
             pending_captcha: String::new(),
-            visitor,
+            device_name,
+            visitor: String::new(),
             trust: false,
             mfa: None,
             choices: vec![],
@@ -1132,6 +1133,8 @@ impl Login {
                     .and_then(Value::as_str)
                     .filter(|value| !value.is_empty())
                     .ok_or("扫码结果缺少登录账号")?;
+                self.visitor = xjtu_login_core::derive_visitor_id(user, &self.device_name)
+                    .map_err(|e| e.to_string())?;
                 let state = data
                     .get("stateKey")
                     .and_then(Value::as_str)
@@ -1259,6 +1262,8 @@ impl Login {
         let form = parse_form(&page.html).ok_or("校园认证页面格式发生变化，请重新开始")?;
         let url = page.url.clone();
         self.username = phone.to_string();
+        self.visitor = xjtu_login_core::derive_visitor_id(phone, &self.device_name)
+            .map_err(|e| e.to_string())?;
         self.encrypted.clear();
         self.retained_password = None;
         self.pending_captcha = captcha.clone();
@@ -1319,6 +1324,9 @@ impl Login {
                 let pem = String::from_utf8(network::limited_bytes(response, 32 * 1024).await?)
                     .map_err(|_| "校园登录公钥格式不受支持")?;
                 self.username = username.trim().to_string();
+                self.visitor =
+                    xjtu_login_core::derive_visitor_id(&self.username, &self.device_name)
+                        .map_err(|e| e.to_string())?;
                 self.encrypted = Zeroizing::new(encrypt_password(&password, &pem)?);
                 self.retained_password =
                     remember_password.then(|| SavedPassword(password.to_string()));
@@ -1704,6 +1712,7 @@ mod tests {
                 encrypted: Zeroizing::new("encrypted-test".into()),
                 retained_password: None,
                 pending_captcha: String::new(),
+                device_name: "test-host".into(),
                 visitor: "test".into(),
                 trust: false,
                 mfa: Some(Mfa {

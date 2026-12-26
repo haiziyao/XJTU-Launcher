@@ -4,17 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>社区广场 — XJTU Launcher</title>
-<meta name="description" content="XJTU Launcher 社区广场：插件、主题、课表模板与校园适配，之后会在这里和大家见面。">
+<meta name="description" content="XJTU Launcher 社区广场：从 Welcome 出发，走进校园聊天室，读交大人的访谈与自述。">
 <link rel="icon" href="../assets/favicon.png" sizes="32x32">
 <link rel="apple-touch-icon" href="../assets/icon.png">
-<link rel="stylesheet" href="../styles.css?v=20261112b">
+<link rel="stylesheet" href="../styles.css?v=20261221c">
+<script src="../navigation.js?v=20261221c" defer></script>
 <link rel="canonical" href="https://xjtu-launcher.cn/community/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="社区广场 — XJTU Launcher">
-<meta property="og:description" content="插件、主题、课表模板与校园适配，之后会在这里和大家见面。">
+<meta property="og:description" content="从 Welcome 出发，走进校园聊天室，读交大人的访谈与自述。">
 <meta property="og:url" content="https://xjtu-launcher.cn/community/">
 <meta property="og:image" content="https://xjtu-launcher.cn/assets/home-clean.jpg">
 <meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="community.css?v=20261221">
 </head>
 <body class="square-page">
 <a class="skip" href="#main">跳到主要内容</a>
@@ -25,13 +27,20 @@
       <img src="../assets/icon.png" width="28" height="28" alt="">
       <span>XJTU Launcher</span>
     </a>
-    <nav aria-label="主导航">
-      <a href="../" data-sm="hide">首页</a>
-      <a href="./" aria-current="page">社区广场</a>
-      <a href="../#direction" data-sm="hide">方向</a>
+    <button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">
+      <span aria-hidden="true">☰</span> 菜单
+    </button>
+    <nav id="mainnav" aria-label="主导航">
+      <a href="../">首页</a>
+      <a href="../android/">安卓版</a>
+      <a href="../community/" aria-current="page">社区广场</a>
+      <a href="../olympus/">Olympus</a>
+      <a href="../#direction">方向</a>
       <a href="../#download">下载</a>
+      <a href="../#about">项目</a>
+      <a href="../doc/qa/">Q&amp;A</a>
       <a href="../feedback/">反馈</a>
-      <a href="../thanks/" data-sm="hide">致谢</a>
+      <a href="../thanks/">致谢</a>
       <a class="ghost" href="https://github.com/haiziyao/XJTU-Launcher" rel="noopener">GitHub</a>
     </nav>
   </div>
@@ -39,8 +48,6 @@
 
 <main id="main">
   <section class="sq-hero">
-    <h1 class="sr-only">社区广场：更丰富、更便捷、更自由的交大社区</h1>
-
     <div class="sq-mark" aria-hidden="true">
       <svg viewBox="0 0 900 230" focusable="false">
         <text class="m m-a" x="450" y="180" text-anchor="middle" textLength="660" lengthAdjust="spacing">XJTU</text>
@@ -51,50 +58,56 @@
       <p class="sq-sub">XI’AN JIAOTONG UNIVERSITY · COMMUNITY</p>
     </div>
 
-    <div class="wrap-wide">
-      <div class="sq-bands">
-        <article class="sq-band band-a" tabindex="0" aria-label="更丰富">
-          <figure class="band-media"><span class="slot">图片位 · 待放入</span></figure>
-          <h2 class="band-title"><span>更丰富</span></h2>
-          <div class="band-copy">
-            <p class="band-no">01 · 畅想</p>
-            <p>插件、主题、课表模板与校园适配，由大家一起贡献、一起维护。</p>
-          </div>
-        </article>
-        <article class="sq-band band-b" tabindex="0" aria-label="更便捷">
-          <figure class="band-media"><span class="slot">图片位 · 待放入</span></figure>
-          <h2 class="band-title"><span>更便捷</span></h2>
-          <div class="band-copy">
-            <p class="band-no">02 · 畅想</p>
-            <p>想看的、想办的，少点几下。把常用的校园流程收成一步到位的入口。</p>
-          </div>
-        </article>
-        <article class="sq-band band-c" tabindex="0" aria-label="更自由">
-          <figure class="band-media"><span class="slot">图片位 · 待放入</span></figure>
-          <h2 class="band-title"><span>更自由</span></h2>
-          <div class="band-copy">
-            <p class="band-no">03 · 畅想</p>
-            <p>数据留在本机，入口、主题与工具都由你来决定，想怎么用就怎么用。</p>
-          </div>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="square-note-sec">
     <div class="wrap">
-      <div class="sq-note">
-        <p class="kicker">建设中</p>
-        <p>社区广场还在搭建，上面三条带之后会放真实的图片与进展。应用里的「社区」目前也还没有接入内容，两边会一起长起来。</p>
-        <div class="square-actions">
-          <a class="sq-btn primary" href="../#direction">看看我们想去的方向</a>
-          <a class="sq-btn" href="../doc/qa/">常见问题</a>
-        </div>
+      <div class="access">
+        <h1>社区广场</h1>
+        <p>电脑上先用 <a href="../olympus/#get">Charon</a> 接入，再打开下方站点。<br class="mobile">安卓用户可直接进入 <a href="../android/">XJTU Launcher</a> 的「社区」。</p>
+      </div>
+      <div class="sq-bands">
+        <article class="sq-band band-a">
+          <h2><a href="https://welcome.hub.xjtu.cn/" target="_blank" rel="noopener noreferrer"><span>Welcome</span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a></h2>
+          <strong>欢迎页</strong>
+          <p>从这里出发，去聊天室找同学，或去 OpenLife 读一篇访谈。</p>
+          <button class="preview" data-label="欢迎页" aria-label="放大查看欢迎页界面"><img src="welcome.png" alt="欢迎页界面"><span><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></span></button>
+        </article>
+        <article class="sq-band band-b">
+          <h2><a href="https://chat.hub.xjtu.cn/" target="_blank" rel="noopener noreferrer"><span>Chat</span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a></h2>
+          <strong>校园聊天室</strong>
+          <p>在「交大生活」约个饭，或去「计网与 Rust」聊聊最近写的代码。</p>
+          <button class="preview" data-label="校园聊天室 · 示例对话" aria-label="放大查看校园聊天室界面"><img src="chat.png" alt="校园聊天室界面"><span><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></span></button>
+        </article>
+        <article class="sq-band band-c">
+          <h2><a href="https://openlife.hub.xjtu.cn/" target="_blank" rel="noopener noreferrer"><span>OpenLife</span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a></h2>
+          <strong>交大人物访谈与自述</strong>
+          <p>听学长学姐讲走过的路，也可以提笔写下自己的交大故事。</p>
+          <button class="preview" data-label="交大人物访谈与自述" aria-label="放大查看交大人物访谈与自述界面"><img src="../assets/direction-openlife.webp" alt="交大人物访谈与自述界面"><span><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></span></button>
+        </article>
       </div>
     </div>
   </section>
+  <section class="wrap start">
+    <div><h2>怎么进入社区？</h2><p>电脑上登录 Charon，点击「启动接入」，等到显示「浏览器已接入」再打开站点。<br>安卓手机上登录 XJTU Launcher，点开「社区」就能看到欢迎页。</p></div>
+    <div class="choices"><a class="sq-btn primary" href="../olympus/#get">下载 Charon <span>↓</span></a><a class="sq-btn" href="../android/">下载安卓版 <span>↓</span></a></div>
+  </section>
+  <dialog aria-labelledby="caption"><div class="bar"><strong id="caption"></strong><button aria-label="关闭预览">×</button></div><img alt=""></dialog>
 </main>
-
+<script type="module">
+  const modal = document.querySelector("dialog");
+  const image = modal.querySelector("img");
+  const caption = document.getElementById("caption");
+  for (const button of document.querySelectorAll(".preview")) {
+    button.onclick = () => {
+      image.src = button.querySelector("img").src;
+      image.alt = button.dataset.label;
+      caption.textContent = button.dataset.label;
+      modal.showModal();
+    };
+  }
+  modal.querySelector("button").onclick = () => modal.close();
+  modal.onclick = (event) => {
+    if (event.target === modal) modal.close();
+  };
+</script>
 <footer>
   <div class="wrap footer-inner">
     <div class="fbrand">

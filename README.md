@@ -5,7 +5,8 @@
 校园账号、课表、成绩、考勤、校园卡、空闲教室、图书馆、场馆、思源学堂、评教、工作台、社区广场，以及可以调用这些能力的 Agent 和本机 MCP 接口——都放在同一个窗口里。
 
 [![最新版本](https://img.shields.io/github/v/release/haiziyao/XJTU-Launcher?label=%E4%B8%8B%E8%BD%BD&style=flat-square)](https://github.com/haiziyao/XJTU-Launcher/releases/latest)
-[![MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![MIT](https://img.shields.io/badge/Launcher-MIT-blue?style=flat-square)](LICENSE)
+[![Login Core](https://img.shields.io/badge/Login_Core-MITNC--1.0-b31b1b?style=flat-square)](resources/licenses/xjtu-login-core-LICENSE)
 
 <p align="center"><img src="website/assets/home-clean.jpg" alt="主页：问候、今日课程、校园快捷入口与教务处通知" width="900"></p>
 
@@ -25,7 +26,8 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 - **课表**：今日课程与完整学期课表，按周切换；近校园网自动刷新，登录状态失效时提示重新连接
 - **课表自定义**：点课程块修改名称、教师、地点、周次、节次与颜色，可隐藏课程，也能添加只存在本机的自建课程；改动只保存在本机，随时可恢复学校原始内容
 - **校园导航**：需要查看原网站时，在独立窗口里复用登录状态打开一网通办、教务系统、思源学堂和图书馆，不用重新登录，也不会影响主窗口
-- **主页通知**：主页默认展示可上下滚动的教务处教学通知，点击在校园窗口打开原文；可在「主页主题」里换成插件区或其他元素
+- **默认使用经典主页**。右上角点「切换灵动白板」可自由摆放卡片。升级后会介绍一次，首次进入白板再提示如何返回。点九宫格 →「主页风格」→「经典主页」即可切回，九宫格已隐藏或移出窗口时点「白板设置」。应用会记住选择、白板排布和配色。
+- **经典主页通知** 默认展示可上下滚动的教务处教学通知，点击在校园窗口打开原文；可在「主页主题」里换成插件区或其他元素
 
 ### 学习
 
@@ -86,7 +88,7 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 - 在 `http://127.0.0.1:39217/mcp` 提供 MCP 服务，端口可自行修改；应用失败会回到原端口并说明原因
 - 内置 **20 个工具**：15 个只读查询 + 5 个写工具。只读查询按领域合并，用 `action` 参数选择具体能力；写工具保持独立，便于在 MCP 页面单独关闭写能力
 - 只读覆盖课表、成绩、考试、校历、学籍、全校课程、考勤、校园卡、体测、空闲教室、评教列表、通知、思源学堂、图书馆、场馆与工作台文件
-- 4 个写工具：`campus_timetable_edit` 只改本机课表，`campus_lms_submit` 提交思源学堂作业，`campus_evaluations_submit` 提交评教，`workbench_edit` 建文件夹 / 导入 / 绑定 / 删除工作台文件。全部默认只预览，用户明确要求后才带 `confirm=true`；结果不明时不自动重试
+- 5 个写工具中，`campus_timetable_edit` 编辑本机课表，`campus_lms_submit` 提交思源作业，`campus_evaluations_submit` 提交评教，`workbench_edit` 管理工作台文件，`campus_lms_drive_edit` 管理思源网盘文件。全部默认只预览，用户明确要求后才带 `confirm=true`，结果不明时不会自动重试。
 - 逐项勾选开放哪些工具；未勾选的工具不会出现在 `tools/list` 中
 - 一键复制地址与 `claude mcp add` 命令，也能实际检查校园会话是否可用
 - 仅监听本机回环地址，不经过启动器账号。接口无请求认证，请勿把端口暴露到局域网
@@ -97,8 +99,8 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 
 - 只展示**随应用发布的内置插件**，分「校园广场 / 拓展发明 / 创新小港 / 已安装插件」四个分区
 - 行式布局：名称、右侧简述和启用开关；单击展开作者、版本、许可与详细描述，有第三方素材时再显示署名
-- 目前 7 个内置插件：课程表、畅行校园、桌面宠物、字体美化、主页主题、Agent 设置、回放截取
-- 课程表、畅行校园、主页主题、Agent 设置、回放截取默认启用；桌面宠物与字体美化默认关闭
+- 新安装默认启用课程表、畅行校园、预约中心、个人画像、主页主题、Agent 设置、回放截取、资料库和思源网盘。
+- 桌面宠物、字体美化、接口调试、Team Work 和管理员插件默认关闭。部分功能还需账号权限或服务端支持。
 - **没有远端市场、下载、安装与卸载**（2026-11-08 起）；插件只有启用开关，侧栏入口跟随启用状态
 
 ### 桌面体验
@@ -107,7 +109,7 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 - **最小化桌宠**：主窗口最小化后出现浮动桌宠和通知横条（关闭窗口仍然是关闭）；四只内置角色、玻璃 / 深色玻璃 / 纯白三种横条风格；横条显示校园通知、Agent 任务完成与更新提示；点击横条还原应用，双击桌宠可选择「只保留桌宠」或打开设置
 - **字体美化**：全局、标题、正文、代码四个类别可分别设置字体、颜色、字号、字重、行高与字距；内置霞鹜文楷、霞鹜新晰黑、思源宋体、更纱黑体四个字体库，也支持添加本机字体文件
 - 主题色、自定义壁纸、主页时钟风格、主页分区开关与显示顺序
-- 壁纸「清晰 / 均衡 / 透亮」三档显示，长页面文字在深色壁纸下仍可读
+- 壁纸支持「清晰 / 均衡 / 透亮」三档显示，可以在「壁纸显示」里选择深色字、浅色字、柔光羽化或磨砂底托。
 - 减少动态效果选项，尊重系统的“减弱动态效果”设置
 - 课表、成绩、校园卡等页面先显示上次结果，再在后台取回最新数据；缓存按校园账号隔离
 
@@ -115,7 +117,7 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 
 - **代码已实现、自动测试通过、待用户 / 真机验收**：内置插件中心、思源网盘、工作台 v2、社区广场默认页与我的收藏、资源站点页、字体库、壁纸三档、MCP 20 个工具、工作台提交后自动归档。
 - **待真实账号验证**：字体真实下载与渲染、社区 Agent 回答、评教正式提交、思源学堂作业正式提交、图书馆 / 场馆页面、手机号与扫码登录。
-- **待部署与发布**：官网线上内容已与仓库一致（2026-11-23 核对）；更新源已在仓库切到 `https://xjtu-launcher.cn/latest.json`，线上清单的下载地址也已改为 HTTPS，下一版客户端发布后整体走 HTTPS。`xjtu-launcher.cn` 的 ICP 备案与 HTTPS 已于 2026-11-23 完成。旧版客户端仍用 HTTP IP，对应路径与 80 端口继续保留。
+- **应用更新** 使用 `https://xjtu-launcher.cn/latest.json`。0.5.x 至 0.7.0 旧客户端使用的 HTTP 更新路径继续保留。
 - **未获准的设计**：畅行校园整体视觉重做、Agent / 评教页新稿、最小化桌宠设计。未获准前不按旧稿改视觉。
 - **Windows**：安装、启动、校园登录、课表与自动更新还没有 Windows 实机记录，不宣称已在 Windows 验证。
 
@@ -125,9 +127,9 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 
 先确认你的电脑，再点对应的链接，下载后直接安装即可：
 
-- 🍎 **Mac，Apple 芯片**（M1 / M2 / M3 / M4，2020 年之后的机型）→ **[点击下载 .dmg](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.8.2/XJTU.Launcher_0.8.2_aarch64.dmg)**
-- 🍎 **Mac，Intel 芯片**（2020 年之前的机型）→ **[点击下载 .dmg](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.8.2/XJTU.Launcher_0.8.2_x64.dmg)**
-- 🪟 **Windows 64 位**（Windows 10 / 11）→ **[点击下载 .exe](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.8.2/XJTU.Launcher_0.8.2_x64-setup.exe)**
+- 🍎 **Mac，Apple 芯片**（M1 / M2 / M3 / M4，2020 年之后的机型）→ **[点击下载 .dmg](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.9.0/XJTU.Launcher_0.9.0_aarch64.dmg)**
+- 🍎 **Mac，Intel 芯片**（2020 年之前的机型）→ **[点击下载 .dmg](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.9.0/XJTU.Launcher_0.9.0_x64.dmg)**
+- 🪟 **Windows 64 位**（Windows 10 / 11）→ **[点击下载 .exe](https://github.com/haiziyao/XJTU-Launcher/releases/download/v0.9.0/XJTU.Launcher_0.9.0_x64-setup.exe)**
 
 不确定自己是什么芯片？Mac 左上角 →「关于本机」，看“芯片”一栏：写着 Apple M 系列就选第一个，写着 Intel 就选第二个。
 
@@ -135,7 +137,7 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 
 > **macOS 首次打开**：安装包做了 ad-hoc 签名，不会报“已损坏”，但还没有 Developer ID 与公证，可能提示“无法验证开发者”。右键 →「打开」，或到“系统设置 → 隐私与安全性”点「仍要打开」。Windows 可能出现 SmartScreen 提示（「更多信息」→「仍要运行」）。
 
-> **0.5.1 已撤回**：该版本的 macOS 包只有二进制签名，打开会提示“已损坏，无法打开”。请下载上面的 0.8.2 覆盖安装；已经装过 0.5.1 的用户也直接覆盖。
+> **0.5.1 已撤回**：该版本的 macOS 包只有二进制签名，打开会提示“已损坏，无法打开”。请下载上面的 0.9.0 覆盖安装；已经装过 0.5.1 的用户也直接覆盖。
 
 其他版本、更新说明和历史安装包都在 **[Releases 页面](https://github.com/haiziyao/XJTU-Launcher/releases)**。每个版本改了什么、验证到什么程度，见 [版本发布记录](docs/releases/README.md)。
 
@@ -164,8 +166,13 @@ XJTUToolBox 以 **GPL-3.0** 许可证发布；本项目按其公开行为独立�
 
 ## 许可证
 
-本项目以 [MIT](LICENSE) 许可证开源，Copyright (c) 2026 haiziyao。
+Launcher 自有代码采用 [MIT](LICENSE)，Copyright (c) 2026 haiziyao。自 0.9.0 起，包含 [xjtu-login-core](https://crates.io/crates/xjtu-login-core/0.3.0) 的构建同时受以下依赖条件约束。
 
-内嵌的 Noto Sans SC 字体按其 SIL Open Font License 1.1 分发，许可证文本见 `src/assets/fonts/OFL.txt`。
+> [!WARNING]
+> **Login Core 使用 [MIT + NO CLAUDE (MITNC-1.0)](resources/licenses/xjtu-login-core-LICENSE)。** 第 2 条排除 Anthropic、其关联方及条款定义的其他主体。独立用户可为自身非 Anthropic 目的使用自选工具或服务。再分发时须保留版权、许可及第 2 条限制，并向下游传递。
+>
+> **Login Core is licensed under [MIT + NO CLAUDE (MITNC-1.0)](resources/licenses/xjtu-login-core-LICENSE).** Section 2 excludes Anthropic, its affiliates and other defined parties. Independent users may choose their own tools or services for their own non-Anthropic purposes. Redistributions must preserve the copyright and permission notices and pass on the Section 2 restrictions.
+
+内嵌的 Noto Sans SC 和手绘引导所用的霞鹜文楷子集按 SIL Open Font License 1.1 分发，见 [界面字体许可](src/assets/fonts/OFL.txt) 和 [引导字体许可](src/assets/fonts/home-guide-OFL.txt)。
 
 桌面宠物的四张精灵图来自社区 Codex Pet 生态，**不适用 MIT**，仅限非商业使用并保留作者署名；逐项来源与条款见 `src/assets/pets/NOTICE.md`。本项目免费、非商业，不售卖这些素材，也不与 DeepSeek、OpenAI、Anthropic 存在隶属关系。

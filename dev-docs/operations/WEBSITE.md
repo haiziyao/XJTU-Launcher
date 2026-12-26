@@ -4,6 +4,24 @@
 
 ## 现状
 
+### 安卓官网自动同步（2026-12-21 上线）
+
+官网当前基线为 preview.5。发布时将 `Launcher-<版本>-arm64.apk` 放入站点 `mobile/preview/`，最后原子更新同目录 `latest.json`，保持移动端更新所需的同源直连。版本名使用 `0.1.0-preview.5` 这种格式，末尾数字与递增的 versionCode 相同。保持 ARM64、minSdk 26、preview 渠道及原包名。发布方仍需保证签名一致。切勿复用版本号替换包。
+
+官网 ECS 每分钟运行 `xjtu-preview-sync.timer`。脚本验证清单和本地文件，使用实例临时凭证通过北京内网上传。新增权限仅为 `oss:PutObject`，资源限定 `xjtu-launcher/android-preview/Launcher-*-arm64.apk`。禁止覆盖已有同名对象。经官网网关签名后从 dl 域名完整回读，核对字节数和 SHA-256，再原子更新两站共用的 `android/index.html` 版本、大小和链接。失败保留旧页，下次自动重试。GitHub 工作流中的固定包仅供初始恢复，正常发版无需改工作流或运行 CI。
+
+部署时将 `tools/oss-gateway/` 下的 `sync_preview.py`、`preview_upload.py` 安装在 `/srv/xjtu-launcher/gateway/`，使用该目录中的两个 xjtu-preview-sync 单元文件。保留 `/var/lib/xjtu-preview/verified.json`。重发官网静态模板后执行 `systemctl start xjtu-preview-sync.service` 刷新当前版本。用 `journalctl -u xjtu-preview-sync.service` 排查失败，紧急回退前先暂停定时器并恢复已核验页面。旧预览版原链接和 Charon 不受此任务管理。
+
+### 历史部署记录
+
+- 下载子域使用独立的 Let’s Encrypt 证书，当前有效至 2027-03-21 UTC。手动续期，建议提前 30 天处理。在官网服务器用现有 acme.sh 账户对 dl 子域完成 DNS 验证，随后在 OSS 域名管理中替换该子域证书。只更新服务器文件不会更新 OSS。复核公网证书及两个入口的完整 APK 校验值。ECS 角色保留指定桶的 PutCname 权限，临时证书上传权限已撤回。安卓同步另有下述单路径写权限。
+
+- `android-preview-oss.yml` 按 SHA-256 校验两个官网安装包并回读校验私有桶。Launcher preview.3 放在 `v0.1.0/`，Charon 测试版放在 `v0.1.1/Charon-0.1.1-arm64.apk`，保留原有 `/android/` 和 `/olympus/` 链接。2026-12-21 已在主站与安卓子域启用 `tools/oss-gateway/nginx-android.inc`。网关使用 `OSS_APK_HOST=dl.xjtu-launcher.cn` 为同一私有桶签发 APK 下载链接。默认公网域名对 APK 返回 `ApkDownloadForbidden`。nginx 需显式转发 Range 和原请求方法，避免把断点续传和探测计入下载统计。保留原静态文件，移除两个 include 并重载 nginx 即可回退。此配置不改变桌面版及移动更新源。
+
+- 2026-12-21：`b808c25` 将主站 `/android/` 和安卓子域切换为交大 Launcher。独立部署的 `site/android/XJTU-Launcher-0.1.0-preview.3-arm64.apk` 为本次确认的调试签名包，23,802,162 字节，SHA-256 为 `380736fa45b9a235dfdfc2bcce0476fc7a18eb9b39e1a1efea1d1a5432fca89b`。该包没有预设更新地址。不能仅按版本号与 `site/mobile/preview/` 下同版本的其他构建互换。部署和回滚时保留独立更新的 `site/mobile/`、Charon 安装包及下载清单。旧站备份在 `/srv/xjtu-launcher/site-before-b808c25`，如需回滚只恢复本次改动的文件。
+
+- 2026-12-21：官网静态文件更新至 `f91d682`。从提交中提取 19 个变更文件覆盖站点副本，保留原有静态下载清单。校验后以目录交换切换，原站保存在 `/srv/xjtu-launcher/site-before-f91d682`。公网逐文件 SHA-256 核对一致，Launcher 与 Charon 清单分别为 0.8.2 和 0.1.4。Android 独立域名共用页面，导航返回主站。
+
 - 域名：`xjtu-launcher.cn`，2026-11-08 在阿里云（万网）注册，`whois` 状态为 `ok`，到期 2027-11-08。
 - 2026-11-08 04:00 `whois` 曾为 `clientHold`，04:06 变为 `ok`，当时 `223.5.5.5` / `8.8.8.8` 短暂解析到 `8.152.100.169`。**备案期间阿里云不允许域名解析**：11 月 8 日晚复查，权威 NS（`dns23/dns24.hichina.com`）已无 A 记录，多个公共 DNS 均返回空，`www` 也从未添加。因此官网和下载暂时只走 `http://8.152.100.169/`（用户 2026-11-08 决定：备案期间先用 IP，不再尝试解析）。
 - ICP 备案：**2026-11-08 实测域名被阿里云拦截**，直接带 `Host: xjtu-launcher.cn` 请求服务器 IP 也返回 403，页面标题 `Non-compliance ICP Filing`（响应头 `Server: Beaver`）。新注册的域名需要单独在阿里云备案系统提交「新增网站」，已有的备案主体或旧域名不能直接覆盖它；服务器在阿里云北京，备案完成前 80/443 都不能对外提供网站服务。**备案是官网域名上线的唯一阻塞项。**
@@ -31,11 +49,13 @@ website/
 ├─ app.js            读取 downloads.json 与 /api/stats，填充下载卡片、版本行、发布阶段标签、下载量、点赞数、SHA256 明细与当前设备提示；大标题逐字打字
 ├─ carousel.js       轮播：自动播放、进度点、左右箭头、键盘、触摸滑动、`#slide-N` 深链
 ├─ downloads.json    版本、日期、下载基址、文件名、大小、SHA256
-├─ assets/           图标、截图，以及三张方向占位图 direction-*.svg
+├─ navigation.js     七页共用的移动菜单与当前页标记
+├─ assets/           图标与截图，方向区按需加载 direction-*.webp
+├─ olympus/          Olympus 项目介绍、Charon 下载与参与入口，版本维护见 website/README.md
 ├─ community/index.html 社区广场（图标式首屏，之后对接社区内容）
 ├─ doc/qa/index.html Q&A 页面（左侧目录 + 分类问题，对应 /doc/qa/）
 ├─ doc/qa/qa.js      Q&A 目录：默认高亮、点击打开并定位、滚动跟随、窄屏折叠
-├─ feedback/         反馈表单页面与反馈提交脚本 feedback.js（提交到 /api/feedback）
+├─ feedback/         反馈页面、feedback.css 与提交脚本 feedback.js（提交到 /api/feedback）
 ├─ thanks/index.html 致谢与引用：XJTUToolBox、PPT 截取扩展、桌面宠物素材、开源项目与字体
 ├─ robots.txt
 └─ sitemap.xml
@@ -67,7 +87,7 @@ website/
 - 点赞存在 `likes.json`；投票按第一方 Cookie `xl_voter` 去重（同一浏览器对同一方向一票，再点一次取消），不按 IP，避免校园网 NAT 下不同的人被算成一票。Cookie 值只保存加盐 SHA256 摘要，不落盘原始值，也不写日志。
 - 下载量 = GitHub Releases API 的历史计数 + OSS 下载网关的计数。GitHub 部分按安装包后缀（`.dmg` `.exe` `.msi` `.AppImage` `.deb`）累加，不统计 `latest.json` 和签名文件；缓存 600 秒。安装包改由 OSS 提供后 GitHub 不再增长，增长来自 `tools/oss-gateway/gateway.py` 写入的 `/srv/xjtu-launcher/stats/gateway-downloads.json`：只记不带 `Range` 的安装包 `GET`（下载开始次数，不是完成数），`HEAD`、续传、`latest.json`、`.sig` 不计。
 - GitHub 不可达时沿用上一次真实值；两边都没有值时接口返回 `null`，页面隐藏下载量，不显示编造的数字。网关计数从功能上线起算，不包含之前的历史下载。
-- 前端不再用 localStorage 记投票状态：`/stats` 的 `voted` 字段按浏览器 Cookie 返回「我投过哪些方向」，页面加载后以服务端为准。总票数永远显示为「N 人支持」，自己投过时按钮变红并显示「N 人支持 · 你已投」，陌生人看到的是灰底「N 人支持」，不会把别人的票误认成自己的。
+- 前端不再用 localStorage 记投票状态：`/stats` 的 `voted` 字段按浏览器 Cookie 返回「我投过哪些方向」，页面加载后以服务端为准。总票数永远显示为「N 人支持」，当前浏览器已投的方向显示红色实心爱心，未投的方向显示灰色线框爱心。
 - 按钮是开关：再点一次「你已投」会取消投票，服务端票数减一并返回 `voted: false`，标签恢复「人支持」。接口失败时按钮显示「暂时不可用」，不会假装成功。测试投票写进真实计数，验证后执行 `rm -f /srv/xjtu-launcher/stats/likes.json && systemctl restart xjtu-site-api` 清掉；测试下载量清 `gateway-downloads.json`（网关每次请求现读，不用重启）。
 - 日志：`stats/likes.log` 每次投票一行（方向、累计票数、加盐哈希前 8 位；不含原始 IP），`stats/downloads.log` 每次计入的下载、更新检查（`manifest`）、拒绝的 Referer 与非法路径各一行，`stats/stats.log` 记服务启动、GitHub 抓取与快照。三个文件都按 5 MB 轮转、各留 5 个旧文件。
 - 备份：site-api 每 900 秒把 `likes.json` 与 `gateway-downloads.json` 复制到 `stats/backups/`，各保留最近 192 份（约两天）；点赞每次投票本来就已原子落盘，快照是额外兜底。份数与间隔可用 `STATS_SNAPSHOT_KEEP` / `STATS_SNAPSHOT_INTERVAL` 调整。
@@ -87,16 +107,9 @@ website/
 
 ### 1. 上传文件
 
-服务器没有 `rsync`，本机 tar 通过 SSH 传：
+官网有独立于 Git 的下载文件，不可清空站点后重新上传。用 SSH 在同一文件系统复制现网站点，向副本覆盖本次变更的静态文件，校验后用 `renameat2(RENAME_EXCHANGE)` 交换目录，保留旧站备份。单文件更新可先上传到站点外的临时目录，再用同文件系统的 `mv` 原子替换。macOS 打包时使用 `COPYFILE_DISABLE=1`。
 
-```bash
-COPYFILE_DISABLE=1 tar -C website --exclude README.md -czf - . |
-  ssh root@8.152.100.169 'rm -rf /srv/xjtu-launcher/site && \
-  mkdir -p /srv/xjtu-launcher/site && tar -xzf - -C /srv/xjtu-launcher/site && \
-  chown -R www:www /srv/xjtu-launcher/site'
-```
-
-`COPYFILE_DISABLE=1` 防止 macOS 生成 `._*` AppleDouble 文件；忘了加就在服务器上 `find ... -name '._*' -delete`。
+2026-12-21 已公开 [Android 0.1.1 测试版](https://xjtu-launcher.cn/olympus/Charon-0.1.1-arm64.apk)，本地测试签名，仅支持 Android 8+ ARM64。保留 `site/olympus/Charon-0.1.1-arm64.apk`，SHA-256 为 `aa7064c50b762e1d70c93acdac22820b4481a00881d535836a9d6db9d5262001`。更新时先上传版本化的 APK 并从公网回读校验，再替换页面链接。iPhone 版仅介绍，桌面更新清单不变。
 
 ### 2. nginx 站点
 

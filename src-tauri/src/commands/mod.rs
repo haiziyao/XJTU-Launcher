@@ -1,19 +1,29 @@
 //! Command layer grouped by feature domain.
 
 pub(crate) mod accounts;
+pub(crate) mod admin;
 pub(crate) mod agent;
+pub(crate) mod capture;
+pub(crate) mod community;
 pub(crate) mod config;
 pub(crate) mod expose;
+pub(crate) mod fonts;
+pub(crate) mod http_panel;
+pub(crate) mod library;
 pub(crate) mod lms;
+pub(crate) mod lms_drive;
 pub(crate) mod mcp;
 pub(crate) mod network;
 pub(crate) mod personal;
+pub(crate) mod pet;
 pub(crate) mod providers;
 pub(crate) mod school;
 pub(crate) mod session;
 pub(crate) mod storage;
 pub(crate) mod system;
+pub(crate) mod teamwork;
 pub(crate) mod timetable;
+pub(crate) mod updates;
 pub(crate) mod workbench;
 
 // These helpers are also used by agent tools, cache and other core modules, so

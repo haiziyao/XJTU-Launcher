@@ -3,10 +3,14 @@ import {
   ACCENT_PRESETS,
   WALLPAPER_MODES,
   accentTokens,
+  analyzeWallpaperPixels,
   contrast,
   normalizeAccent,
   normalizeWallpaperDisplay,
+  normalizeWallpaperTextBackdrop,
+  normalizeWallpaperTextTone,
   readableAccent,
+  resolveWallpaperSurface,
   wallpaperMode,
   wallpaperPanelOpacity,
   wallpaperTokens,
@@ -124,5 +128,95 @@ describe('accentTokens', () => {
   it('keeps white on the default accent', () => {
     expect(accentTokens('#1f6fe5')['--accent-contrast']).toBe('#ffffff');
     expect(readableAccent('#1f6fe5')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('wallpaper adaptive canvas text', () => {
+  function solidBuffer(r: number, g: number, b: number, size = 8): Uint8ClampedArray {
+    const out = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i += 1) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+      out[i * 4 + 3] = 255;
+    }
+    return out;
+  }
+
+  function splitBuffer(size = 8): Uint8ClampedArray {
+    const out = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const i = (y * size + x) * 4;
+        const v = x < size / 2 ? 12 : 248;
+        out[i] = v;
+        out[i + 1] = v;
+        out[i + 2] = v;
+        out[i + 3] = 255;
+      }
+    }
+    return out;
+  }
+
+  it('normalizes tone and backdrop settings safely', () => {
+    expect(normalizeWallpaperTextTone('dark')).toBe('dark');
+    expect(normalizeWallpaperTextTone('light')).toBe('light');
+    expect(normalizeWallpaperTextTone('weird')).toBe('auto');
+    expect(normalizeWallpaperTextBackdrop('feather')).toBe('feather');
+    expect(normalizeWallpaperTextBackdrop('plate')).toBe('plate');
+    expect(normalizeWallpaperTextBackdrop(undefined)).toBe('auto');
+  });
+
+  it('classifies dark, light, and high-contrast busy pixel buffers', () => {
+    const dark = analyzeWallpaperPixels(solidBuffer(16, 28, 52), 8, 8);
+    expect(dark.isDark).toBe(true);
+    expect(dark.isBusy).toBe(false);
+
+    const light = analyzeWallpaperPixels(solidBuffer(228, 240, 250), 8, 8);
+    expect(light.isDark).toBe(false);
+    expect(light.isBusy).toBe(false);
+
+    const split = analyzeWallpaperPixels(splitBuffer(8), 8, 8);
+    expect(split.isBusy).toBe(true);
+  });
+
+  it('switches automatically on busy images while honoring manual overrides', () => {
+    const busyDark = { avgLum: 0.3, topLum: 0.3, topStd: 0.35, isDark: true, isBusy: true };
+    const calmLight = { avgLum: 0.85, topLum: 0.85, topStd: 0.04, isDark: false, isBusy: false };
+
+    expect(resolveWallpaperSurface('auto', 'auto', busyDark)).toEqual({
+      isDark: true,
+      isBusy: true,
+      backdrop: 'plate',
+    });
+    expect(resolveWallpaperSurface('auto', 'auto', calmLight)).toEqual({
+      isDark: false,
+      isBusy: false,
+      backdrop: 'feather',
+    });
+    expect(resolveWallpaperSurface('dark', 'feather', busyDark)).toEqual({
+      isDark: false,
+      isBusy: true,
+      backdrop: 'feather',
+    });
+    expect(resolveWallpaperSurface('light', 'plate', calmLight)).toEqual({
+      isDark: true,
+      isBusy: false,
+      backdrop: 'plate',
+    });
+  });
+
+  it('switches canvas ink to white and scrim to dark on dark wallpapers while keeping card ink dark', () => {
+    const mode = wallpaperMode('balanced');
+    const tokens = wallpaperTokens(mode, 72, '#1f6fe5', {
+      isDark: true,
+      isBusy: false,
+      backdrop: 'feather',
+    });
+    expect(tokens['--canvas-text']).toBe('#ffffff');
+    expect(tokens['--wp-scrim-top']).toMatch(/^rgba\(10, 15, 28,/);
+    expect(tokens['--wp-plate-bg']).toMatch(/^rgba\(15, 23, 42,/);
+    // Card interior remains readable dark text over the translucent white panel.
+    expect(contrast(tokens['--text-secondary'], '#b8b8b8')).toBeGreaterThanOrEqual(4.5);
   });
 });
