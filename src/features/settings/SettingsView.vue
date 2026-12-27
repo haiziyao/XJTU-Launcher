@@ -114,7 +114,7 @@ const sections = [
   <section class="desktop-page settings-page">
     <PageHeader title="应用设置" />
     <div class="settings-layout">
-      <PageTabs v-model="tab" :tabs="sections" label="设置分类" />
+      <PageTabs v-model="tab" :tabs="sections" label="设置分类" grouped />
       <div class="settings-detail">
         <Transition name="section" mode="out-in">
           <div v-if="tab === 'appearance'" key="appearance">
@@ -403,9 +403,6 @@ const sections = [
   flex: 1;
   min-width: 120px;
   accent-color: var(--accent);
-}
-.settings-layout {
-  display: block;
 }
 .settings-page :deep(.update-settings .setting-card) {
   border: 0;

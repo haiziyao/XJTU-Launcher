@@ -9,6 +9,8 @@ const props = defineProps<{
   modelValue: string;
   tabs: readonly { id: string; title: string }[];
   label: string;
+  /** Leave one group gap between the last tab button and the content below it. */
+  grouped?: boolean;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 function key(event: KeyboardEvent, index: number) {
@@ -29,7 +31,7 @@ function key(event: KeyboardEvent, index: number) {
 }
 </script>
 <template>
-  <div class="page-tabs" role="tablist" :aria-label="label">
+  <div class="page-tabs" :class="{ grouped }" role="tablist" :aria-label="label">
     <button
       v-for="(tab, index) in tabs"
       :key="tab.id"
@@ -52,6 +54,12 @@ function key(event: KeyboardEvent, index: number) {
   margin-bottom: 30px;
   padding: 0 0 14px;
   border-bottom: 1px solid var(--canvas-border);
+}
+.page-tabs.grouped {
+  /* The wallpaper plate supplies its own inset. Include the bottom hairline in both modes. */
+  --tab-bottom: calc(var(--space-8) - 1px);
+  padding-bottom: var(--tab-bottom);
+  margin-bottom: calc(var(--space-24) - var(--tab-bottom) - 1px);
 }
 button {
   padding: 6px 12px;
