@@ -111,11 +111,13 @@ const noticePopoverOpen = ref(false);
 const noticeFilter = ref('all');
 const hoveredDateKey = ref<string | null>(null);
 const calCardRef = ref<HTMLElement | null>(null);
+const deadlineRef = ref<HTMLElement | null>(null);
 const dockRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const boardWidth = ref(window.innerWidth);
 const boardHeight = ref(window.innerHeight);
 const calendarHeight = ref(0);
+const deadlineHeight = ref(0);
 const dockWidth = ref(0);
 const stageScale = ref(1);
 const bubblePos = ref({ left: 8, bottom: 180, arrowLeft: 136 });
@@ -133,19 +135,24 @@ function syncMediaQueries() {
   if (darkMedia) osDark.value = darkMedia.matches;
 }
 
+function cardHeight(content: HTMLElement | null) {
+  // The computed border-box preserves fractional pixels and excludes hover/editor transforms.
+  const card = content?.parentElement;
+  return card ? parseFloat(getComputedStyle(card).height) || 0 : 0;
+}
+
 function measureBoard() {
   boardWidth.value = window.innerWidth;
   boardHeight.value = window.innerHeight;
-  // The computed border-box preserves fractional pixels and excludes hover/editor transforms.
-  const card = calCardRef.value?.parentElement;
-  calendarHeight.value = card ? parseFloat(getComputedStyle(card).height) || 0 : 0;
+  calendarHeight.value = cardHeight(calCardRef.value);
+  deadlineHeight.value = cardHeight(deadlineRef.value);
   dockWidth.value = dockRef.value?.offsetWidth ?? 0;
   const available = stageRef.value?.clientWidth || boardWidth.value;
   stageScale.value = Math.min(1, available / boardWidth.value);
 }
 
 watch(
-  [stageRef, calCardRef, dockRef],
+  [stageRef, calCardRef, dockRef, deadlineRef],
   (elements, _, onCleanup) => {
     measureBoard();
     if (typeof ResizeObserver === 'undefined') return;
@@ -212,7 +219,13 @@ watch(menuTrigger, (button, _, onCleanup) => {
 const reducedMotion = computed(() => props.config.reduceMotion || prefersReducedMotion.value);
 const isDarkCanvas = computed(() => spatialPalette.value === 'dark' || osDark.value);
 const positions = computed(() =>
-  spatialPositions(boardWidth.value, boardHeight.value, calendarHeight.value, dockWidth.value),
+  spatialPositions(
+    boardWidth.value,
+    boardHeight.value,
+    calendarHeight.value,
+    dockWidth.value,
+    deadlineHeight.value,
+  ),
 );
 const widgetMap = computed(
   () =>
@@ -1130,7 +1143,7 @@ const MODE_TABS = [
         @move="moveSpatialWidget('urgentDdl', $event)"
         @remove="toggleSpatialWidget('urgentDdl')"
       >
-        <div class="sp-mini sp-mini-wide">
+        <div ref="deadlineRef" class="sp-mini sp-mini-wide">
           <div class="sp-mini-kicker">
             <span>最近待办</span>
             <span v-if="todos.length">{{ todos.length }} 项未交</span>

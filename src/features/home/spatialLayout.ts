@@ -13,6 +13,7 @@ export function spatialPositions(
   height: number,
   calendarHeight: number,
   dockWidth: number,
+  deadlineHeight: number,
 ): Record<SpatialWidgetId, Point> {
   const narrow = width <= 1000;
   const short = height <= 735;
@@ -32,7 +33,10 @@ export function spatialPositions(
     calendar: { x: right, y: calendarY },
     todayAgenda: { x: right, y: calendarY + (calendarHeight || (short ? 268 : 303)) + 12 },
     nextCourse: { x: narrow ? -430 : -468, y: short ? 108 : 122 },
-    urgentDdl: { x: lower, y: short ? 108 : Math.min(172, progressY - 118 - 12) },
+    urgentDdl: {
+      x: lower,
+      y: short ? 108 : Math.min(172, progressY - (deadlineHeight || 120) - 12),
+    },
     semesterBar: { x: lower, y: progressY },
     noticeOrb: { x: lower + 280, y: progressY + 5 },
   };

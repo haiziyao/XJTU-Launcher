@@ -9,7 +9,8 @@ it('keeps all twelve default cards visible and separate at the minimum size and 
       const short = height <= 735;
       const calendar = short ? 299 : 339; // Six weeks with the legend.
       const dock = narrow ? 324 : 344;
-      const positions = spatialPositions(width, height, calendar, dock);
+      const deadline = 119.75; // Chromium with Windows text metrics and a countdown.
+      const positions = spatialPositions(width, height, calendar, dock, deadline);
       const agenda = positions.todayAgenda.y;
       const sizes: Record<SpatialWidgetId, [number, number]> = {
         nav: [narrow ? 224 : 246, 353],
@@ -21,7 +22,7 @@ it('keeps all twelve default cards visible and separate at the minimum size and 
         calendar: [narrow ? 270 : 290, calendar],
         todayAgenda: [narrow ? 270 : 290, height / 2 - agenda - 16],
         nextCourse: [narrow ? 224 : 230, 98],
-        urgentDdl: [244, 118],
+        urgentDdl: [244, deadline],
         semesterBar: [264, 56],
         noticeOrb: [46, 46],
       };
@@ -43,13 +44,14 @@ it('keeps all twelve default cards visible and separate at the minimum size and 
         }
       }
       expect(agenda - positions.calendar.y - calendar).toBe(12);
+      expect(positions.semesterBar.y - positions.urgentDdl.y - deadline).toBeGreaterThanOrEqual(12);
     }
   }
 });
 
 it('centres shorter docks, follows changing calendar heights and leaves custom coordinates untouched', () => {
-  const small = spatialPositions(900, 640, 237, 216);
-  const wide = spatialPositions(1120, 760, 303, 344);
+  const small = spatialPositions(900, 640, 237, 216, 98);
+  const wide = spatialPositions(1120, 760, 303, 344, 118);
   expect(small.dock.x + 108).toBe(small.hero.x + 156);
   expect(small.todayAgenda.y).toBe(small.calendar.y + 237 + 12);
   const stored = { ...DEFAULT_SPATIAL_WIDGETS.find((w) => w.id === 'art')!, enabled: false };
