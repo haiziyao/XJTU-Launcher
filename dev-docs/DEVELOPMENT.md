@@ -6,6 +6,12 @@
 
 [本版说明](../docs/releases/v0.9.2.md)记录待办、灵动白板和设置分组的变化。桌面通用样式使用[五档间距](CONVENTIONS.md#桌面端间距)。[复测记录](../acceptance_list.md#桌面端间距实测)按窗口、侧栏宽度、渲染引擎与数据来源分别说明结果。
 
+`dev-v0.9.2` 和 `dev` 上的 `a4a6137` 通过检查后，经 [PR #17](https://github.com/haiziyao/XJTU-Launcher/pull/17) 合入 `main`。[v0.9.2](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.2) 指向 `04a0bc8`，两者文件树相同。北京时间 2026-12-27 17:51 上线。[正式工作流](https://github.com/haiziyao/XJTU-Launcher/actions/runs/52084540743) 中 Intel 构建第一次未分配到托管机，单独重跑后通过。两份 Mac 应用启动测试及官网同步、发布均成功。
+
+从 GitHub 下载的 9 个发布文件全部通过 SHA-256 校验，官网 5 个文件与对应的 GitHub 文件逐字节相同。两个 `latest.json` 都有 6 条平台映射，3 份更新签名验证通过，`notes` 与[发布时的版本说明](https://github.com/haiziyao/XJTU-Launcher/blob/v0.9.2/docs/releases/v0.9.2.md)一致。用实际产物重建的 [downloads.json](../website/downloads.json) 与官网一致。
+
+在 Apple 芯片 Mac 上分别验证 0.9.1 正式包在线安装后的手动重开和更新器「重新启动」。两次返回均显示 0.9.2，白板选择、侧栏收起状态和两步引导记录保留。Intel 版通过 Rosetta 运行，Windows 使用托管机测试验收包。真实校园账号、Windows 用户真机、Intel Mac 真机和使用体验仍待验收。
+
 ## 0.9.1 发布记录（2026-12-26 UTC）
 
 [PR #15](https://github.com/haiziyao/XJTU-Launcher/pull/15) 通过三平台集成检查后合入 `main`。[正式发布](https://github.com/haiziyao/XJTU-Launcher/actions/runs/51955601398) 的标签 [v0.9.1](https://github.com/haiziyao/XJTU-Launcher/releases/tag/v0.9.1) 指向 `eb9a48c`。北京时间 2026-12-27 06:53 上线。Intel 版构建曾因未分配到托管机器而中止，重跑后完成，两份 macOS 应用均通过启动测试。
