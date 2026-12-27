@@ -1,6 +1,10 @@
 # 开发指南
 
-当前版本为 0.9.1。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+当前版本为 0.9.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+
+## 0.9.2 桌面布局（2026-12-27）
+
+[本版说明](../docs/releases/v0.9.2.md)记录待办、灵动白板和设置分组的变化。桌面通用样式使用[五档间距](CONVENTIONS.md#桌面端间距)。[复测记录](../acceptance_list.md#桌面端间距实测)按窗口、侧栏宽度、渲染引擎与数据来源分别说明结果。
 
 ## 0.9.1 发布记录（2026-12-26 UTC）
 
