@@ -66,7 +66,7 @@ function onRowKey(event: KeyboardEvent, id: string) {
         /></label>
       </template>
     </PageHeader>
-    <PageTabs v-model="tab" :tabs="tabs" label="插件分类" />
+    <PageTabs v-model="tab" :tabs="tabs" label="插件分类" grouped />
     <div role="tabpanel">
       <div v-for="plugin in visible" :key="plugin.id" class="plugin-item">
         <div

@@ -54,6 +54,7 @@ import {
   type SpatialDockItem,
 } from './homeModel';
 import { useHomeData } from './useHomeData';
+import { placeSpatialWidget, spatialPositions } from './spatialLayout';
 import HomeGuide from './HomeGuide.vue';
 import {
   calendarMarkStyle,
@@ -110,6 +111,15 @@ const noticePopoverOpen = ref(false);
 const noticeFilter = ref('all');
 const hoveredDateKey = ref<string | null>(null);
 const calCardRef = ref<HTMLElement | null>(null);
+const deadlineRef = ref<HTMLElement | null>(null);
+const dockRef = ref<HTMLElement | null>(null);
+const stageRef = ref<HTMLElement | null>(null);
+const boardWidth = ref(window.innerWidth);
+const boardHeight = ref(window.innerHeight);
+const calendarHeight = ref(0);
+const deadlineHeight = ref(0);
+const dockWidth = ref(0);
+const stageScale = ref(1);
 const bubblePos = ref({ left: 8, bottom: 180, arrowLeft: 136 });
 const viewYear = ref(props.now.getFullYear());
 const viewMonth = ref(props.now.getMonth() + 1);
@@ -125,6 +135,36 @@ function syncMediaQueries() {
   if (darkMedia) osDark.value = darkMedia.matches;
 }
 
+function cardHeight(content: HTMLElement | null) {
+  // The computed border-box preserves fractional pixels and excludes hover/editor transforms.
+  const card = content?.parentElement;
+  return card ? parseFloat(getComputedStyle(card).height) || 0 : 0;
+}
+
+function measureBoard() {
+  boardWidth.value = window.innerWidth;
+  boardHeight.value = window.innerHeight;
+  calendarHeight.value = cardHeight(calCardRef.value);
+  deadlineHeight.value = cardHeight(deadlineRef.value);
+  dockWidth.value = dockRef.value?.offsetWidth ?? 0;
+  const available = stageRef.value?.clientWidth || boardWidth.value;
+  stageScale.value = Math.min(1, available / boardWidth.value);
+}
+
+watch(
+  [stageRef, calCardRef, dockRef, deadlineRef],
+  (elements, _, onCleanup) => {
+    measureBoard();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measureBoard);
+    for (const element of elements) {
+      if (element) observer.observe(element);
+    }
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: 'post' },
+);
+
 onMounted(() => {
   if (typeof window !== 'undefined' && window.matchMedia) {
     reducedMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -134,12 +174,14 @@ onMounted(() => {
     darkMedia.addEventListener?.('change', syncMediaQueries);
   }
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', measureBoard);
 });
 
 onBeforeUnmount(() => {
   reducedMedia?.removeEventListener?.('change', syncMediaQueries);
   darkMedia?.removeEventListener?.('change', syncMediaQueries);
   window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('resize', measureBoard);
   if (calendarCloseTimer) clearTimeout(calendarCloseTimer);
 });
 
@@ -176,8 +218,25 @@ watch(menuTrigger, (button, _, onCleanup) => {
 
 const reducedMotion = computed(() => props.config.reduceMotion || prefersReducedMotion.value);
 const isDarkCanvas = computed(() => spatialPalette.value === 'dark' || osDark.value);
-const widgetMap = computed(() => new Map(spatialWidgets.value.map((w) => [w.id, w])));
+const positions = computed(() =>
+  spatialPositions(
+    boardWidth.value,
+    boardHeight.value,
+    calendarHeight.value,
+    dockWidth.value,
+    deadlineHeight.value,
+  ),
+);
+const widgetMap = computed(
+  () =>
+    new Map(
+      spatialWidgets.value.map(
+        (w) => [w.id, placeSpatialWidget(w, positions.value[w.id])] as const,
+      ),
+    ),
+);
 const widgetOf = (id: SpatialWidgetId) => widgetMap.value.get(id)!;
+const agendaMaxHeight = computed(() => boardHeight.value / 2 - positions.value.todayAgenda.y - 18);
 
 const sections = computed(() => new Set(props.config.homeSections));
 const showGreeting = computed(() => sections.value.has('greeting'));
@@ -471,7 +530,7 @@ const MODE_TABS = [
       :hidden="!!config.wallpaper"
     />
 
-    <div class="spatial-stage">
+    <div ref="stageRef" class="spatial-stage" :style="{ '--sp-stage-scale': stageScale }">
       <!-- Keep the drag strip below movable controls, even at the 640px minimum height. -->
       <div v-if="macNative" class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
 
@@ -603,20 +662,25 @@ const MODE_TABS = [
             :aria-label="connected ? '查看个人资料' : '前往登录校园账号'"
             @click="emit('open', connected ? 'personal' : 'accounts')"
           >
-            <UiAvatar v-if="avatar" :src="avatar" :size="82" :alt="displayName || '头像'" />
+            <UiAvatar
+              v-if="avatar"
+              :src="avatar"
+              :size="boardHeight <= 735 ? 66 : 82"
+              :alt="displayName || '头像'"
+            />
             <span v-else class="sp-hero-monogram" aria-hidden="true">
               <span v-if="avatarInitial">{{ avatarInitial }}</span>
               <PhSparkle v-else :size="30" weight="duotone" />
             </span>
           </button>
           <p class="sp-hero-line">{{ greeting.salutation }}</p>
-          <h1 class="sp-hero-line">
+          <h1 class="sp-hero-line" :title="greeting.accentName">
             <template v-if="greeting.accentName">
               你好，<span class="sp-hero-name">{{ greeting.accentName }}</span>
             </template>
             <template v-else> 欢迎来到 <span class="sp-hero-name">XJTU</span> </template>
           </h1>
-          <p class="sp-hero-sub">
+          <p class="sp-hero-sub" :title="connected ? greeting.subline : undefined">
             {{ connected ? greeting.subline : '点击头像连接校园账号' }}
           </p>
         </div>
@@ -637,7 +701,7 @@ const MODE_TABS = [
         @move="moveSpatialWidget('dock', $event)"
         @remove="toggleSpatialWidget('dock')"
       >
-        <div class="sp-dock" role="navigation" aria-label="快捷功能图标">
+        <div ref="dockRef" class="sp-dock" role="navigation" aria-label="快捷功能图标">
           <Motion
             v-for="item in dockItems"
             :key="item.id"
@@ -943,7 +1007,7 @@ const MODE_TABS = [
         @move="moveSpatialWidget('todayAgenda', $event)"
         @remove="toggleSpatialWidget('todayAgenda')"
       >
-        <div class="sp-today-card">
+        <div class="sp-today-card" :style="{ maxHeight: agendaMaxHeight + 'px' }">
           <div class="sp-pop-head">
             <div class="sp-pop-title">
               <strong>今日日程</strong>
@@ -1079,7 +1143,7 @@ const MODE_TABS = [
         @move="moveSpatialWidget('urgentDdl', $event)"
         @remove="toggleSpatialWidget('urgentDdl')"
       >
-        <div class="sp-mini sp-mini-wide">
+        <div ref="deadlineRef" class="sp-mini sp-mini-wide">
           <div class="sp-mini-kicker">
             <span>最近待办</span>
             <span v-if="todos.length">{{ todos.length }} 项未交</span>
@@ -1592,6 +1656,13 @@ const MODE_TABS = [
 .sp-hero-avatar-btn:hover {
   transform: scale(1.04);
 }
+.sp-hero-line,
+.sp-hero-sub {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .sp-hero-monogram {
   display: grid;
   place-items: center;
@@ -2091,13 +2162,19 @@ const MODE_TABS = [
 
 /* 7b. Persistent Today Agenda Card */
 .sp-today-card {
+  display: flex;
+  flex-direction: column;
   width: 288px;
   padding: 14px 16px 15px;
 }
 .sp-today-list {
+  min-height: 0;
   max-height: 126px;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+.sp-today-list .sp-pop-row {
+  flex-shrink: 0;
 }
 
 /* Minimal macOS-Calendar-style vertical accent bars shared by Hover Bubble & Today Card */
@@ -2551,5 +2628,57 @@ const MODE_TABS = [
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--sp-divider);
+}
+@media (max-width: 1000px) {
+  .sp-nav,
+  .sp-mini:not(.sp-mini-wide) {
+    width: 222px;
+  }
+  .sp-cal,
+  .sp-today-card {
+    width: 268px;
+  }
+  .sp-dock {
+    gap: var(--space-8);
+  }
+}
+@media (max-height: 735px) {
+  .sp-art {
+    height: 110px;
+  }
+  .sp-art-copy {
+    transform: translateY(-9px);
+  }
+  .sp-art-caption {
+    bottom: var(--space-8);
+  }
+  .sp-hero {
+    padding: var(--space-16) 22px;
+  }
+  .sp-hero-avatar-btn {
+    margin-bottom: var(--space-8);
+  }
+  .sp-hero-monogram {
+    width: 66px;
+    height: 66px;
+  }
+  .sp-clock-screen {
+    height: 70px;
+  }
+  .sp-cal {
+    padding: 14px var(--space-16) var(--space-12);
+  }
+  .sp-cal-head {
+    margin-bottom: var(--space-8);
+  }
+  .sp-cal-day {
+    height: 28px;
+  }
+  .sp-today-card {
+    padding: var(--space-12) 14px;
+  }
+  .sp-today-list {
+    max-height: 82px;
+  }
 }
 </style>

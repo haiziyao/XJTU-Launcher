@@ -68,6 +68,13 @@
   --nav-active: #e1e8f3;
   --nav-active-text: #1b56a8;
 
+  /* Desktop spacing scale. Compact controls keep their intrinsic spacing. */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius: 8px;

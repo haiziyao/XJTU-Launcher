@@ -289,15 +289,9 @@
   opacity: 1;
 }
 
-/* Settings: category column with a sliding highlight */
+/* Settings uses PageTabs above the detail pane. */
 .settings-page {
   max-width: 900px;
-}
-.settings-layout {
-  display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
-  gap: 32px;
-  align-items: start;
 }
 .settings-sections {
   position: sticky;
@@ -673,10 +667,6 @@
 }
 
 @media (max-width: 980px) {
-  .settings-layout {
-    grid-template-columns: 136px minmax(0, 1fr);
-    gap: 20px;
-  }
   .page-header {
     flex-wrap: wrap;
     align-items: center;

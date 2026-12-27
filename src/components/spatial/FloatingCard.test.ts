@@ -52,3 +52,40 @@ it('staggers card entrance without delaying hover, press or return', async ({ on
   await move('pointerleave');
   expect(last.style.transform).toBe('none');
 });
+
+it('drags from the visible edge at the scaled editor pointer speed', async ({ onTestFinished }) => {
+  const { default: FloatingCard } = await import('./FloatingCard.vue');
+  const root = document.body.appendChild(document.createElement('div'));
+  const onMove = vi.fn();
+  const app = createApp({
+    render: () =>
+      h(FloatingCard, {
+        id: 'art',
+        label: '画框',
+        x: -680,
+        y: -500,
+        editing: true,
+        reducedMotion: true,
+        onMove,
+      }),
+  });
+  app.mount(root);
+  onTestFinished(() => {
+    app.unmount();
+    root.remove();
+  });
+  const slot = root.querySelector<HTMLElement>('.floating-slot')!;
+  slot.style.setProperty('--sp-stage-scale', '0.75');
+  root.getBoundingClientRect = () => new DOMRect(0, 0, 900, 800);
+  slot.getBoundingClientRect = () => new DOMRect(9, 109, 234, 105);
+  const pointer = (type: string, x: number, y: number) =>
+    slot.dispatchEvent(
+      new PointerEvent(type, { button: 0, pointerId: 2, bubbles: true, clientX: x, clientY: y }),
+    );
+  pointer('pointerdown', 20, 120);
+  pointer('pointermove', 21, 121);
+  expect(onMove).not.toHaveBeenCalled();
+  pointer('pointermove', 50, 135);
+  pointer('pointerup', 50, 135);
+  expect(onMove).toHaveBeenCalledWith({ x: -548, y: -368 });
+});

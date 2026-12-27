@@ -7,7 +7,7 @@
 3. [dev-docs/README.md](dev-docs/README.md)：开发文档索引。
 4. [dev-docs/CONVENTIONS.md](dev-docs/CONVENTIONS.md)：**唯一规则来源**。本文件与它冲突时，以约定手册为准。
 
-产品面向西安交通大学学生，技术栈固定为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。当前版本为 **0.9.1**（2026-12-26）。校园查询迁移范围见 [登录运行时](dev-docs/architecture/AUTH.md)。
+产品面向西安交通大学学生，技术栈固定为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。当前版本为 **0.9.2**（2026-12-27）。校园查询迁移范围见 [登录运行时](dev-docs/architecture/AUTH.md)。
 
 ## 环境
 
@@ -114,6 +114,7 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D w
 
 - 新前端**先有参考图**，用户明确同意设计和开始实现后再动手。技术方案、功能需求或“先做个页面”的同意，都不等于设计获批。
 - 复用 `src/components/ui/`、现有 token 和图标，不临时另造视觉系统。按钮只用 `UiButton` / `UiIconButton`，页面标签只用 `PageTabs` / `SegmentedTabs`。
+- [桌面端间距](dev-docs/CONVENTIONS.md#桌面端间距)按内容关系选档。验收时对照组内、组间的实际边界与文字留白，复查小窗口和断点两侧。[实测记录](acceptance_list.md#桌面端间距实测)
 - 设置页用列表 + 弹出卡片，不写解释性小字；新增设置项放列表末尾。
 - 有壁纸时控件用 `--control-bg` / `--control-border` 等半透明 token，不要用不透明白块盖住壁纸。
 - 状态不能只靠颜色，必须同时有图标或文字；尊重 `prefers-reduced-motion`。

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ClipboardCheck, ExternalLink, Search } from 'lucide-vue-next';
+import UiButton from '../../../../components/ui/UiButton.vue';
 import CampusHeaderSlot from '../../widgets/CampusHeaderSlot.vue';
 import { bridge } from '../../../../shared/bridge';
 import { loadLmsTodos } from '../../campusOverview';
@@ -92,6 +93,11 @@ const tone = (id: string): Tone => {
   return 'later';
 };
 const due = (item: TodoRow) => dueInfo(item.dueAt, now.value);
+// Show campus-local ISO deadlines in the same form as the table, retaining seconds.
+// A different offset must remain explicit. The title always carries the source value.
+function deadlineLabel(end: string) {
+  return end?.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)\+08:00$/, '$1 $2') || '—';
+}
 const courseClass = (name: string): string => `c${courseHue(name) + 1}`;
 const bandMeta = (group: { id: string; items: TodoRow[] }): string => {
   if (group.id === 'overdue') return '已过截止时间';
@@ -189,12 +195,31 @@ watch(
   { immediate: true },
 );
 
+// The navigation rail can be resized without changing the window width.
+const columns = ref<HTMLElement>();
+const center = ref<HTMLElement>();
+const stacked = ref(false);
+const compact = ref(false);
+let observer: ResizeObserver | undefined;
 let clock = 0;
 onMounted(() => {
+  if (columns.value && center.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) {
+        if (target === columns.value) stacked.value = contentRect.width < 680;
+        if (target === center.value) compact.value = contentRect.width < 424;
+      }
+    });
+    observer.observe(columns.value);
+    observer.observe(center.value);
+  }
   void load();
   clock = window.setInterval(() => (now.value = Date.now()), 60_000);
 });
-onUnmounted(() => window.clearInterval(clock));
+onUnmounted(() => {
+  observer?.disconnect();
+  window.clearInterval(clock);
+});
 </script>
 
 <template>
@@ -213,10 +238,10 @@ onUnmounted(() => window.clearInterval(clock));
         spellcheck="false"
       />
     </label>
-    <button type="button" class="cv-btn" :disabled="loading" @click="load(true)">刷新</button>
+    <UiButton type="button" class="cv-btn" :disabled="loading" @click="load(true)">刷新</UiButton>
   </CampusHeaderSlot>
 
-  <div class="cv-cols lcr">
+  <div ref="columns" class="cv-cols todo-columns" :class="{ stacked }">
     <div class="cv-panel cv-list">
       <div class="cv-lh">截止</div>
       <button
@@ -287,7 +312,7 @@ onUnmounted(() => window.clearInterval(clock));
       </button>
     </div>
 
-    <div class="cv-center">
+    <div ref="center" class="cv-center" :class="{ compact }">
       <div v-if="loading && !rows.length" class="cv-empty">
         <ClipboardCheck :size="22" /><b>正在读取思源学堂待办…</b>
         <span>直接使用学校的官方待办列表，之后会先使用缓存。</span>
@@ -305,8 +330,9 @@ onUnmounted(() => window.clearInterval(clock));
       </div>
 
       <div v-else class="cv-panel cv-tbl">
-        <div class="cv-thead" style="--cols: 1fr 96px 60px">
-          <span>作业</span><span class="cv-r">截止</span><span class="cv-r">剩余</span>
+        <div class="cv-thead">
+          <span>作业</span><span class="cv-r">截止</span
+          ><span v-if="!compact" class="cv-r">剩余</span>
         </div>
         <template v-for="group in visibleBuckets" :key="group.id">
           <div
@@ -326,7 +352,7 @@ onUnmounted(() => window.clearInterval(clock));
             :key="item.id"
             type="button"
             class="cv-tr"
-            style="--cols: 1fr 96px 60px"
+            :aria-pressed="selectedId === item.id"
             :class="{ sel: selectedId === item.id }"
             @click="selectedId = item.id"
           >
@@ -337,8 +363,8 @@ onUnmounted(() => window.clearInterval(clock));
                 aria-hidden="true"
               ></i>
               <span class="cv-tt">
-                <span class="cv-ellip">{{ item.title }}</span>
-                <small>{{ item.course || '未标注课程' }}</small>
+                <span class="cv-ellip" :title="item.title">{{ item.title }}</span>
+                <small :title="item.course">{{ item.course || '未标注课程' }}</small>
               </span>
             </span>
             <span
@@ -390,7 +416,7 @@ onUnmounted(() => window.clearInterval(clock));
           "
         >
           {{ selected.dueAt ? `${due(selected).text} 截止` : '没有截止时间' }}
-          <template v-if="due(selected).countdown"> · 还剩 {{ due(selected).countdown }}</template>
+          <template v-if="due(selected).countdown"> · {{ due(selected).countdown }}</template>
         </div>
         <dl class="cv-kv">
           <dt>学期</dt>
@@ -398,19 +424,95 @@ onUnmounted(() => window.clearInterval(clock));
           <dt>课程号</dt>
           <dd class="cv-num">{{ selected.courseCode || '—' }}</dd>
           <dt>截止</dt>
-          <dd class="cv-num">{{ selected.end || '—' }}</dd>
+          <dd class="cv-num" :title="selected.end">{{ deadlineLabel(selected.end) }}</dd>
         </dl>
         <div class="cv-blk">
           <h4>提交</h4>
           <p>应用内只读。作业在思源学堂网页提交，提交后这里会自动更新。</p>
         </div>
         <div class="cv-foot">
-          <button type="button" class="cv-btn primary" @click="openLms">
+          <UiButton type="button" variant="primary" class="cv-btn" @click="openLms">
             <ExternalLink :size="13" />在思源学堂提交
-          </button>
+          </UiButton>
         </div>
       </template>
-      <div v-else class="cv-placeholder">选择左侧的一项作业查看详情。</div>
+      <div v-else class="cv-placeholder">选择一项作业查看详情。</div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.todo-columns {
+  grid-template-columns: clamp(144px, 18%, 200px) minmax(0, 1fr) clamp(232px, 29%, 300px);
+  gap: var(--space-12);
+}
+.cv-tbl {
+  --cols: minmax(0, 1fr) 132px 92px;
+}
+.cv-tr,
+.cv-thead,
+.cv-tr .c {
+  gap: 0 var(--space-8);
+}
+.cv-tr {
+  height: auto;
+  min-height: 48px;
+  padding: 6px var(--space-12);
+}
+.cv-tt {
+  gap: 2px;
+}
+.cv-num,
+.cv-kv dd,
+.cv-type {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cv-detail {
+  gap: var(--space-12);
+}
+.cv-kv {
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: var(--space-8);
+}
+.compact .cv-tbl {
+  --cols: minmax(0, 1fr) max-content;
+}
+.compact .cv-tr .c {
+  grid-row: 1 / 3;
+}
+.compact .cv-tr .cv-num {
+  grid-column: 2;
+  max-width: 134px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.compact .cv-tr .cv-num:last-child {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.stacked {
+  grid-template-columns: 144px minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.stacked .cv-list {
+  grid-row: 1 / 3;
+}
+.stacked .cv-detail {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-12);
+}
+.stacked .cv-detail > :is(.cv-type, .cv-kv, .cv-blk, .cv-placeholder) {
+  grid-column: 1 / -1;
+}
+.stacked .cv-foot {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  align-self: center;
+  margin: 0;
+}
+</style>

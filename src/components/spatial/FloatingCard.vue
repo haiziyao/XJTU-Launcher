@@ -52,6 +52,7 @@ let startX = 0;
 let startY = 0;
 let origX = 0;
 let origY = 0;
+let dragScale = 1;
 let moved = false;
 
 const spring = { type: 'spring' as const, stiffness: 320, damping: 25, mass: 0.85 };
@@ -86,8 +87,14 @@ function onPointerDown(event: PointerEvent) {
   dragPointerId = event.pointerId;
   startX = event.clientX;
   startY = event.clientY;
-  origX = props.x;
-  origY = props.y;
+  // Start at the visible position, even if a saved coordinate was clamped
+  // on a smaller screen. The drawer scales the preview around the stage centre.
+  const slot = event.currentTarget as HTMLElement;
+  const stage = slot.parentElement?.getBoundingClientRect();
+  const visible = slot.getBoundingClientRect();
+  dragScale = Number(getComputedStyle(slot).getPropertyValue('--sp-stage-scale')) || 1;
+  origX = stage?.width ? (visible.left - stage.left - stage.width / 2) / dragScale : props.x;
+  origY = stage?.height ? (visible.top - stage.top - stage.height / 2) / dragScale : props.y;
   moved = false;
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
@@ -101,7 +108,7 @@ function onPointerMove(event: PointerEvent) {
   if (!moved && Math.hypot(dx, dy) < 4) return;
   moved = true;
   dragging.value = true;
-  emit('move', { x: Math.round(origX + dx), y: Math.round(origY + dy) });
+  emit('move', { x: Math.round(origX + dx / dragScale), y: Math.round(origY + dy / dragScale) });
 }
 
 function stopDragListeners() {
@@ -137,7 +144,7 @@ onBeforeUnmount(stopDragListeners);
       'is-dragging': dragging,
       'is-elevated': elevated,
     }"
-    :style="{ transform: `translate3d(${x}px, ${y}px, 0)` }"
+    :style="{ '--card-x': x + 'px', '--card-y': y + 'px' }"
     @pointerdown="onPointerDown"
   >
     <Motion
@@ -176,6 +183,13 @@ onBeforeUnmount(stopDragListeners);
   left: 50%;
   top: 50%;
   z-index: 10;
+  transform-origin: top left;
+  transform: scale(var(--sp-stage-scale, 1))
+    translate3d(
+      clamp(12px - 50vw, var(--card-x), 50vw - 100% - 12px),
+      clamp(12px - 50vh, var(--card-y), 50vh - 100% - 12px),
+      0
+    );
   will-change: transform;
 }
 .floating-slot:hover {
