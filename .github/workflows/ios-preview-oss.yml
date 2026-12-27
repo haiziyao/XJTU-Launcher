@@ -1,17 +1,17 @@
-name: Mirror verified iPhone preview 3
+name: Mirror verified iPhone preview 4
 on:
   push:
-    branches: [codex/ios-oss-preview3]
+    branches: [codex/ios-oss-preview4]
     paths: ['.github/workflows/ios-preview-oss.yml']
 permissions: {}
 jobs:
   upload:
-    if: github.repository == 'haiziyao/XJTU-Launcher' && github.run_attempt == 1
+    if: github.repository == 'haiziyao/XJTU-Launcher' && github.event.created && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      IPA: Launcher-0.1.0-preview.3-unsigned.ipa
-      SHA256: 58e18744c3a2389c7eba22636ca2ddd5f517f603303f81cd5b23cf0707b99c43
+      IPA: Launcher-0.1.0-preview.4-unsigned.ipa
+      SHA256: 560ab59c36b757b25d6df630e703ccf82bbdb5d4668af579460c61379cc711fe
     steps:
       - name: Verify the published package
         run: |
