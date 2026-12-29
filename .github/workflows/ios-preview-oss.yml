@@ -1,7 +1,7 @@
-name: Mirror verified iPhone preview 7
+name: Mirror verified iPhone preview 8
 on:
   push:
-    branches: [codex/ios-oss-preview7]
+    branches: [codex/ios-oss-preview8]
     paths: ['.github/workflows/ios-preview-oss.yml']
 permissions: {}
 jobs:
@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      IPA: Launcher-0.1.0-preview.7-unsigned.ipa
-      SHA256: 06a621387ac261db714c14c1750046fdcd3b569f8e7a36a50d515c1703759a03
+      IPA: Launcher-0.1.0-preview.8-unsigned.ipa
+      SHA256: 9b58ecd02851c1cb3f62c80f87fcc1e8b129e0201c89d58f7985c44ec745aaeb
     steps:
       - name: Verify the published package
         run: |
