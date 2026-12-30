@@ -209,6 +209,15 @@ pub(crate) async fn renew_main_session(
     ctx.note_refresh("main");
     if close_windows {
         campus_browser::close_all(app)?;
+    } else if let Ok(snapshot) = ctx.snapshot().await {
+        let extras = super::network::browser_extra_cookies(&snapshot.account);
+        let app_clone = app.clone();
+        let account_id = snapshot.account.id.clone();
+        let base = snapshot.account.cookies.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            campus_browser::sync_account_cookies(&app_clone, &account_id, &base, &extras);
+        })
+        .await;
     }
     if announce {
         account_changed(app, "校园会话已刷新");
@@ -218,11 +227,13 @@ pub(crate) async fn renew_main_session(
 
 /// Re-run the saved account's login with its stored password. Kept for the
 /// sidebar self-check, which treats a captcha/MFA step as "needs manual".
+/// Keeps existing campus windows open and syncs the refreshed cookies into them
+/// so active video playback is not interrupted.
 pub(crate) async fn refresh_saved_session(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, AppState>,
 ) -> Result<SessionRefresh, String> {
-    renew_main_session(app, state, None, true, true).await
+    renew_main_session(app, state, None, false, true).await
 }
 
 /// Signs in to a service in the account's current mode. In WebVPN mode the

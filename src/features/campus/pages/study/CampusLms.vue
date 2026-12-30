@@ -533,10 +533,10 @@ function startCapture(item: LmsActivityDetail) {
   emit('capture', { activity: item.id, course: item.courseId, title: item.title });
 }
 
-async function openReplay(player: string) {
+async function openReplay(item: LmsActivityDetail) {
   error.value = '';
   try {
-    await bridge.openUrl(player);
+    await bridge.lmsOpenReplay(item.id);
   } catch (e) {
     console.error('[campus] lms replay', e);
     issue(e instanceof Error ? e.message : String(e));
@@ -799,7 +799,7 @@ onMounted(async () => {
           <template v-if="detail.player">
             <div class="cv-file">
               <span class="cv-sec">观看课程回放</span>
-              <button type="button" class="cv-btn sm" @click="openReplay(detail.player!)">
+              <button type="button" class="cv-btn sm" @click="openReplay(detail)">
                 <PlayCircle :size="12" />打开
               </button>
             </div>

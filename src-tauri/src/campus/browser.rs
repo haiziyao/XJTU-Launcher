@@ -1,36 +1,231 @@
 //! Isolated, ephemeral campus webviews. Credentials stay in the native cookie store;
-//! remote pages have no launcher capabilities and never receive account passwords.
+//! remote pages have no launcher capabilities. The only password path is the
+//! explicit "fill login" menu action, which runs only on school login pages.
 use crate::network::{self, AccessMode};
 use cookie_store::{CookieDomain, CookieExpiration};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
 };
 use tauri::{
     menu::{Menu, MenuItem, Submenu},
-    webview::{Cookie, NewWindowResponse},
+    webview::{Cookie, NewWindowResponse, PageLoadEvent},
     AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 const PREFIX: &str = "campus-web-";
+/// Window labels carry a generation suffix, but every window of one account
+/// belongs to the same campus browsing session. Renewing the main session
+/// bumps the generation while the existing window keeps playing; lookups must
+/// therefore match the account prefix, not the exact label.
+pub(crate) fn account_window_prefix(account_id: &str) -> String {
+    format!("{PREFIX}{account_id}-")
+}
+/// Interval for keeping an idle LMS / WebVPN browser window alive during long
+/// video playback.
+const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(600);
+/// Cooldown between automatic login-page recovery attempts in one campus
+/// window, preventing redirect loops when MFA, captcha, or no saved password
+/// prevents unattended sign-in.
+const RECOVER_COOLDOWN: Duration = Duration::from_secs(60);
+
+pub type RecoveryHandler = Arc<dyn Fn(AppHandle, String, Url, Option<Url>) + Send + Sync>;
+/// Called after a non-login LMS page finished loading, so the caller can save
+/// the webview's own cookies back into the account book.
+pub type ContentHandler = Arc<dyn Fn(AppHandle, String) + Send + Sync>;
+/// Called on every keep-alive tick for an open campus window. The command layer
+/// uses it to probe/renew the saved LMS session with Rust requests, which also
+/// works while the window shows the RMS replay player on another origin.
+pub type KeepAliveHandler = Arc<dyn Fn(AppHandle, String) + Send + Sync>;
+
 pub struct Session {
     pub account_id: String,
     pub generation: u64,
     pub display_name: String,
     pub mode: AccessMode,
     pub cookies: String,
+    /// Additional service cookie jars (e.g. `sites["lms"]`) overlaid on top of
+    /// `cookies` so fresher SSO/site cookies win over the initial snapshot.
+    pub extra_cookies: Vec<String>,
+    /// Optional hook invoked when a loaded page lands on CAS / WebVPN login,
+    /// allowing the caller to refresh credentials and re-seed cookies.
+    pub on_login_page: Option<RecoveryHandler>,
+    /// Optional hook invoked after an LMS page finished loading normally.
+    pub on_content_page: Option<ContentHandler>,
+    /// Optional hook invoked on every keep-alive tick.
+    pub on_keep_alive: Option<KeepAliveHandler>,
 }
 
 fn campus_domain(host: &str) -> bool {
     host == "xjtu.edu.cn" || host.ends_with(".xjtu.edu.cn")
 }
 
-fn session_cookies(snapshot: &str) -> Result<Vec<Cookie<'static>>, String> {
+fn logical_campus_url(url: &Url) -> Url {
+    if url.host_str() == Some("webvpn.xjtu.edu.cn") {
+        xjtu_login_core::logical_url(url).unwrap_or_else(|_| url.clone())
+    } else {
+        url.clone()
+    }
+}
+
+/// True when `url` (directly or through WebVPN) targets 思源学堂 or its replay /
+/// media / Keycloak hosts, or a CAS login redirecting back to them.
+pub fn is_lms_url(url: &Url) -> bool {
+    let logical = logical_campus_url(url);
+    if matches!(
+        logical.host_str(),
+        Some(
+            "lms.xjtu.edu.cn"
+                | "rms-v5.xjtu.edu.cn"
+                | "media.xjtu.edu.cn"
+                | "review-class.xjtu.edu.cn"
+                | "identity1.xjtu.edu.cn"
+        )
+    ) {
+        return true;
+    }
+    if logical.host_str() == Some("login.xjtu.edu.cn") {
+        return logical.query_pairs().any(|(k, v)| {
+            k == "service" && (v.contains("lms.xjtu.edu.cn") || v.contains("identity1.xjtu.edu.cn"))
+        });
+    }
+    false
+}
+
+/// True when a finished navigation landed on the CAS or WebVPN login screen
+/// instead of silently completing SSO.
+pub fn is_login_page(url: &Url) -> bool {
+    if url.host_str() == Some("webvpn.xjtu.edu.cn") {
+        let path = url.path();
+        if path == "/login" || path.starts_with("/users/sign_in") {
+            return true;
+        }
+    }
+    let logical = logical_campus_url(url);
+    // The LMS sign-in chain passes through this Keycloak broker; a page loaded
+    // here is an authentication screen, not LMS content.
+    if logical.host_str() == Some("identity1.xjtu.edu.cn") {
+        return true;
+    }
+    logical.host_str() == Some("login.xjtu.edu.cn") && logical.path().starts_with("/cas/login")
+}
+
+/// Login pages the explicit "fill account and password" action may write to.
+/// The LMS sign-in chain passes through the Keycloak broker on `identity1`.
+pub(crate) fn fillable_login_page(url: &Url) -> bool {
+    is_login_page(url)
+}
+
+/// Fills the visible username/password fields and the Vue model used by the
+/// XJTU CAS page. It only dispatches input events; it never submits.
+const FILL_LOGIN_SCRIPT: &str = r#"
+(function(args){
+  var u = args[0], p = args[1];
+  var visible = function(el){ return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); };
+  var put = function(el, value){
+    var descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (descriptor && descriptor.set) descriptor.set.call(el, value); else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  var inputs = Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+  var pw = inputs.filter(function(el){ return el.type === 'password'; })[0] || null;
+  var name = null, best = 0;
+  if (pw) {
+    inputs.forEach(function(el){
+      if (el === pw || el.type === 'password') return;
+      if (el.type === 'hidden' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'submit' || el.type === 'button') return;
+      var hint = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('autocomplete') || '') + ' ' + (el.placeholder || '')).toLowerCase();
+      var score = 0;
+      if (/user|account|login|学号|用户名|账号|手机号/.test(hint)) score += 4;
+      if (el.type === 'email' || el.type === 'tel') score += 1;
+      if ((el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) score += 2;
+      if (score > best) { best = score; name = el; }
+    });
+  }
+  var filled = 0;
+  if (name) { put(name, u); filled += 1; }
+  if (pw) { put(pw, p); if (pw.focus) pw.focus(); filled += 1; }
+  // The XJTU CAS form posts the Vue model fields; update them too so custom
+  // components and the submit handler see the filled values.
+  try {
+    var vm = window.vm;
+    if (vm && typeof vm === 'object') {
+      if ('passwordLoginUsername' in vm) { vm.passwordLoginUsername = u; filled += 1; }
+      if ('passwordLoginPassword' in vm) { vm.passwordLoginPassword = p; filled += 1; }
+    }
+  } catch (ignored) {}
+  return filled;
+})(__LAUNCHER_LOGIN_ARGS__)
+"#;
+
+pub(crate) fn login_fill_script(username: &str, password: &str) -> Option<String> {
+    let args = serde_json::to_string(&[username, password]).ok()?;
+    Some(FILL_LOGIN_SCRIPT.replacen("__LAUNCHER_LOGIN_ARGS__", &args, 1))
+}
+
+/// Add a snapshot of the webview's own (including HttpOnly) cookies to the
+/// saved LMS site jar. The next window can then start with the login the user
+/// just completed in the webview, just like a normal persistent browser profile.
+pub(crate) fn merge_webview_cookies(
+    existing: Option<&str>,
+    cookies: &[Cookie<'static>],
+) -> Option<String> {
+    let mut store = existing
+        .and_then(|saved| cookie_store::serde::json::load(saved.as_bytes()).ok())
+        .unwrap_or_default();
+    let mut changed = false;
+    for cookie in cookies {
+        let Some(domain) = cookie.domain() else {
+            continue;
+        };
+        let host = domain.trim_start_matches('.');
+        if !campus_domain(host) {
+            continue;
+        }
+        let Ok(url) = Url::parse(&format!("https://{host}/")) else {
+            continue;
+        };
+        changed |= store.insert_raw(cookie, &url).is_ok();
+    }
+    if !changed {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    cookie_store::serde::json::save_incl_expired_and_nonpersistent(&store, &mut bytes).ok()?;
+    let merged = String::from_utf8(bytes).ok()?;
+    if let Some(previous) = existing {
+        if cookie_state(previous) == cookie_state(&merged) {
+            return None;
+        }
+    }
+    Some(merged)
+}
+
+/// Order-independent representation of a cookie jar, used to skip a redundant
+/// account-book write (and the lms revision bump that comes with it).
+fn cookie_state(snapshot: &str) -> Option<Vec<String>> {
+    let store = cookie_store::serde::json::load(snapshot.as_bytes()).ok()?;
+    let mut items: Vec<String> = store
+        .iter_any()
+        .map(|cookie| format!("{cookie:?}"))
+        .collect();
+    items.sort();
+    Some(items)
+}
+
+fn collect_cookies(
+    snapshot: &str,
+    merged: &mut BTreeMap<(String, String, String), Cookie<'static>>,
+) -> Result<(), String> {
     let store = cookie_store::serde::json::load(snapshot.as_bytes())
         .map_err(|_| "校园会话无法读取，请重新登录")?;
-    let mut result = Vec::new();
     for stored in store.iter_unexpired() {
         let host = match &stored.domain {
             CookieDomain::HostOnly(host) | CookieDomain::Suffix(host) if campus_domain(host) => {
@@ -48,9 +243,98 @@ fn session_cookies(snapshot: &str) -> Result<Vec<Cookie<'static>>, String> {
             CookieExpiration::AtUtc(expires) => cookie.set_expires(expires),
             CookieExpiration::SessionEnd => cookie.unset_expires(),
         }
-        result.push(cookie);
+        let key = (
+            host.to_ascii_lowercase(),
+            stored.path.to_string(),
+            cookie.name().to_string(),
+        );
+        // The same cookie may exist in both the main account snapshot and a
+        // site jar copied at another time. Keep the one with the later expiry:
+        // renewing a TGC / SSO cookie extends it, so a stale jar cannot roll
+        // back a fresh login just because it is applied later.
+        let replace = match merged.get(&key) {
+            Some(current) => cookie_expires_later(&cookie, current),
+            None => true,
+        };
+        if replace {
+            merged.insert(key, cookie);
+        }
     }
-    Ok(result)
+    Ok(())
+}
+
+fn cookie_expires_later(candidate: &Cookie<'static>, current: &Cookie<'static>) -> bool {
+    match (candidate.expires_datetime(), current.expires_datetime()) {
+        (Some(candidate), Some(current)) => candidate >= current,
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        // Session cookies carry no timestamp; let the later source win.
+        (None, None) => true,
+    }
+}
+
+#[cfg(test)]
+fn session_cookies(snapshot: &str) -> Result<Vec<Cookie<'static>>, String> {
+    merge_session_cookies(snapshot, &[])
+}
+
+fn merge_session_cookies(base: &str, extras: &[String]) -> Result<Vec<Cookie<'static>>, String> {
+    let mut merged = BTreeMap::new();
+    collect_cookies(base, &mut merged)?;
+    for extra in extras {
+        if extra.trim().is_empty() {
+            continue;
+        }
+        // Best-effort overlay: a corrupted secondary jar must not block
+        // opening the window with the valid primary session.
+        let _ = collect_cookies(extra, &mut merged);
+    }
+    Ok(merged.into_values().collect())
+}
+
+fn apply_cookies(window: &WebviewWindow, cookies: Vec<Cookie<'static>>) -> Result<(), String> {
+    for cookie in cookies {
+        window
+            .set_cookie(cookie)
+            .map_err(|_| "无法恢复校园网页登录状态")?;
+    }
+    Ok(())
+}
+
+/// Pushes refreshed cookies into any open campus window belonging to `account_id`
+/// without disrupting active playback.
+pub fn sync_account_cookies(app: &AppHandle, account_id: &str, base: &str, extras: &[String]) {
+    let Ok(cookies) = merge_session_cookies(base, extras) else {
+        return;
+    };
+    let prefix = account_window_prefix(account_id);
+    for window in app
+        .webview_windows()
+        .into_values()
+        .filter(|w| w.label().starts_with(&prefix))
+    {
+        let _ = apply_cookies(&window, cookies.clone());
+    }
+}
+
+/// Injects fresh cookies into a specific campus window and navigates it to
+/// `target`. Used by background login-page recovery.
+pub fn reseed_and_navigate(
+    app: &AppHandle,
+    label: &str,
+    base: &str,
+    extras: &[String],
+    target: Url,
+    mode: AccessMode,
+) -> Result<(), String> {
+    let target = network::browser_address(&target, mode)?;
+    let cookies = merge_session_cookies(base, extras)?;
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(());
+    };
+    apply_cookies(&window, cookies)?;
+    window.navigate(target).map_err(|_| "无法打开校园页面")?;
+    Ok(())
 }
 
 fn menu_items(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
@@ -59,6 +343,13 @@ fn menu_items(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
         "校园网页",
         true,
         &[
+            &MenuItem::with_id(
+                app,
+                "campus.autofill",
+                "一键填入账号密码",
+                true,
+                Some("CmdOrCtrl+Shift+F"),
+            )?,
             &MenuItem::with_id(app, "campus.back", "后退", true, Some("CmdOrCtrl+["))?,
             &MenuItem::with_id(app, "campus.forward", "前进", true, Some("CmdOrCtrl+]"))?,
             &MenuItem::with_id(app, "campus.reload", "刷新", true, Some("CmdOrCtrl+R"))?,
@@ -89,11 +380,7 @@ pub fn menu_event(app: &AppHandle, id: &str) {
     if !id.starts_with("campus.") {
         return;
     }
-    let Some(window) = app
-        .webview_windows()
-        .into_values()
-        .find(|w| w.label().starts_with(PREFIX) && w.is_focused().unwrap_or(false))
-    else {
+    let Some(window) = focused_window(app) else {
         return;
     };
     match id {
@@ -117,7 +404,13 @@ pub fn menu_event(app: &AppHandle, id: &str) {
     }
 }
 
-/// Called while the account lock is held, before switching/removing/reauthenticating.
+/// The focused campus window, if any. Shared by the menu actions.
+pub fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.webview_windows()
+        .into_values()
+        .find(|w| w.label().starts_with(PREFIX) && w.is_focused().unwrap_or(false))
+}
+
 pub fn close_all(app: &AppHandle) -> Result<(), String> {
     for window in app
         .webview_windows()
@@ -148,20 +441,82 @@ fn navigate_later(app: AppHandle, label: String, url: Url, live: Arc<AtomicBool>
     });
 }
 
+fn keep_alive_script(current: &Url, mode: AccessMode) -> Option<String> {
+    if is_login_page(current) {
+        return None;
+    }
+    let logical = logical_campus_url(current);
+    if logical.host_str() == Some("lms.xjtu.edu.cn") {
+        let ping = network::browser_address(
+            &Url::parse("https://lms.xjtu.edu.cn/api/profile").ok()?,
+            mode,
+        )
+        .ok()?;
+        let encoded = serde_json::to_string(ping.as_str()).ok()?;
+        return Some(format!(
+            "fetch({encoded}, {{ credentials: 'include', headers: {{ 'X-Requested-With': 'XMLHttpRequest' }} }}).catch(() => {{}})"
+        ));
+    }
+    if mode == AccessMode::Webvpn && current.host_str() == Some("webvpn.xjtu.edu.cn") {
+        return Some("fetch('/', { credentials: 'include' }).catch(() => {})".to_string());
+    }
+    None
+}
+
+fn spawn_keep_alive(
+    app: AppHandle,
+    label: String,
+    mode: AccessMode,
+    live: Arc<AtomicBool>,
+    handler: Option<KeepAliveHandler>,
+) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(KEEP_ALIVE_INTERVAL).await;
+            if !live.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(window) = app.get_webview_window(&label) else {
+                break;
+            };
+            if let Ok(url) = window.url() {
+                if let Some(script) = keep_alive_script(&url, mode) {
+                    let _ = window.eval(&script);
+                }
+            }
+            if let Some(handler) = handler.as_ref() {
+                handler(app.clone(), label.clone());
+            }
+        }
+    });
+}
+
 /// Must run from an async command/worker, never a synchronous UI callback.
 pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWindow, String> {
     uuid::Uuid::parse_str(&session.account_id).map_err(|_| "校园账号标识无效")?;
     let target = network::browser_address(&target, session.mode)?;
-    let label = format!("{PREFIX}{}-{}", session.account_id, session.generation);
-    if let Some(window) = app.get_webview_window(&label) {
+    let cookies = merge_session_cookies(&session.cookies, &session.extra_cookies)?;
+    let prefix = account_window_prefix(&session.account_id);
+    // A main-session renewal bumps the account generation but keeps the open
+    // campus window (its cookies are synchronised into it). Look up the window
+    // by account, not by today's generation, or the next open would create a
+    // second window beside the one still playing.
+    if let Some(window) = app
+        .webview_windows()
+        .into_values()
+        .find(|window| window.label().starts_with(&prefix))
+    {
+        apply_cookies(&window, cookies)?;
         window.navigate(target).map_err(|_| "无法打开校园页面")?;
         window.show().map_err(|_| "无法显示校园窗口")?;
         window.set_focus().map_err(|_| "无法激活校园窗口")?;
         return Ok(window);
     }
-    let cookies = session_cookies(&session.cookies)?;
+    let label = format!("{prefix}{}", session.generation);
     let live = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
+    let last_content_url = Arc::new(Mutex::new(Some(target.clone())));
+    let last_recover_at = Arc::new(Mutex::new(None::<Instant>));
     // A fresh WebView2 profile per window prevents two accounts sharing InPrivate state.
     // WKWebView uses its own nonpersistent store via incognito on macOS 12+.
     let profile = Arc::new(
@@ -179,6 +534,15 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
     let popup_app = app.clone();
     let popup_label = label.clone();
     let popup_live = live.clone();
+    let load_app = app.clone();
+    let load_label = label.clone();
+    let load_live = live.clone();
+    let load_ready = ready.clone();
+    let load_last_url = last_content_url.clone();
+    let load_last_recover = last_recover_at.clone();
+    let on_login_page = session.on_login_page.clone();
+    let on_content_page = session.on_content_page.clone();
+    let on_keep_alive = session.on_keep_alive.clone();
     let builder = WebviewWindowBuilder::new(
         app,
         &label,
@@ -212,6 +576,51 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
             open_external(&nav_app, url);
             false
         }
+    })
+    .on_page_load(move |_window, payload| {
+        if payload.event() != PageLoadEvent::Finished
+            || !load_live.load(Ordering::SeqCst)
+            || !load_ready.load(Ordering::SeqCst)
+        {
+            return;
+        }
+        let url = payload.url();
+        if !is_login_page(url) {
+            if network::campus_web_url(url) {
+                if let Ok(mut guard) = load_last_url.lock() {
+                    *guard = Some(url.clone());
+                }
+            }
+            if is_lms_url(url) {
+                if let Some(handler) = on_content_page.as_ref() {
+                    handler(load_app.clone(), load_label.clone());
+                }
+            }
+            return;
+        }
+        let Some(handler) = on_login_page.as_ref() else {
+            return;
+        };
+        let should_recover = load_last_recover
+            .lock()
+            .map(|mut guard| {
+                let now = Instant::now();
+                if guard
+                    .as_ref()
+                    .is_some_and(|prev| now.duration_since(*prev) < RECOVER_COOLDOWN)
+                {
+                    false
+                } else {
+                    *guard = Some(now);
+                    true
+                }
+            })
+            .unwrap_or(false);
+        if !should_recover {
+            return;
+        }
+        let fallback = load_last_url.lock().ok().and_then(|guard| guard.clone());
+        handler(load_app.clone(), load_label.clone(), url.clone(), fallback);
     })
     .on_new_window(move |url, _| {
         if popup_live.load(Ordering::SeqCst) {
@@ -255,11 +664,7 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
     });
     let result = (|| {
         // Native setters include HttpOnly cookies and complete before the first request.
-        for cookie in cookies {
-            window
-                .set_cookie(cookie)
-                .map_err(|_| "无法恢复校园网页登录状态")?;
-        }
+        apply_cookies(&window, cookies)?;
         ready.store(true, Ordering::SeqCst);
         window.navigate(target).map_err(|_| "无法打开校园页面")?;
         window.show().map_err(|_| "无法显示校园窗口")?;
@@ -271,6 +676,7 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
         let _ = window.destroy();
         return Err(error);
     }
+    spawn_keep_alive(app.clone(), label, mode, live, on_keep_alive);
     Ok(window)
 }
 
@@ -351,5 +757,181 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn merge_session_cookies_overlays_fresher_lms_and_sso_cookies() {
+        let mut extra_store = cookie_store::CookieStore::default();
+        let cas = Url::parse("https://login.xjtu.edu.cn/cas/login").unwrap();
+        extra_store
+            .parse(
+                "TGC=fresh-tgc; Secure; HttpOnly; SameSite=Lax; Path=/cas; Max-Age=1200",
+                &cas,
+            )
+            .unwrap();
+        let lms = Url::parse("https://lms.xjtu.edu.cn/").unwrap();
+        extra_store
+            .parse("session=lms-sid; Secure; HttpOnly; Path=/", &lms)
+            .unwrap();
+        let kc = Url::parse("https://identity1.xjtu.edu.cn/auth/").unwrap();
+        extra_store
+            .parse(
+                "KEYCLOAK_IDENTITY=kc-val; Secure; HttpOnly; Path=/auth/",
+                &kc,
+            )
+            .unwrap();
+        let mut bytes = Vec::new();
+        cookie_store::serde::json::save_incl_expired_and_nonpersistent(&extra_store, &mut bytes)
+            .unwrap();
+        let extra = String::from_utf8(bytes).unwrap();
+
+        let merged = merge_session_cookies(&snapshot(), &[extra]).unwrap();
+        let tgc = merged
+            .iter()
+            .find(|c| c.domain() == Some("login.xjtu.edu.cn") && c.name() == "TGC")
+            .unwrap();
+        assert_eq!(tgc.value(), "fresh-tgc");
+        assert!(merged
+            .iter()
+            .any(|c| c.domain() == Some("login.xjtu.edu.cn") && c.name() == "session"));
+        assert!(merged
+            .iter()
+            .any(|c| c.domain() == Some("lms.xjtu.edu.cn") && c.name() == "session"));
+        assert!(merged.iter().any(
+            |c| c.domain() == Some("identity1.xjtu.edu.cn") && c.name() == "KEYCLOAK_IDENTITY"
+        ));
+
+        // A stale site jar with an earlier expiry must not roll back the newer
+        // TGC from the main account snapshot.
+        let mut stale_store = cookie_store::CookieStore::default();
+        stale_store
+            .parse(
+                "TGC=stale-tgc; Secure; HttpOnly; SameSite=Lax; Path=/cas; Max-Age=60",
+                &cas,
+            )
+            .unwrap();
+        let mut stale_bytes = Vec::new();
+        cookie_store::serde::json::save_incl_expired_and_nonpersistent(
+            &stale_store,
+            &mut stale_bytes,
+        )
+        .unwrap();
+        let stale = String::from_utf8(stale_bytes).unwrap();
+        let merged = merge_session_cookies(&snapshot(), &[stale]).unwrap();
+        let tgc = merged
+            .iter()
+            .find(|c| c.domain() == Some("login.xjtu.edu.cn") && c.name() == "TGC")
+            .unwrap();
+        assert_eq!(tgc.value(), "test-only");
+    }
+
+    #[test]
+    fn detects_lms_and_login_pages_across_direct_and_webvpn() {
+        let lms = Url::parse("https://lms.xjtu.edu.cn/course/42").unwrap();
+        let rms = Url::parse("https://rms-v5.xjtu.edu.cn/player?token=abc").unwrap();
+        let cas = Url::parse(
+            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Flms.xjtu.edu.cn%2F",
+        )
+        .unwrap();
+        let vpn_lms = network::browser_address(&lms, AccessMode::Webvpn).unwrap();
+        let vpn_cas = network::browser_address(&cas, AccessMode::Webvpn).unwrap();
+        let vpn_login = Url::parse("https://webvpn.xjtu.edu.cn/login").unwrap();
+        let keycloak = Url::parse(
+            "https://identity1.xjtu.edu.cn/auth/realms/xjtu/protocol/cas/login?service=https%3A%2F%2Flms.xjtu.edu.cn%2Flogin",
+        )
+        .unwrap();
+
+        assert!(is_lms_url(&lms));
+        assert!(is_lms_url(&rms));
+        assert!(is_lms_url(&cas));
+        assert!(is_lms_url(&vpn_lms));
+        assert!(is_lms_url(&vpn_cas));
+        assert!(!is_lms_url(&vpn_login));
+
+        assert!(!is_login_page(&lms));
+        assert!(!is_login_page(&rms));
+        assert!(is_login_page(&cas));
+        assert!(is_login_page(&vpn_cas));
+        assert!(is_login_page(&vpn_login));
+        assert!(is_login_page(&keycloak));
+
+        assert!(keep_alive_script(&lms, AccessMode::Direct)
+            .unwrap()
+            .contains("https://lms.xjtu.edu.cn/api/profile"));
+        assert!(keep_alive_script(&vpn_lms, AccessMode::Webvpn)
+            .unwrap()
+            .contains("webvpn.xjtu.edu.cn"));
+        assert!(keep_alive_script(&cas, AccessMode::Direct).is_none());
+    }
+
+    #[test]
+    fn account_window_prefix_spans_generation_bumps_without_matching_other_accounts() {
+        let old = format!("{}{}-3", PREFIX, "account-a");
+        let renewed = format!("{}{}-4", PREFIX, "account-a");
+        let prefix = account_window_prefix("account-a");
+        assert!(old.starts_with(&prefix));
+        assert!(renewed.starts_with(&prefix));
+        assert!(!format!("{}{}-3", PREFIX, "account-ab").starts_with(&prefix));
+        assert!(!format!("{PREFIX}account-b-3").starts_with(&prefix));
+    }
+
+    fn webview_cookie_fixture() -> Vec<Cookie<'static>> {
+        let mut store = cookie_store::CookieStore::default();
+        let lms = Url::parse("https://lms.xjtu.edu.cn/").unwrap();
+        store
+            .parse("session=from-webview; Path=/; Secure; HttpOnly", &lms)
+            .unwrap();
+        let cas = Url::parse("https://login.xjtu.edu.cn/cas/login").unwrap();
+        store
+            .parse(
+                "TGC=fresh-from-webview; Domain=login.xjtu.edu.cn; Path=/cas; Secure; HttpOnly",
+                &cas,
+            )
+            .unwrap();
+        let mut bytes = Vec::new();
+        cookie_store::serde::json::save_incl_expired_and_nonpersistent(&store, &mut bytes).unwrap();
+        session_cookies(&String::from_utf8(bytes).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn webview_cookies_are_saved_for_the_next_window() {
+        let merged = merge_webview_cookies(Some(&snapshot()), &webview_cookie_fixture()).unwrap();
+        let cookies = session_cookies(&merged).unwrap();
+        assert!(cookies.iter().any(|c| c.name() == "session"
+            && c.domain() == Some("lms.xjtu.edu.cn")
+            && c.value() == "from-webview"));
+        assert!(cookies
+            .iter()
+            .any(|c| c.name() == "TGC" && c.value() == "fresh-from-webview"));
+        // Cookies already in the saved jar but absent from this read stay usable.
+        assert!(cookies
+            .iter()
+            .any(|c| c.name() == "session" && c.domain() == Some("login.xjtu.edu.cn")));
+        assert!(merge_webview_cookies(None, &[]).is_none());
+        // Reading back the same cookie state must not trigger another write.
+        assert!(merge_webview_cookies(Some(&merged), &webview_cookie_fixture()).is_none());
+    }
+
+    #[test]
+    fn fill_login_page_detection_and_script_never_submit() {
+        let cas = Url::parse(
+            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Flms.xjtu.edu.cn%2F",
+        )
+        .unwrap();
+        let keycloak = Url::parse(
+            "https://identity1.xjtu.edu.cn/auth/realms/xjtu/protocol/openid-connect/auth",
+        )
+        .unwrap();
+        let lms = Url::parse("https://lms.xjtu.edu.cn/course/42").unwrap();
+        assert!(fillable_login_page(&cas));
+        assert!(fillable_login_page(&keycloak));
+        assert!(!fillable_login_page(&lms));
+
+        let password = "a-quote\"-and-backslash-\\\n";
+        let script = login_fill_script("student", password).unwrap();
+        let args = serde_json::to_string(&["student", password]).unwrap();
+        assert!(script.contains(&args));
+        assert!(!script.contains(".submit("));
+        assert!(!script.contains("form.submit"));
     }
 }

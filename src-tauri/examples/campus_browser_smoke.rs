@@ -40,6 +40,10 @@ fn session(value: &str) -> campus_browser::Session {
         display_name: "本地窗口验证".into(),
         mode: network::AccessMode::Direct,
         cookies: String::from_utf8(bytes).unwrap(),
+        extra_cookies: Vec::new(),
+        on_login_page: None,
+        on_content_page: None,
+        on_keep_alive: None,
     }
 }
 fn check(app: &tauri::AppHandle) -> Result<(), String> {
