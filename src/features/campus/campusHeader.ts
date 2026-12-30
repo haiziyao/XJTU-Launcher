@@ -12,6 +12,7 @@ export interface CampusHeaderTargets {
    * right when the tabs take the row.
    */
   meta: Ref<HTMLElement | null>;
+  actions: Ref<HTMLElement | null>;
   /** Right edge of the row: page tools. */
   tools: Ref<HTMLElement | null>;
 }

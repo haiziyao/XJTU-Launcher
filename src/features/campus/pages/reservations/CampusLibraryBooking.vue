@@ -1,590 +1,402 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { CalendarClock, DoorOpen } from 'lucide-vue-next';
+import { computed, ref, watch, nextTick } from 'vue';
+import {
+  Box,
+  CalendarCheck,
+  ChevronLeft,
+  Landmark,
+  LoaderCircle,
+  Maximize,
+  Minus,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from 'lucide-vue-next';
 import CampusHeaderSlot from '../../widgets/CampusHeaderSlot.vue';
-import InlineAlert from '../../../../components/ui/InlineAlert.vue';
 import SeatMap from '../../widgets/SeatMap.vue';
-import { bridge } from '../../../../shared/bridge';
-import { siteQuery } from '../../campusSession';
-import { cacheName } from '../../../../shared/cache';
-import type {
-  LibraryArea,
-  LibraryAreas,
-  LibraryFloor,
-  LibrarySeat,
-  LibrarySeats,
-  SchoolQuery,
-} from '../../../../types';
+import UiButton from '../../../../components/ui/UiButton.vue';
+import UiIconButton from '../../../../components/ui/UiIconButton.vue';
+import MenuSelect from '../../../../components/ui/MenuSelect.vue';
+import SegmentedTabs from '../../../../components/ui/SegmentedTabs.vue';
+import ListItem from '../../../../components/ui/ListItem.vue';
+import EmptyState from '../../../../components/ui/EmptyState.vue';
+import InlineAlert from '../../../../components/ui/InlineAlert.vue';
+import ReservationDialog from './library/ReservationDialog.vue';
+import PreferencesDialog from './library/PreferencesDialog.vue';
+import { useSeatBrowser, preferences } from './library/useSeatBrowser';
 
-/**
- * 图书馆预约 (layout v2): floors and areas on the left, the live seat map in the
- * centre, the current reservation and its actions on the right. Booking,
- * switching seats and check-in/leave/return are writes: the first click only
- * previews, the second one submits. A write is never retried automatically.
- */
-interface ReservationAction {
-  kind: string;
-  label: string;
-}
-interface Reservation {
-  area: string;
-  seat: string;
-  status: string;
-  reserveId: string;
-  actions: ReservationAction[];
-}
-interface ReservationsPayload {
-  reservation: Reservation | null;
-}
-interface WriteResult {
-  ok?: boolean;
-  preview?: boolean;
-  action?: string;
-  message?: string;
-  reservation?: Reservation | null;
-}
-type Pending =
-  | { kind: 'book'; seat: string; label: string }
-  | { kind: 'change'; seat: string; label: string }
-  | { kind: 'action'; actionKind: string; label: string };
-
-// These methods and the query variant are added by the wiring step; the casts
-// keep this file type-checkable until that lands (see the hand-off report).
-const bookingBridge = bridge as typeof bridge & {
-  libraryBook(input: { seat: string; area: string; confirm: boolean }): Promise<WriteResult>;
-  libraryChange(input: { seat: string; area: string; confirm: boolean }): Promise<WriteResult>;
-  libraryAction(input: { kind: string; reserveId: string; confirm: boolean }): Promise<WriteResult>;
-};
-const reservationsQuery = { type: 'libraryReservations' } as unknown as SchoolQuery;
-
-const floors = ref<LibraryFloor[]>([]);
-const campus = ref('');
-const floor = ref('');
-const areas = ref<LibraryArea[]>([]);
-const area = ref('');
-const seats = ref<LibrarySeat[]>([]);
-const stats = ref<{ code: string; total: number; free: number }[]>([]);
-const selectedSeat = ref('');
-const reservation = ref<Reservation | null>(null);
-const loading = ref(false);
-const resLoading = ref(true);
-const busy = ref(false);
-const error = ref('');
-const notice = ref('');
-const stage = ref<'idle' | 'confirm'>('idle');
-const pending = ref<Pending | null>(null);
-
-const campuses = computed(() => [...new Set(floors.value.map((item) => item.campus))]);
-const campusOptions = computed(() => campuses.value.map((name) => ({ value: name, label: name })));
-const floorOptions = computed(() =>
-  floors.value
-    .filter((item) => item.campus === campus.value)
-    .map((item) => ({ value: item.code, label: item.name })),
+defineProps<{ booking: boolean }>();
+const emit = defineEmits<{ book: [] }>();
+const {
+  renderer,
+  enabled,
+  view,
+  scene,
+  current,
+  campus,
+  campuses,
+  tabs,
+  position,
+  areaRows,
+  active,
+  canMap,
+  all,
+  whole,
+  name,
+  choice,
+  mappedSeat,
+  bookable,
+  live,
+  hits,
+  mode,
+  size,
+  search,
+  loading,
+  error,
+  mapWarning,
+  ranking,
+  mapReady,
+  mapFailed,
+  mapArea,
+  mapFloor,
+  no3d,
+  viewAs,
+  level,
+  changeCampus,
+  openArea,
+  select,
+  enter,
+  refresh,
+  back,
+  recommend,
+  ranked,
+  next,
+  cancelRank,
+  invalidate,
+} = useSeatBrowser();
+const reservation = ref<InstanceType<typeof ReservationDialog>>();
+const prefs = ref<InstanceType<typeof PreferencesDialog>>();
+const focused = ref(false);
+const list = ref<HTMLElement>();
+const views = [
+  { id: '2d', title: '2D' },
+  { id: '3d', title: '3D' },
+  { id: 'list', title: '列表' },
+];
+const library = computed(() =>
+  campus.value === '兴庆' ? '钱学森图书馆' : campus.value + '图书馆',
 );
-const floorName = computed(
-  () => floors.value.find((item) => item.code === floor.value)?.name ?? '',
-);
-const areaName = computed(() => areas.value.find((item) => item.code === area.value)?.name ?? '');
-const areaRows = computed(() => {
-  const map = new Map(stats.value.map((entry) => [entry.code, entry]));
-  return areas.value
-    .map((item) => {
-      const stat = map.get(item.code);
-      const total = stat?.total ?? 0;
-      const free = stat?.free ?? 0;
-      return {
-        code: item.code,
-        name: item.name,
-        total,
-        free,
-        ratio: total ? free / total : 0,
-      };
-    })
-    .sort(
-      (left, right) =>
-        right.ratio - left.ratio || left.name.localeCompare(right.name, 'zh-Hans-CN'),
-    );
+const floorLabel = computed(() => current.value?.name.replace(/\s/g, '') ?? '');
+const counts = computed(() => {
+  if (all.value) return '';
+  const rows = areaRows.value.filter(
+    (row) => !position.value.area || row.code === position.value.area,
+  );
+  if (!rows.length || rows.some((r) => r.total === undefined || r.free === undefined)) return '';
+  return (
+    '空闲 ' +
+    rows.reduce((n, r) => n + (r.free ?? 0), 0) +
+    ' / ' +
+    rows.reduce((n, r) => n + (r.total ?? 0), 0)
+  );
 });
-const current = computed(() => areaRows.value.find((row) => row.code === area.value) ?? null);
-const subtitle = computed(() => [campus.value, floorName.value].filter(Boolean).join(' · '));
-const sameAsReserved = computed(
-  () =>
-    !!selectedSeat.value &&
-    !!reservation.value &&
-    selectedSeat.value.toUpperCase() === reservation.value.seat.toUpperCase(),
+const areaOptions = computed(() =>
+  areaRows.value.map((r) => ({
+    value: r.code,
+    label: r.name + (r.free === undefined ? '' : ' · ' + r.free + ' 空闲'),
+  })),
 );
-const canBook = computed(() => !!selectedSeat.value && !reservation.value);
-const canChange = computed(
-  () => !!selectedSeat.value && !!reservation.value && !sameAsReserved.value,
+const status = computed(() =>
+  loading.value
+    ? '核对中'
+    : bookable.value
+      ? '空闲'
+      : live.value?.seats.some((s) => s.id === choice.value?.id)
+        ? '不可用'
+        : '未核实',
 );
-const pendingLabel = computed(() => pending.value?.label ?? '');
-const pendingIsCancel = computed(
-  () => pending.value?.kind === 'action' && pending.value.actionKind === 'cancel',
-);
-
-const freeWidth = (row: { free: number; total: number }) =>
-  `${row.total ? Math.round((row.free / row.total) * 100) : 0}%`;
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+const preference = computed(() => preferences.find((p) => p.id === mode.value)?.title);
+function pickPreference(m: string, n: string, local: boolean) {
+  mode.value = m;
+  size.value = n;
+  void recommend(local);
 }
-
-function fail(reason: unknown, scope: string) {
-  console.error('[campus] library booking', scope, reason);
-  error.value = message(reason);
+function afterWrite() {
+  invalidate();
+  choice.value = undefined;
+  void refresh();
 }
-
-async function loadFloors(force = false) {
-  loading.value = true;
-  error.value = '';
-  try {
-    const fresh = (await bridge.schoolQuery(
-      { type: 'libraryFloors' },
-      'libraryFloors',
-      force,
-    )) as LibraryFloor[];
-    floors.value = fresh;
-    campus.value ||= fresh[0]?.campus ?? '';
-    const next = fresh.find((item) => item.campus === campus.value)?.code ?? '';
-    if (next && next !== floor.value) {
-      floor.value = next;
-      await loadAreas(force);
-    } else if (!areas.value.length && floor.value) {
-      await loadAreas(force);
-    }
-  } catch (e) {
-    fail(e, 'floors');
-  } finally {
-    loading.value = false;
+watch([view, choice, live], async () => {
+  if (view.value === 'list' && choice.value) {
+    await nextTick();
+    list.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
   }
-}
-
-async function loadAreas(force = false) {
-  if (!floor.value) return;
-  areas.value = [];
-  area.value = '';
-  seats.value = [];
-  stats.value = [];
-  selectedSeat.value = '';
-  stage.value = 'idle';
-  pending.value = null;
-  loading.value = true;
-  error.value = '';
-  try {
-    const result = await siteQuery<LibraryAreas>(
-      { type: 'libraryAreas', floor: floor.value },
-      'library',
-      () => bridge.refreshLibrarySession(),
-      cacheName('libraryAreas', { floor: floor.value }),
-      force,
-    );
-    areas.value = result.areas;
-    area.value = result.areas[0]?.code ?? '';
-    if (area.value) await loadSeats(force);
-  } catch (e) {
-    fail(e, 'areas');
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function loadSeats(force = false) {
-  if (!area.value) return;
-  loading.value = true;
-  error.value = '';
-  try {
-    const result = await siteQuery<LibrarySeats>(
-      { type: 'librarySeats', area: area.value },
-      'library',
-      () => bridge.refreshLibrarySession(),
-      cacheName('librarySeats', { area: area.value }),
-      force,
-    );
-    seats.value = result.seats;
-    stats.value = result.stats;
-    if (
-      selectedSeat.value &&
-      !result.seats.some((seat) => seat.id === selectedSeat.value && seat.free)
-    ) {
-      selectedSeat.value = '';
-      stage.value = 'idle';
-      pending.value = null;
-    }
-  } catch (e) {
-    fail(e, 'seats');
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function loadReservations(force = false) {
-  resLoading.value = true;
-  try {
-    const data = await siteQuery<ReservationsPayload>(
-      reservationsQuery,
-      'library',
-      () => bridge.refreshLibrarySession(),
-      'libraryReservations',
-      force,
-    );
-    reservation.value = data?.reservation ?? null;
-  } catch (e) {
-    fail(e, 'reservations');
-  } finally {
-    resLoading.value = false;
-  }
-}
-
-function changeCampus(value: string) {
-  campus.value = value;
-  floor.value = floors.value.find((item) => item.campus === value)?.code ?? '';
-  void loadAreas();
-}
-
-function changeFloor(value: string) {
-  floor.value = value;
-  void loadAreas();
-}
-
-function openArea(code: string) {
-  if (area.value === code) return;
-  area.value = code;
-  selectedSeat.value = '';
-  stage.value = 'idle';
-  pending.value = null;
-  void loadSeats();
-}
-
-function pickSeat(seat: LibrarySeat) {
-  if (!seat.free) return;
-  selectedSeat.value = seat.id;
-  stage.value = 'idle';
-  pending.value = null;
-  notice.value = '';
-  error.value = '';
-}
-
-function refreshAll() {
-  void loadReservations(true);
-  if (area.value) void loadSeats(true);
-  else void loadAreas(true);
-}
-
-function callWrite(write: Pending, confirm: boolean): Promise<WriteResult> {
-  if (write.kind === 'book') {
-    return bookingBridge.libraryBook({
-      seat: write.seat,
-      area: area.value,
-      confirm,
-    }) as Promise<WriteResult>;
-  }
-  if (write.kind === 'change') {
-    return bookingBridge.libraryChange({
-      seat: write.seat,
-      area: area.value,
-      confirm,
-    }) as Promise<WriteResult>;
-  }
-  return bookingBridge.libraryAction({
-    kind: write.actionKind,
-    reserveId: reservation.value?.reserveId ?? '',
-    confirm,
-  }) as Promise<WriteResult>;
-}
-
-async function startPreview(write: Pending) {
-  if (write.kind === 'action' && !reservation.value?.reserveId) {
-    error.value = '预约编号缺失，请刷新后重试';
-    return;
-  }
-  busy.value = true;
-  error.value = '';
-  notice.value = '';
-  try {
-    await callWrite(write, false);
-    pending.value = write;
-    stage.value = 'confirm';
-  } catch (e) {
-    fail(e, 'preview');
-  } finally {
-    busy.value = false;
-  }
-}
-
-function previewBook() {
-  if (!selectedSeat.value) return;
-  void startPreview({ kind: 'book', seat: selectedSeat.value, label: '预约' });
-}
-
-function previewChange() {
-  if (!selectedSeat.value) return;
-  void startPreview({ kind: 'change', seat: selectedSeat.value, label: '换座' });
-}
-
-function previewAction(action: ReservationAction) {
-  void startPreview({ kind: 'action', actionKind: action.kind, label: action.label });
-}
-
-function cancelConfirm() {
-  pending.value = null;
-  stage.value = 'idle';
-}
-
-async function submit() {
-  const write = pending.value;
-  if (!write) return;
-  busy.value = true;
-  error.value = '';
-  notice.value = '';
-  try {
-    const result = await callWrite(write, true);
-    notice.value = result?.message || '操作已提交，已刷新最新状态。';
-    pending.value = null;
-    stage.value = 'idle';
-    selectedSeat.value = '';
-    await Promise.all([loadReservations(true), loadSeats(true)]);
-  } catch (e) {
-    // The result may be unknown; do not retry automatically.
-    fail(e, 'submit');
-    notice.value = '操作结果未自动重试，请刷新确认学校状态。';
-    pending.value = null;
-    stage.value = 'idle';
-  } finally {
-    busy.value = false;
-  }
-}
-
-onMounted(() => {
-  void loadFloors();
-  void loadReservations();
 });
 </script>
-
 <template>
-  <CampusHeaderSlot slot="meta">
-    <span v-if="subtitle">{{ subtitle }}</span>
-  </CampusHeaderSlot>
+  <ReservationDialog ref="reservation" @refresh="afterWrite" />
+  <PreferencesDialog ref="prefs" :size="size" :mode="mode" :area="name" @pick="pickPreference" />
   <CampusHeaderSlot slot="tools">
-    <select
-      class="cv-select"
-      :value="campus"
-      aria-label="校区"
-      @change="changeCampus(($event.target as HTMLSelectElement).value)"
-    >
-      <option v-for="option in campusOptions" :key="option.value" :value="option.value">
-        {{ option.label }}
-      </option>
-    </select>
-    <select
-      class="cv-select"
-      :value="floor"
-      aria-label="楼层"
-      @change="changeFloor(($event.target as HTMLSelectElement).value)"
-    >
-      <option v-for="option in floorOptions" :key="option.value" :value="option.value">
-        {{ option.label }}
-      </option>
-    </select>
-    <button type="button" class="cv-btn" :disabled="loading || busy" @click="refreshAll">
-      刷新
-    </button>
-  </CampusHeaderSlot>
-
-  <InlineAlert v-if="error" tone="error" :title="error" />
-  <InlineAlert v-if="notice" tone="info" :title="notice" />
-
-  <div class="cv-cols lcr">
-    <div class="cv-panel cv-list">
-      <div class="cv-lh">{{ floorName || '阅览区域' }}<span>空余</span></div>
-      <div v-if="loading && !areaRows.length" class="cv-placeholder">正在读取区域…</div>
-      <div v-else-if="!areaRows.length" class="cv-placeholder">这一层没有可查询的区域</div>
-      <template v-else>
-        <button
-          v-for="row in areaRows"
-          :key="row.code"
-          type="button"
-          class="cv-item plain"
-          :class="{ on: row.code === area }"
-          @click="openArea(row.code)"
-        >
-          <b>{{ row.name }}</b>
-          <span class="cv-n">{{ row.total ? `${row.free} / ${row.total}` : '—' }}</span>
-          <span class="s cv-occ" aria-hidden="true"
-            ><i :style="{ width: freeWidth(row) }"></i
-          ></span>
-        </button>
-      </template>
-    </div>
-
-    <div class="cv-center">
-      <div class="cv-ch">
-        <b>{{ areaName || floorName || '座位图' }}</b>
-        <span v-if="current" class="meta">空余 {{ current.free }} / {{ current.total }}</span>
-      </div>
-      <div v-if="!area" class="cv-placeholder">选择一个区域查看座位分布。</div>
-      <div v-else-if="loading && !seats.length" class="cv-empty">
-        <CalendarClock :size="22" /><b>正在读取座位…</b>
-      </div>
-      <div v-else-if="seats.length" class="cv-panel cv-scroll library-map">
-        <SeatMap
-          :seats="seats"
-          :selected="selectedSeat"
-          selectable
-          label="图书馆座位图"
-          @select="pickSeat"
+    <MenuSelect
+      v-if="campus"
+      fit
+      label="校区"
+      :options="campuses"
+      :model-value="campus"
+      @update:model-value="changeCampus"
+    />
+    <div class="finder">
+      <label class="cv-search">
+        <Search :size="14" />
+        <input
+          v-model="search"
+          type="search"
+          aria-label="查找座位号"
+          placeholder="查找座位号"
+          maxlength="32"
+          @focus="focused = true"
+          @blur="focused = false"
+          @keydown.enter="enter"
+          @keydown.esc="search = ''"
         />
-        <p v-if="sameAsReserved" class="seat-note">这个座位就是当前的预约。</p>
-        <p v-else-if="selectedSeat" class="seat-note">
-          已选 {{ selectedSeat }}，在右侧确认预约或换座。
-        </p>
+      </label>
+      <div
+        v-if="focused && search.trim()"
+        class="results cv-panel"
+        role="listbox"
+        aria-label="匹配的座位"
+        @mousedown.prevent
+      >
+        <ListItem
+          v-for="hit in hits"
+          :key="hit.floor + ':' + hit.area + ':' + hit.id"
+          :title="hit.id"
+          @select="select(hit)"
+        >
+          <template #meta>{{ hit.name }}</template>
+        </ListItem>
+        <EmptyState v-if="!hits.length" title="未找到匹配的座位" compact />
       </div>
-      <div v-else class="cv-placeholder">暂时无法读取这个区域的座位。</div>
     </div>
-
-    <div class="cv-panel cv-detail">
-      <div class="cv-ch">
-        <b>我的预约</b>
-        <span class="end">
-          <button
-            type="button"
-            class="cv-btn sm"
-            :disabled="busy || resLoading"
-            @click="loadReservations(true)"
+    <UiButton size="sm" aria-label="刷新" :disabled="loading || ranking" @click="refresh"
+      ><RefreshCw :size="14" /><span class="refresh-text">刷新</span></UiButton
+    >
+  </CampusHeaderSlot>
+  <div class="seat-browser" @keydown.esc="back">
+    <div class="seat-toolbar">
+      <strong v-if="current" class="library-name"><Landmark :size="16" />{{ library }}</strong>
+      <SegmentedTabs
+        v-if="current"
+        compact
+        :model-value="all ? 'all' : position.floor"
+        :tabs="tabs"
+        label="楼层"
+        @update:model-value="level"
+      />
+      <div class="spacer"></div>
+      <template v-if="canMap">
+        <UiButton v-if="ranking" size="sm" @click="cancelRank">停止选座</UiButton>
+        <UiButton v-else size="sm" @click="prefs?.show()"><Sparkles :size="14" />智能选座</UiButton>
+        <SegmentedTabs
+          compact
+          :model-value="view"
+          :tabs="views"
+          label="视图"
+          @update:model-value="viewAs"
+        />
+      </template>
+    </div>
+    <InlineAlert
+      v-if="error || mapWarning"
+      :tone="error ? 'error' : 'warning'"
+      :title="error || mapWarning"
+      dismissible
+      :key="error || mapWarning"
+      @dismiss="error ? (error = '') : (mapWarning = '')"
+    />
+    <div class="seat-workspace">
+      <section class="seat-panel cv-panel">
+        <header class="map-head">
+          <UiButton v-if="choice || position.area" variant="ghost" size="sm" @click="back"
+            ><ChevronLeft :size="14" />{{ choice ? '全区' : floorLabel + '总览' }}</UiButton
           >
-            刷新
-          </button>
-        </span>
-      </div>
-
-      <div v-if="resLoading && !reservation" class="cv-empty compact">
-        <CalendarClock :size="20" /><b>正在读取预约…</b>
-      </div>
-      <div v-else-if="!reservation" class="cv-empty compact">
-        <CalendarClock :size="20" />
-        <b>当前没有图书馆预约</b>
-        <span>在中间选择空座位后点预约。</span>
-      </div>
-      <template v-else>
-        <div class="res-card">
-          <div class="l1">
-            <b>{{ reservation.area }} · {{ reservation.seat }}</b>
-            <span class="cv-badge accent">{{ reservation.status || '已预约' }}</span>
+          <strong>{{ all ? '全馆总览' : position.area ? name : floorLabel + '总览' }}</strong>
+          <span class="spacer" />
+          <span class="counts">{{
+            ranking ? '正在查找空座…' : loading ? '正在查询…' : counts
+          }}</span>
+        </header>
+        <div class="stage">
+          <SeatMap
+            v-if="enabled"
+            :class="{ hidden: view === 'list' }"
+            ref="renderer"
+            :scene="scene"
+            @ready="mapReady"
+            @error="mapFailed"
+            @no3d="no3d"
+            @pick="select"
+            @floor="mapFloor"
+            @area="mapArea"
+            @back="back"
+            @blur="focused = false"
+            @ranked="ranked"
+          />
+          <template v-if="view === 'list'">
+            <div v-if="live?.seats.length" ref="list" class="seat-list">
+              <UiButton
+                v-for="s in live.seats"
+                :key="s.id"
+                size="sm"
+                :disabled="!s.free"
+                :aria-pressed="choice?.id === s.id"
+                :variant="choice?.id === s.id ? 'primary' : s.free ? 'tinted' : 'secondary'"
+                @click="select({ ...position, id: s.id })"
+                >{{ s.id }}</UiButton
+              >
+            </div>
+            <EmptyState
+              v-else
+              compact
+              :busy="loading"
+              :icon="loading ? LoaderCircle : CalendarCheck"
+              :title="loading ? '正在查询座位…' : !position.area ? '请选择阅览区' : '暂无座位信息'"
+            />
+          </template>
+        </div>
+        <footer class="map-foot">
+          <div class="legend" :class="{ listing: view === 'list' }">
+            <span>空闲</span><span>不可用</span><span>选中</span>
           </div>
-          <small class="cv-muted">预约号 {{ reservation.reserveId || '—' }}</small>
+          <div class="spacer" />
+          <template v-if="view !== 'list'">
+            <UiIconButton
+              v-if="view === '3d'"
+              label="切换俯视"
+              title="切换俯视"
+              @click="renderer?.send('overhead')"
+              ><Box :size="16"
+            /></UiIconButton>
+            <UiIconButton label="缩小" title="缩小" @click="renderer?.send('minus')"
+              ><Minus :size="16"
+            /></UiIconButton>
+            <UiIconButton label="放大" title="放大" @click="renderer?.send('plus')"
+              ><Plus :size="16"
+            /></UiIconButton>
+            <UiIconButton label="复位" title="复位" @click="renderer?.send('reset')"
+              ><Maximize :size="16"
+            /></UiIconButton>
+          </template>
+        </footer>
+      </section>
+      <aside class="seat-side cv-panel">
+        <template v-if="!all">
+          <div class="area-index">
+            <div class="row">
+              <strong>{{ floorLabel }}阅览区</strong><span>空闲 / 总数</span>
+            </div>
+            <div class="areas" role="listbox" aria-label="阅览区">
+              <ListItem
+                v-for="r in areaRows"
+                :key="r.code"
+                :title="r.name"
+                :selected="position.area === r.code"
+                @select="openArea(r.code)"
+              >
+                <template #meta>
+                  <span v-if="r.total != null" class="capacity">
+                    {{ r.free }} / {{ r.total }}
+                    <span class="meter"
+                      ><i :style="{ width: (r.total ? ((r.free ?? 0) * 100) / r.total : 0) + '%' }"
+                    /></span>
+                  </span>
+                  <span v-else>—</span>
+                </template>
+              </ListItem>
+            </div>
+          </div>
+          <div class="compact-areas">
+            <MenuSelect
+              label="阅览区"
+              placeholder="选择阅览区"
+              :model-value="position.area"
+              :options="areaOptions"
+              @update:model-value="openArea"
+            />
+          </div>
+        </template>
+        <div class="details">
+          <template v-if="choice">
+            <div class="row">
+              <span>所选座位</span
+              ><UiButton
+                v-if="mappedSeat && view !== 'list'"
+                size="sm"
+                variant="ghost"
+                @click="whole = !whole"
+                >{{ whole ? '看近景' : '看全区' }}</UiButton
+              >
+            </div>
+            <div class="row">
+              <strong class="seat-id">{{ choice.id }}</strong
+              ><span :class="{ free: bookable }">{{ status }}</span>
+            </div>
+            <span v-if="mappedSeat">{{ mappedSeat.description }}</span>
+            <span v-if="choice.mate">同行座位 {{ choice.mate }}，仅预约本人座位</span>
+            <span v-if="choice.detail">{{ choice.detail }}</span>
+            <div v-if="mappedSeat" class="neighbors">
+              <UiButton
+                v-for="id in mappedSeat.alongside"
+                :key="id"
+                size="sm"
+                @click="select({ ...position, id })"
+                >同侧 {{ id }}</UiButton
+              >
+              <UiButton
+                v-if="mappedSeat.opposite"
+                size="sm"
+                @click="select({ ...position, id: mappedSeat.opposite })"
+                >对面 {{ mappedSeat.opposite }}</UiButton
+              >
+            </div>
+          </template>
+          <template v-else-if="all">
+            <strong>楼层总览</strong><span>选择楼层，查看阅览区和座位。</span>
+          </template>
+          <template v-else-if="position.area">
+            <strong>{{ name }}</strong
+            ><span>{{ counts || '暂无空座统计' }}</span>
+            <span>选择座位查看详情</span>
+          </template>
+          <template v-else-if="canMap">
+            <strong>选座偏好</strong
+            ><span>{{ size === '2' ? '双人' : '单人' }} · {{ preference }}</span>
+          </template>
         </div>
-        <div v-if="reservation.actions.length && stage === 'idle'" class="res-actions">
-          <button
-            v-for="action in reservation.actions"
-            :key="action.kind"
-            type="button"
-            class="cv-btn sm"
-            :class="{ danger: action.kind === 'cancel' }"
-            :disabled="busy"
-            @click="previewAction(action)"
+        <div v-if="choice || (canMap && active)" class="seat-actions">
+          <UiButton
+            v-if="choice?.detail || choice?.mate"
+            size="sm"
+            :disabled="ranking"
+            @click="next"
+            >换一组</UiButton
           >
-            <DoorOpen v-if="action.kind === 'checkin'" :size="13" />
-            {{ action.label }}
-          </button>
-        </div>
-        <p v-else-if="!reservation.actions.length" class="cv-nodata">
-          学校页面没有给出可执行的操作。
-        </p>
-      </template>
-
-      <div v-if="selectedSeat" class="cv-blk">
-        <h4>
-          所选座位<span>{{ selectedSeat }}</span>
-        </h4>
-        <p v-if="sameAsReserved" class="cv-muted">这已经是你的座位，无需操作。</p>
-        <p v-else class="cv-muted">{{ areaName || '当前区域' }} · {{ selectedSeat }}</p>
-        <div v-if="stage === 'idle' && (canBook || canChange)" class="booking-actions">
-          <button
-            v-if="canBook"
-            type="button"
-            class="cv-btn primary"
-            :disabled="busy"
-            @click="previewBook"
+          <UiButton
+            v-if="choice"
+            size="sm"
+            variant="primary"
+            :disabled="!bookable || ranking"
+            @click="booking ? reservation?.prepare(choice) : emit('book')"
           >
-            预约
-          </button>
-          <button
-            v-if="canChange"
-            type="button"
-            class="cv-btn primary"
-            :disabled="busy"
-            @click="previewChange"
+            {{ !booking ? '去预约' : reservation?.hasBooking ? '换到此座位' : '预约此座位' }}
+          </UiButton>
+          <UiButton v-else size="sm" :disabled="ranking" @click="prefs?.show(true)"
+            >本区智能选座</UiButton
           >
-            换座
-          </button>
         </div>
-      </div>
-
-      <template v-if="stage === 'confirm'">
-        <InlineAlert tone="warning" :title="`再点一次「确认${pendingLabel}」才会提交`" />
-        <div class="booking-actions">
-          <button type="button" class="cv-btn primary" :disabled="busy" @click="submit">
-            确认{{ pendingLabel }}
-          </button>
-          <button type="button" class="cv-btn" :disabled="busy" @click="cancelConfirm">取消</button>
-        </div>
-        <p v-if="pendingIsCancel" class="cv-nodata">取消预约后不可撤回。</p>
-      </template>
+      </aside>
     </div>
   </div>
 </template>
-
-<style scoped>
-.library-map {
-  padding: 14px 16px;
-}
-.cv-occ {
-  height: 3px;
-  margin-top: 3px;
-  border-radius: 2px;
-  background: var(--surface-sunken);
-  overflow: hidden;
-}
-.cv-occ i {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--success);
-}
-.seat-note {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-.res-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--divider);
-}
-.res-card .l1 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.res-card .l1 b {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.res-card .l1 .cv-badge {
-  margin-left: auto;
-}
-.res-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 2px;
-}
-.booking-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-</style>
+<style scoped src="./library/browser.css"></style>
