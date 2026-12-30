@@ -31,6 +31,18 @@ pub(crate) struct Snapshot {
     pub(crate) generation: u64,
 }
 
+impl Account {
+    // Called only on the account frozen by LoginContext::snapshot.
+    pub(crate) fn library_cookies(&self) -> Option<&str> {
+        self.sites
+            .get("library")?
+            .cookies
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+}
+
 impl Snapshot {
     pub(crate) fn lms_cookies(&self) -> Option<&str> {
         self.account

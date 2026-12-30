@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-__VIEWER_DIGEST__'; img-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>图书馆座位图</title>
+  <style>/* viewer-style */</style>
+</head>
+<body>
+  <main id="app" data-view="2d">
+    <section id="space" aria-label="座位图">
+      <canvas id="map" tabindex="0" aria-label="三维地图"></canvas>
+      <canvas id="plan" tabindex="0" aria-label="平面图"></canvas>
+      <canvas id="fade" hidden></canvas>
+      <div id="labels"></div>
+      <div id="measure"></div>
+    </section>
+    <!-- The mobile collision pass excludes controls which the desktop host renders outside. -->
+    <div hidden>
+      <i id="finder"></i><i id="panel"></i><i id="levels"></i><i id="crumbs"></i>
+      <i id="mine"></i><i id="compass"></i><i id="tools"></i><i id="map-key"></i>
+      <i id="stop"></i><i id="gestures"></i><i id="help"></i>
+    </div>
+  </main>
+  <script>/* viewer-source */</script>
+</body>
+</html>

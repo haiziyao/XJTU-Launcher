@@ -21,6 +21,14 @@
 
 `version` 是**插件自己的 semver**，与应用版本无关；改插件行为时按 patch / minor 递增。当前内置插件都从 `0.1.0` 开始，不要用应用版本冒充插件版本。
 
+## 预约中心的选座资源
+
+预约中心插件 0.2.0 由 Vue 负责校区、实时查询、推荐设置与预约确认。列表模式随客户端提供。地图为可选的本地构建资源，公开仓库与普通 CI 构建不含图纸、座位坐标或地图实现。
+
+[打包入口](../../tools/seat-map/index.mjs)优先使用环境变量 `LAUNCHER_SEAT_PLUGIN` 指向的可信 `seat-plugin` 目录。未设置时，按顺序检查同级移动端的 Android 暂存目录 `android/app/build/generated/seatAssets/seat-plugin`、iOS 暂存目录 `ios/build/seat-plugin` 和同级私有工程的 `target/launcher-assets/seat-plugin`。支持移动端 preview.24 的资源，版本变化需复核接口、许可及摘要。指定空字符串可强制测试纯列表构建。
+
+资源缺失时默认显示列表。已选资源不完整或摘要不符时停止构建，避免运行来源不明的脚本。生成的沙箱页面及 Three.js、Lucide 许可只进入 `dist/seat-map/`。地图仅用于选座，不能发起网络请求或提交预约。WebGL 不可用时切回 2D，地图启动失败时仍可使用列表。
+
 ## 清单格式
 
 每个内置插件位于 `plugins/<id>/plugin.json`，由 `src-tauri/src/plugins/manifest.rs` 通过 `include_str!` 读取并校验。

@@ -12,7 +12,6 @@ import CampusEvaluations from './pages/academic/CampusEvaluations.vue';
 import CampusRooms from './pages/academic/CampusRooms.vue';
 import CampusCourses from './pages/academic/CampusCourses.vue';
 import CampusCard from './pages/profile/CampusCard.vue';
-import CampusLibrary from './pages/reservations/CampusLibrary.vue';
 import CampusVenue from './pages/reservations/CampusVenue.vue';
 import CampusAttendance from './pages/academic/CampusAttendance.vue';
 import CampusFitness from './pages/profile/CampusFitness.vue';
@@ -73,7 +72,8 @@ const vpnBlocked = (id: string) => onWebVpn.value && !hasDirect.value && DIRECT_
 // the shell's row; pages teleport into these two elements.
 const metaTarget = ref<HTMLElement | null>(null);
 const toolsTarget = ref<HTMLElement | null>(null);
-provideCampusHeader({ meta: metaTarget, tools: toolsTarget });
+const actionsTarget = ref<HTMLElement | null>(null);
+provideCampusHeader({ meta: metaTarget, tools: toolsTarget, actions: actionsTarget });
 
 const views: Record<string, Component> = {
   overview: CampusOverview,
@@ -95,7 +95,7 @@ const views: Record<string, Component> = {
   leave: CampusLeave,
   inbox: CampusInbox,
   card: CampusCard,
-  library: CampusLibrary,
+  library: CampusLibraryBooking,
   libraryBooking: CampusLibraryBooking,
   textbook: CampusTextbook,
   coupons: CampusCoupons,
@@ -276,7 +276,10 @@ function selectPrimary(id: string) {
 </script>
 
 <template>
-  <section class="campus-v2">
+  <section
+    class="campus-v2"
+    :class="{ 'library-browser': tool === 'library' || tool === 'libraryBooking' }"
+  >
     <header class="cv-top">
       <h1 class="cv-title">{{ name }}</h1>
       <nav v-if="primaryTabs.length" class="cv-ptabs" aria-label="校园分区">
@@ -293,7 +296,7 @@ function selectPrimary(id: string) {
           </button>
         </template>
       </nav>
-      <div class="cv-top-right"></div>
+      <div ref="actionsTarget" class="cv-top-right"></div>
     </header>
 
     <!-- Grouped sections keep this row for their tabs; the page meta then sits
@@ -328,6 +331,11 @@ function selectPrimary(id: string) {
       />
       <CampusTodos v-else-if="tool === 'todo'" @open-section="select" />
       <CampusProfile v-else-if="tool === 'profile'" :avatar="avatar" />
+      <CampusLibraryBooking
+        v-else-if="tool === 'library' || tool === 'libraryBooking'"
+        :booking="tool === 'libraryBooking'"
+        @book="select('libraryBooking')"
+      />
       <component :is="activeView" v-else @capture="emit('capture', $event)" />
     </div>
   </section>

@@ -1,0 +1,32 @@
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+#space:after {
+  display: none;
+}
+#app #measure {
+  inset: 16px 12px;
+}
+#app .map-label .bubble {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+#app .map-label.seat-label .bubble,
+#app .map-label.minor .bubble {
+  font-size: 11px;
+}
+#app .map-label.goal .bubble {
+  font-size: 13px;
+}
+#app .map-label.region .bubble {
+  font-size: 12px;
+}
+#app .map-label .bubble:focus-visible {
+  outline: 2px solid var(--blue);
+}
