@@ -177,12 +177,16 @@ pub(crate) const REPLAY_PAGE_STATE_SCRIPT: &str = r#"
 (function(){
   try {
     function failedText(text) {
-      return typeof text === 'string' && (
-        text.indexOf('加载失败') >= 0
+      if (typeof text !== 'string') return false;
+      var lower = text.toLowerCase();
+      return text.indexOf('加载失败') >= 0
         || text.indexOf('加载出错') >= 0
         || text.indexOf('无法播放此内容') >= 0
-        || text.indexOf('no auth token') >= 0
-      );
+        || lower.indexOf('failed to load') >= 0
+        || lower.indexOf('load failed') >= 0
+        || lower.indexOf('error loading') >= 0
+        || lower.indexOf('unable to play') >= 0
+        || lower.indexOf('no auth token') >= 0;
     }
     var frames = [];
     var failedFrames = [];
@@ -1280,5 +1284,7 @@ mod tests {
         assert!(REPLAY_PAGE_STATE_SCRIPT.contains("failedFrames"));
         assert!(REPLAY_PAGE_STATE_SCRIPT.contains("加载失败"));
         assert!(REPLAY_PAGE_STATE_SCRIPT.contains("frames.push({ src: src, href: href })"));
+        assert!(REPLAY_PAGE_STATE_SCRIPT.contains("failed to load"));
+        assert!(REPLAY_PAGE_STATE_SCRIPT.contains("error loading"));
     }
 }
