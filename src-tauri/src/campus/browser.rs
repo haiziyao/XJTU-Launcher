@@ -2,6 +2,7 @@
 //! remote pages have no launcher capabilities. The only password path is the
 //! explicit "fill login" menu action, which runs only on school login pages.
 use crate::network::{self, AccessMode};
+use base64::Engine as _;
 use cookie_store::{CookieDomain, CookieExpiration};
 use std::{
     collections::BTreeMap,
@@ -34,6 +35,9 @@ const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(600);
 /// window, preventing redirect loops when MFA, captcha, or no saved password
 /// prevents unattended sign-in.
 const RECOVER_COOLDOWN: Duration = Duration::from_secs(60);
+/// Avoid probing the session on every window focus click, while still running
+/// an immediate check when the user returns after a long sleep.
+const FOCUS_KEEP_ALIVE_COOLDOWN: Duration = Duration::from_secs(60);
 
 pub type RecoveryHandler = Arc<dyn Fn(AppHandle, String, Url, Option<Url>) + Send + Sync>;
 /// Called after a non-login LMS page finished loading, so the caller can save
@@ -66,7 +70,7 @@ fn campus_domain(host: &str) -> bool {
     host == "xjtu.edu.cn" || host.ends_with(".xjtu.edu.cn")
 }
 
-fn logical_campus_url(url: &Url) -> Url {
+pub(crate) fn logical_campus_url(url: &Url) -> Url {
     if url.host_str() == Some("webvpn.xjtu.edu.cn") {
         xjtu_login_core::logical_url(url).unwrap_or_else(|_| url.clone())
     } else {
@@ -114,6 +118,225 @@ pub fn is_login_page(url: &Url) -> bool {
         return true;
     }
     logical.host_str() == Some("login.xjtu.edu.cn") && logical.path().starts_with("/cas/login")
+}
+
+/// Metadata carried by an RMS replay player URL. The LMS `player-url` token
+/// (and the RMS session exchanged from it) lives for 24 hours; the RMS page
+/// exchanges it only once at load, so a replay left open longer starts failing
+/// with a load error until the page is reopened with a fresh URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReplayTokenInfo {
+    pub expires_at: i64,
+    pub activity: Option<u64>,
+}
+
+/// Decode the expiry and lesson activity from an RMS `lesson-activity` embed
+/// URL. The URL is supplied by the LMS (or derived from it), so this is only
+/// used to decide when to renew, not for authentication.
+pub(crate) fn replay_token_info(url: &Url) -> Option<ReplayTokenInfo> {
+    let logical = logical_campus_url(url);
+    if logical.host_str() != Some("rms-v5.xjtu.edu.cn")
+        || !logical.path().starts_with("/embed/lms/lesson-activity/")
+    {
+        return None;
+    }
+    let token = logical
+        .query_pairs()
+        .find(|(key, _)| key == "token")
+        .map(|(_, value)| value)?;
+    let payload = decode_jwt_payload(&token)?;
+    let expires_at = payload.get("exp").and_then(serde_json::Value::as_i64)?;
+    let activity = logical
+        .query_pairs()
+        .find(|(key, _)| key == "activity_id")
+        .and_then(|(_, value)| value.parse::<u64>().ok())
+        .or_else(|| {
+            payload
+                .get("track_capture")
+                .and_then(|capture| capture.get("lesson_activity_id"))
+                .and_then(serde_json::Value::as_u64)
+        });
+    Some(ReplayTokenInfo {
+        expires_at,
+        activity,
+    })
+}
+
+fn decode_jwt_payload(token: &str) -> Option<serde_json::Value> {
+    let payload = token.split('.').nth(1)?.trim_end_matches('=');
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Evaluated by the keep-alive to inspect the current campus page. Its result
+/// is a JSON object and never contains cookies; a replay token can appear in
+/// `scheduled`/`frames` and must not be logged.
+pub(crate) const REPLAY_PAGE_STATE_SCRIPT: &str = r#"
+(function(){
+  try {
+    function failedText(text) {
+      return typeof text === 'string' && (
+        text.indexOf('加载失败') >= 0
+        || text.indexOf('加载出错') >= 0
+        || text.indexOf('无法播放此内容') >= 0
+        || text.indexOf('no auth token') >= 0
+      );
+    }
+    var frames = [];
+    var failedFrames = [];
+    var list = document.querySelectorAll('iframe');
+    for (var i = 0; i < list.length; i++) {
+      var src = list[i].getAttribute('src') || '';
+      if (!src) continue;
+      var href = src;
+      try { href = new URL(src, window.location.href).href; } catch (e) {}
+      frames.push({ src: src, href: href });
+      // A WebVPN-proxied LMS page and its iframe share an origin, so the
+      // player error text is readable. Direct RMS iframes are cross-origin and
+      // are handled by the token-expiry timer instead.
+      try {
+        var doc = list[i].contentDocument;
+        if (doc && doc.body && failedText(doc.body.innerText || '')) {
+          failedFrames.push(src);
+        }
+      } catch (e) {}
+    }
+    var video = document.querySelector('video');
+    var topFailed = false;
+    if (window.location.pathname.indexOf('/embed/lms/') >= 0 && document.body) {
+      topFailed = failedText(document.body.innerText || '');
+    }
+    return {
+      href: window.location.href,
+      frames: frames,
+      failedFrames: failedFrames,
+      failed: topFailed,
+      playing: !!(video && !video.paused && !video.ended && video.readyState > 2),
+      currentTime: video && isFinite(video.currentTime) ? video.currentTime : 0,
+      hidden: document.visibilityState === 'hidden',
+      focused: (function(){ try { return typeof document.hasFocus === 'function' ? document.hasFocus() : true; } catch (e) { return true; } })(),
+      scheduled: typeof window.__xjtuLauncherReplayScheduled === 'string' ? window.__xjtuLauncherReplayScheduled : '',
+      alive: window.__xjtuLauncherReplayAlive === true
+    };
+  } catch (e) {
+    return { href: '', frames: [], failedFrames: [], failed: false, playing: false, currentTime: 0, hidden: false, focused: true, scheduled: '', alive: false };
+  }
+})()
+"#;
+
+/// Install a one-shot refresh for a replay window or its iframe. The fresh
+/// URL is fetched by Rust; this script only waits for a safe moment and swaps
+/// it in. A top-level player, and a same-origin LMS iframe, carry the current
+/// playback time over with `started_at`; a cross-origin direct RMS iframe
+/// falls back to the position already in its URL.
+const REPLAY_REFRESH_TEMPLATE: &str = r#"
+(function(cfg){
+  try {
+    if (window.location.href !== cfg.observed) return "stale";
+    function currentVideo() { return document.querySelector('video'); }
+    function isPlaying() {
+      var video = currentVideo();
+      return !!(video && !video.paused && !video.ended && video.readyState > 2);
+    }
+    function isHidden() { return document.visibilityState === 'hidden'; }
+    function isFocused() {
+      try { return typeof document.hasFocus === 'function' ? document.hasFocus() : true; } catch (e) { return true; }
+    }
+    function findFrame() {
+      if (!cfg.frame) return null;
+      var list = document.querySelectorAll('iframe');
+      for (var i = 0; i < list.length; i++) {
+        if ((list[i].getAttribute('src') || '') === cfg.frame) return list[i];
+      }
+      return null;
+    }
+    if (cfg.frame && !findFrame()) return "missing";
+    var generation = (window.__xjtuLauncherReplayGeneration || 0) + 1;
+    window.__xjtuLauncherReplayGeneration = generation;
+    window.__xjtuLauncherReplayScheduled = cfg.fresh;
+    window.__xjtuLauncherReplayAlive = true;
+    function stop() {
+      window.__xjtuLauncherReplayAlive = false;
+      if (window.__xjtuLauncherReplayGeneration === generation) {
+        window.__xjtuLauncherReplayScheduled = '';
+      }
+    }
+    function go() {
+      if (window.__xjtuLauncherReplayGeneration !== generation) return true;
+      if (window.location.href !== cfg.observed) { stop(); return true; }
+      var force = cfg.force === true || Date.now() >= cfg.expiresAt * 1000;
+      if (!force) {
+        if (cfg.frame) {
+          // A same-origin WebVPN iframe exposes its player state; direct RMS
+          // iframes stay cross-origin and wait for expiry unless backgrounded.
+          var earlyFrame = findFrame();
+          var earlyPlaying = false;
+          try {
+            var earlyDoc = earlyFrame && earlyFrame.contentDocument;
+            var earlyVideo = earlyDoc && earlyDoc.querySelector('video');
+            earlyPlaying = !!(earlyVideo && !earlyVideo.paused && !earlyVideo.ended && earlyVideo.readyState > 2);
+          } catch (e) {}
+          if (earlyPlaying) return false;
+          if (isFocused() && !isHidden()) return false;
+        } else {
+          var video = currentVideo();
+          if (video) {
+            // Never interrupt playback just because the window lost focus.
+            if (isPlaying()) return false;
+            if (isFocused() && !isHidden()) return false;
+          }
+          // No video element while the token is near expiry: the player has
+          // already failed to load, so refresh it now to recover.
+        }
+      }
+      if (cfg.frame) {
+        var frame = findFrame();
+        if (!frame) { stop(); return true; }
+        var frameTarget = new URL(cfg.fresh);
+        try {
+          var frameDoc = frame.contentDocument;
+          var frameVideo = frameDoc && frameDoc.querySelector('video');
+          if (frameVideo && isFinite(frameVideo.currentTime) && frameVideo.currentTime > 1) {
+            frameTarget.searchParams.set('started_at', String(Math.floor(frameVideo.currentTime)));
+          }
+        } catch (e) {}
+        stop();
+        frame.src = frameTarget.href;
+      } else {
+        var video = currentVideo();
+        var target = new URL(cfg.fresh);
+        if (video && isFinite(video.currentTime) && video.currentTime > 1) {
+          target.searchParams.set('started_at', String(Math.floor(video.currentTime)));
+        }
+        stop();
+        window.location.replace(target.href);
+      }
+      return true;
+    }
+    if (go()) return "navigating";
+    var tries = 0;
+    var timer = window.setInterval(function(){
+      tries++;
+      if (go() || tries > 240) {
+        window.clearInterval(timer);
+        stop();
+      }
+    }, 15000);
+    return "scheduled";
+  } catch (e) {
+    try { window.__xjtuLauncherReplayAlive = false; } catch (ignored) {}
+    return "error";
+  }
+})(__LAUNCHER_REPLAY_CONFIG__)
+"#;
+
+/// Build the safe refresh script for a top-level replay window or an LMS
+/// iframe. `config` is JSON with `observed`, `fresh`, `expiresAt` and `frame`.
+pub(crate) fn replay_refresh_script(config: &serde_json::Value) -> Option<String> {
+    let config = serde_json::to_string(config).ok()?;
+    Some(REPLAY_REFRESH_TEMPLATE.replacen("__LAUNCHER_REPLAY_CONFIG__", &config, 1))
 }
 
 /// Login pages the explicit "fill account and password" action may write to.
@@ -469,12 +692,16 @@ fn spawn_keep_alive(
     mode: AccessMode,
     live: Arc<AtomicBool>,
     handler: Option<KeepAliveHandler>,
+    gate: Arc<Mutex<Instant>>,
 ) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(KEEP_ALIVE_INTERVAL).await;
             if !live.load(Ordering::SeqCst) {
                 break;
+            }
+            if let Ok(mut last) = gate.lock() {
+                *last = Instant::now();
             }
             let Some(window) = app.get_webview_window(&label) else {
                 break;
@@ -543,6 +770,12 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
     let on_login_page = session.on_login_page.clone();
     let on_content_page = session.on_content_page.clone();
     let on_keep_alive = session.on_keep_alive.clone();
+    let focus_keep_alive = on_keep_alive.clone();
+    let focus_app = app.clone();
+    let focus_label = label.clone();
+    let focus_live = live.clone();
+    let keep_alive_gate = Arc::new(Mutex::new(Instant::now()));
+    let focus_gate = keep_alive_gate.clone();
     let builder = WebviewWindowBuilder::new(
         app,
         &label,
@@ -661,6 +894,25 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
         if matches!(event, WindowEvent::Destroyed) {
             closed.store(false, Ordering::SeqCst);
         }
+        if matches!(event, WindowEvent::Focused(true)) && focus_live.load(Ordering::SeqCst) {
+            if let Some(handler) = focus_keep_alive.as_ref() {
+                let run = focus_gate
+                    .lock()
+                    .map(|mut last| {
+                        let now = Instant::now();
+                        if now.duration_since(*last) >= FOCUS_KEEP_ALIVE_COOLDOWN {
+                            *last = now;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if run {
+                    handler(focus_app.clone(), focus_label.clone());
+                }
+            }
+        }
     });
     let result = (|| {
         // Native setters include HttpOnly cookies and complete before the first request.
@@ -676,7 +928,14 @@ pub fn open(app: &AppHandle, session: Session, target: Url) -> Result<WebviewWin
         let _ = window.destroy();
         return Err(error);
     }
-    spawn_keep_alive(app.clone(), label, mode, live, on_keep_alive);
+    spawn_keep_alive(
+        app.clone(),
+        label,
+        mode,
+        live,
+        on_keep_alive,
+        keep_alive_gate,
+    );
     Ok(window)
 }
 
@@ -933,5 +1192,93 @@ mod tests {
         assert!(script.contains(&args));
         assert!(!script.contains(".submit("));
         assert!(!script.contains("form.submit"));
+    }
+
+    fn replay_token(expires_at: i64, activity: u64) -> String {
+        let payload = serde_json::json!({
+            "exp": expires_at,
+            "track_capture": { "lesson_activity_id": activity }
+        });
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string());
+        format!("header.{payload}.signature")
+    }
+
+    #[test]
+    fn replay_token_expiry_and_activity_work_directly_and_through_webvpn() {
+        let token = replay_token(1_798_779_424, 2_010_644);
+        let direct = Url::parse(&format!(
+            "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail?token={token}&lang=zh-CN"
+        ))
+        .unwrap();
+        let info = replay_token_info(&direct).unwrap();
+        assert_eq!(info.expires_at, 1_798_779_424);
+        assert_eq!(info.activity, Some(2_010_644));
+
+        let vpn = network::browser_address(&direct, AccessMode::Webvpn).unwrap();
+        assert_eq!(vpn.host_str(), Some("webvpn.xjtu.edu.cn"));
+        assert_eq!(replay_token_info(&vpn), Some(info));
+        assert_eq!(
+            logical_campus_url(&vpn).host_str(),
+            Some("rms-v5.xjtu.edu.cn")
+        );
+
+        // Older links without activity_id fall back to the lesson id carried in
+        // the signed token; an explicit query value wins.
+        let no_activity = Url::parse(&format!(
+            "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail?token={token}"
+        ))
+        .unwrap();
+        assert_eq!(
+            replay_token_info(&no_activity).unwrap().activity,
+            Some(2_010_644)
+        );
+        let override_activity = Url::parse(&format!(
+            "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail?token={token}&activity_id=1234"
+        ))
+        .unwrap();
+        assert_eq!(
+            replay_token_info(&override_activity).unwrap().activity,
+            Some(1234)
+        );
+
+        assert!(replay_token_info(&Url::parse("https://lms.xjtu.edu.cn/").unwrap()).is_none());
+        assert!(replay_token_info(
+            &Url::parse(&format!(
+                "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-resource/abc/detail?token={token}"
+            ))
+            .unwrap()
+        )
+        .is_none());
+        assert!(replay_token_info(
+            &Url::parse("https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail").unwrap()
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn replay_refresh_script_keeps_json_safe_and_preserves_behaviour() {
+        let config = serde_json::json!({
+            "observed": "https://lms.xjtu.edu.cn/course/1/learning-activity#/2",
+            "fresh": "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail?token=fresh&lang=zh-CN",
+            "expiresAt": 1_798_779_424i64,
+            "frame": "https://rms-v5.xjtu.edu.cn/embed/lms/lesson-activity/abc/detail?token=old"
+        });
+        let script = replay_refresh_script(&config).unwrap();
+        assert!(!script.contains("__LAUNCHER_REPLAY_CONFIG__"));
+        assert!(script
+            .contains("\"observed\":\"https://lms.xjtu.edu.cn/course/1/learning-activity#/2\""));
+        assert!(script.contains("frame.src = frameTarget.href"));
+        assert!(script.contains("started_at"));
+        assert!(script.contains("__xjtuLauncherReplayAlive"));
+        assert!(script.contains("Date.now() >= cfg.expiresAt * 1000"));
+        assert!(script.contains("cfg.force === true"));
+        // A top-level player must not be refreshed just because the window lost
+        // focus while a video is still playing.
+        assert!(script.contains("if (isPlaying()) return false;"));
+        assert!(script.contains("contentDocument"));
+        assert!(script.contains("frameTarget.href"));
+        assert!(REPLAY_PAGE_STATE_SCRIPT.contains("failedFrames"));
+        assert!(REPLAY_PAGE_STATE_SCRIPT.contains("加载失败"));
+        assert!(REPLAY_PAGE_STATE_SCRIPT.contains("frames.push({ src: src, href: href })"));
     }
 }

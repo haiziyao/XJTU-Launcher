@@ -1,6 +1,7 @@
 //! Tauri commands for the network domain.
 
 use super::accounts::account_changed;
+use super::school::run_lms_read_with_renew;
 use super::session::{
     refresh_saved_session, renew_direct_session, renew_lms_session, renew_main_session,
     NetworkCheck, SessionRefresh,
@@ -8,6 +9,7 @@ use super::session::{
 use crate::*;
 use std::sync::Arc;
 use tauri::{Manager, WebviewWindow};
+use url::Url;
 
 /// Outcome of adapting the saved access route to the network the app is on.
 enum Adopted {
@@ -390,11 +392,162 @@ async fn persist_webview_cookies(app: tauri::AppHandle, label: String) {
         .await;
 }
 
+const REPLAY_REFRESH_MARGIN_SECS: i64 = 30 * 60;
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Evaluate a JS expression in a campus page and decode its JSON result.
+/// The result is used only in memory; replay URLs/tokens are never logged.
+async fn eval_json(window: &WebviewWindow, script: &str) -> Option<serde_json::Value> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let tx = std::sync::Mutex::new(Some(tx));
+    window
+        .eval_with_callback(script.to_string(), move |result| {
+            if let Some(tx) = tx.lock().ok().and_then(|mut guard| guard.take()) {
+                let _ = tx.send(result);
+            }
+        })
+        .ok()?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), rx)
+        .await
+        .ok()?
+        .ok()?;
+    serde_json::from_str(&result).ok()
+}
+
+fn carry_query_param(from: &Url, to: &mut Url, key: &str) {
+    if to.query_pairs().any(|(existing, _)| existing == key) {
+        return;
+    }
+    if let Some((_, value)) = from.query_pairs().find(|(existing, _)| existing == key) {
+        to.query_pairs_mut().append_pair(key, value.as_ref());
+    }
+}
+
+/// Renew an RMS replay before its 24-hour embed token (and the RMS session
+/// exchanged from it) expires. Rust fetches a fresh LMS `player-url` and swaps
+/// it into the open top-level player or LMS iframe, so the page reloads its
+/// videos with fresh credentials instead of showing `加载失败`.
+struct ReplayTarget<'a> {
+    url: &'a Url,
+    info: campus_browser::ReplayTokenInfo,
+    frame: Option<&'a str>,
+    force: bool,
+}
+
+async fn refresh_replay(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, AppState>,
+    window: &WebviewWindow,
+    page: &serde_json::Value,
+    account: &crate::identity::accounts::Account,
+    target: ReplayTarget<'_>,
+) {
+    let ReplayTarget {
+        url: old_url,
+        info,
+        frame,
+        force,
+    } = target;
+    let now = unix_now();
+    if !force && info.expires_at.saturating_sub(now) > REPLAY_REFRESH_MARGIN_SECS {
+        return;
+    }
+    // A keep-alive tick already installed a refresh that is still waiting for
+    // a safe moment; do not fetch yet another player URL.
+    let pending = !force
+        && page["alive"].as_bool().unwrap_or(false)
+        && page["scheduled"]
+            .as_str()
+            .and_then(|value| Url::parse(value).ok())
+            .and_then(|url| campus_browser::replay_token_info(&url))
+            .is_some_and(|scheduled| {
+                scheduled.expires_at > now + 300
+                    && (info.activity.is_none() || scheduled.activity == info.activity)
+            });
+    if pending {
+        return;
+    }
+    let Some(activity) = info.activity else {
+        return;
+    };
+    let revision = state.login().revision("lms");
+    let fresh = match run_lms_read_with_renew(app, state, Some(&account.id), |client| async move {
+        client.open_replay(activity).await
+    })
+    .await
+    {
+        Ok(url) => url,
+        Err(_) => return,
+    };
+    // If that request had to renew the LMS session, push the new cookies into
+    // the open window so the refreshed page uses them too.
+    if state.login().revision("lms") != revision {
+        if let Ok(snapshot) = state.login().snapshot().await {
+            if snapshot.account.id == account.id && snapshot.account.mode == account.mode {
+                let base = snapshot.account.cookies.clone();
+                let extras = browser_extra_cookies(&snapshot.account);
+                let account_id = snapshot.account.id.clone();
+                let app_clone = app.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    campus_browser::sync_account_cookies(&app_clone, &account_id, &base, &extras);
+                })
+                .await;
+            }
+        }
+    }
+    let old_logical = campus_browser::logical_campus_url(old_url);
+    let mut fresh_logical = fresh;
+    // The LMS iframe includes `lang`; keep it so the refreshed page renders
+    // with the same language. A `started_at` already present is carried too;
+    // the top-level player instead reads the live time in the script.
+    carry_query_param(&old_logical, &mut fresh_logical, "lang");
+    carry_query_param(&old_logical, &mut fresh_logical, "started_at");
+    let Some(fresh_info) = campus_browser::replay_token_info(&fresh_logical) else {
+        return;
+    };
+    // Guard against a same-second request returning the token that is about
+    // to expire (or one that is not newer).
+    if fresh_info.expires_at <= info.expires_at + 60 {
+        return;
+    }
+    // Keep the working route of the current page: an LMS iframe (or a replay
+    // window) that was loaded directly must stay direct, while a WebVPN page
+    // must keep its WebVPN wrapper (the LMS parent checks the iframe origin).
+    let fresh_wire = if old_url.host_str() == Some("webvpn.xjtu.edu.cn") {
+        match network::browser_address(&fresh_logical, network::AccessMode::Webvpn) {
+            Ok(mapped) => mapped,
+            Err(_) => return,
+        }
+    } else {
+        fresh_logical
+    };
+    let observed = page["href"].as_str().unwrap_or_default();
+    if observed.is_empty() {
+        return;
+    }
+    let config = serde_json::json!({
+        "observed": observed,
+        "fresh": fresh_wire.as_str(),
+        "expiresAt": info.expires_at,
+        "frame": frame,
+        "force": force,
+    });
+    if let Some(script) = campus_browser::replay_refresh_script(&config) {
+        let _ = window.eval(script);
+    }
+}
+
 /// Rust-side keep-alive: probe the saved LMS cookies on every tick even when
 /// the window is showing the RMS player (another origin), then renew and push
-/// the fresh cookies into the open window if the session has expired. This
-/// covers the case where the LMS SPA only shows an in-page expiry notice and
-/// therefore never triggers `on_page_load` on a login URL.
+/// the fresh cookies into the open window if the session has expired. It also
+/// keeps an open replay alive by replacing its 24-hour RMS embed URL before it
+/// expires, both for a top-level player and for the LMS lesson iframe.
 async fn keep_lms_alive(app: tauri::AppHandle, label: String) {
     let Some(window) = app.get_webview_window(&label) else {
         return;
@@ -414,26 +567,96 @@ async fn keep_lms_alive(app: tauri::AppHandle, label: String) {
     }
     let alive = snapshot.lms_cookies().is_some()
         && crate::school::lms::Client::session_alive(&snapshot.account).await;
-    if alive || snapshot.account.password.is_none() {
-        return;
+    if !alive && snapshot.account.password.is_some() {
+        if renew_lms_session(&app, &state, None).await.is_err() {
+            return;
+        }
+        let Ok(fresh) = state.login().snapshot().await else {
+            return;
+        };
+        if fresh.account.id != snapshot.account.id || fresh.account.mode != snapshot.account.mode {
+            return;
+        }
+        let base = fresh.account.cookies.clone();
+        let extras = browser_extra_cookies(&fresh.account);
+        let account_id = fresh.account.id.clone();
+        let app_clone = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            campus_browser::sync_account_cookies(&app_clone, &account_id, &base, &extras);
+        })
+        .await;
     }
-    if renew_lms_session(&app, &state, None).await.is_err() {
-        return;
-    }
-    let Ok(fresh) = state.login().snapshot().await else {
+    // Inspect the page for an RMS player (top-level or LMS iframe) and its
+    // token expiry. Ordinary LMS pages simply have no replay URL to renew.
+    let Some(page) = eval_json(&window, campus_browser::REPLAY_PAGE_STATE_SCRIPT).await else {
         return;
     };
-    if fresh.account.id != snapshot.account.id || fresh.account.mode != snapshot.account.mode {
+    let Some(href) = page["href"].as_str() else {
+        return;
+    };
+    let Ok(page_url) = Url::parse(href) else {
+        return;
+    };
+    if !campus_browser::is_lms_url(&page_url) || campus_browser::is_login_page(&page_url) {
         return;
     }
-    let base = fresh.account.cookies.clone();
-    let extras = browser_extra_cookies(&fresh.account);
-    let account_id = fresh.account.id.clone();
-    let app_clone = app.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        campus_browser::sync_account_cookies(&app_clone, &account_id, &base, &extras);
-    })
-    .await;
+    let Ok(current) = state.login().snapshot().await else {
+        return;
+    };
+    if current.account.id != snapshot.account.id || current.account.mode != snapshot.account.mode {
+        return;
+    }
+    let account = current.account;
+    if let Some(info) = campus_browser::replay_token_info(&page_url) {
+        refresh_replay(
+            &app,
+            &state,
+            &window,
+            &page,
+            &account,
+            ReplayTarget {
+                url: &page_url,
+                info,
+                frame: None,
+                force: page["failed"].as_bool().unwrap_or(false),
+            },
+        )
+        .await;
+        return;
+    }
+    if let Some(frames) = page["frames"].as_array() {
+        for frame in frames {
+            let Some(src) = frame["src"].as_str() else {
+                continue;
+            };
+            let href = frame["href"].as_str().unwrap_or(src);
+            let Ok(frame_url) = Url::parse(href) else {
+                continue;
+            };
+            let Some(info) = campus_browser::replay_token_info(&frame_url) else {
+                continue;
+            };
+            let failed = page["failedFrames"]
+                .as_array()
+                .map(|frames| frames.iter().any(|value| value.as_str() == Some(src)))
+                .unwrap_or(false);
+            refresh_replay(
+                &app,
+                &state,
+                &window,
+                &page,
+                &account,
+                ReplayTarget {
+                    url: &frame_url,
+                    info,
+                    frame: Some(src),
+                    force: failed,
+                },
+            )
+            .await;
+            break;
+        }
+    }
 }
 
 fn show_login_fill_notice(app: &tauri::AppHandle, message: &str) {
