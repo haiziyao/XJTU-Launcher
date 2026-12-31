@@ -505,9 +505,11 @@ async fn refresh_replay(
     let mut fresh_logical = fresh;
     // The LMS iframe includes `lang`; keep it so the refreshed page renders
     // with the same language. A `started_at` already present is carried too;
-    // the top-level player instead reads the live time in the script.
+    // the top-level player instead reads the live time in the script. Admin
+    // viewers also pass `always_by_admin_role`.
     carry_query_param(&old_logical, &mut fresh_logical, "lang");
     carry_query_param(&old_logical, &mut fresh_logical, "started_at");
+    carry_query_param(&old_logical, &mut fresh_logical, "always_by_admin_role");
     let Some(fresh_info) = campus_browser::replay_token_info(&fresh_logical) else {
         return;
     };
