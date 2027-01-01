@@ -3,6 +3,7 @@
 pub(crate) mod actions;
 pub(crate) mod evaluations;
 pub(crate) mod lms;
+pub(crate) mod seats;
 
 pub(crate) use actions::{
     fitness_appoint_inner, fitness_cancel_inner, leave_apply_inner, leave_cancel_inner,
@@ -375,6 +376,9 @@ pub(crate) async fn run_school_query(
             {
                 state.login().ensure_current(&snapshot).await?;
                 session::renew(app, &state, service, seen).await?;
+                if service == session::Service::Library {
+                    state.login().ensure_current(&snapshot).await?;
+                }
                 snapshot = state.login().snapshot().await?;
                 if snapshot.account.id != account_id {
                     return Err("校园账号已切换，请重新查询".into());
@@ -383,7 +387,13 @@ pub(crate) async fn run_school_query(
             }
         }
         state.login().ensure_current(&snapshot).await?;
-        outcome?
+        outcome.map_err(|error| {
+            if service == Some(session::Service::Library) {
+                school::library_booking::readable(error)
+            } else {
+                error
+            }
+        })?
     };
     let mut data = if attendance {
         with_attendance_courses(app, &account_id, data)

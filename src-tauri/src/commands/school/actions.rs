@@ -76,42 +76,7 @@ pub(crate) async fn library_write(
         "action" => school::library_booking::action(&account, &seat, &reserve_id, confirm).await,
         _ => Err("图书馆操作类型无效".into()),
     }
-}
-
-#[tauri::command]
-pub(crate) async fn library_book(
-    window: WebviewWindow,
-    app: tauri::AppHandle,
-    seat: String,
-    area: String,
-    confirm: bool,
-) -> Result<serde_json::Value, String> {
-    crate::main_only(&window)?;
-    library_write(&app, "book", seat, area, String::new(), confirm).await
-}
-
-#[tauri::command]
-pub(crate) async fn library_change(
-    window: WebviewWindow,
-    app: tauri::AppHandle,
-    seat: String,
-    area: String,
-    confirm: bool,
-) -> Result<serde_json::Value, String> {
-    crate::main_only(&window)?;
-    library_write(&app, "change", seat, area, String::new(), confirm).await
-}
-
-#[tauri::command]
-pub(crate) async fn library_action(
-    window: WebviewWindow,
-    app: tauri::AppHandle,
-    kind: String,
-    reserve_id: String,
-    confirm: bool,
-) -> Result<serde_json::Value, String> {
-    crate::main_only(&window)?;
-    library_write(&app, "action", kind, String::new(), reserve_id, confirm).await
+    .map_err(school::library_booking::readable)
 }
 
 /// 请假申请。`confirm=false` 只做参数校验和流程预览，不提交。

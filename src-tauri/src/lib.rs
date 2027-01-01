@@ -39,6 +39,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .manage(AppState::default())
+        .manage(commands::school::seats::Desk::default())
         .manage(pet_desktop::State::default())
         .manage(updates::State::default())
         .manage(expose::State::default())
@@ -130,9 +131,8 @@ pub fn run() {
             commands::updates::restart_after_update,
             commands::school::school_catalog,
             commands::school::actions::venue_cancel,
-            commands::school::actions::library_book,
-            commands::school::actions::library_change,
-            commands::school::actions::library_action,
+            commands::school::seats::library_prepare,
+            commands::school::seats::library_confirm,
             commands::school::evaluations::school_gste_list,
             commands::school::evaluations::school_gste_preview,
             commands::school::evaluations::school_gste_submit,
