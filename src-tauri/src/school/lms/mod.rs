@@ -150,6 +150,32 @@ impl Client {
         Self::with_cookies(cookies, account.mode)
     }
 
+    /// Fast probe: is the saved `sites["lms"]` cookie jar still accepted by
+    /// 思源学堂? Used before opening the campus window so an expired session
+    /// can be renewed before the user lands on the login page.
+    pub async fn session_alive(account: &Account) -> bool {
+        let Some(cookies) = account
+            .sites
+            .get("lms")
+            .and_then(|site| site.cookies.as_deref())
+            .map(str::trim)
+            .filter(|cookies| !cookies.is_empty())
+        else {
+            return false;
+        };
+        let Ok(transport) = Transport::with_timeout(Some(cookies), Duration::from_secs(4)) else {
+            return false;
+        };
+        let client = Self::Saved {
+            transport,
+            mode: account.mode,
+        };
+        client
+            .get("/api/profile")
+            .await
+            .is_ok_and(|v| v.get("id").and_then(Value::as_u64).is_some_and(|id| id > 0))
+    }
+
     fn with_cookies(cookies: &str, mode: AccessMode) -> Result<Self, String> {
         Ok(Self::Saved {
             transport: Transport::new(Some(cookies))?,
@@ -740,6 +766,16 @@ impl Client {
             .and_then(Value::as_str)
             .and_then(player_url)
             .ok_or_else(|| "回放地址不受支持".into())
+    }
+
+    /// Resolve a fresh, uncached short-lived RMS replay player URL for one
+    /// lesson.
+    pub async fn open_replay(&self, id: u64) -> Result<Url, String> {
+        if !(1..=9_999_999_999).contains(&id) {
+            return Err("回放编号无效".into());
+        }
+        let raw = self.player(id).await?;
+        Url::parse(&raw).map_err(|_| "回放地址不受支持".into())
     }
 
     /// Resolve a blob to the media URL that can be opened or downloaded without

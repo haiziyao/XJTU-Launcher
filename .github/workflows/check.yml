@@ -14,7 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        # macos-latest (arm64) is frequently cancelled before a hosted runner
+        # is acquired ("not acquired by Runner ... capacity constraints").
+        # Use the standard Intel image so the macOS leg actually runs.
+        os: [macos-15-intel, windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -66,3 +66,22 @@ pub(crate) async fn lms_replay_videos(
     })
     .await
 }
+
+/// Fetch a fresh, uncached RMS replay player URL for one lesson and open it in
+/// the campus window with an active LMS session.
+#[tauri::command]
+pub(crate) async fn lms_open_replay(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    activity: u64,
+) -> Result<(), String> {
+    main_only(&window)?;
+    require_school_feature(&app, "lms")?;
+    let _service_guard = state.school_lock.lock().await;
+    let url = run_lms_read_with_renew(&app, &state, None, |client| async move {
+        client.open_replay(activity).await
+    })
+    .await?;
+    open_campus_url(&app, &state, url).await
+}

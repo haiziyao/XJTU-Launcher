@@ -26,6 +26,8 @@ export const campusBridge = {
   /** Calendar image downloaded into the local cache, returned as a data URL. */
   calendarImage: (url: string) => invoke<string>('calendar_image', { url }),
   lmsOpenFile: (uploadId: number) => invoke<void>('lms_open_file', { uploadId }),
+  /** Open a lesson replay with a freshly fetched player URL (never cached). */
+  lmsOpenReplay: (activity: number) => invoke<void>('lms_open_replay', { activity }),
   /** Resolve direct replay videos; the result is presigned and not cached. */
   lmsReplayVideos: (activity: number) => invoke<LmsReplayVideos>('lms_replay_videos', { activity }),
   lmsSaveFile: (uploadId: number, path: string) =>

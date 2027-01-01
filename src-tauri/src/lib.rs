@@ -97,7 +97,14 @@ pub fn run() {
             features::lms_drive::webdav::init(app.handle());
             Ok(())
         })
-        .on_menu_event(|app, event| campus_browser::menu_event(app, event.id().as_ref()))
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if id == "campus.autofill" {
+                commands::network::fill_focused_login(app);
+            } else {
+                campus_browser::menu_event(app, id);
+            }
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 let _ = campus_browser::close_all(window.app_handle());
@@ -160,6 +167,7 @@ pub fn run() {
             commands::lms::lms_open_file,
             commands::lms::lms_save_file,
             commands::lms::lms_replay_videos,
+            commands::lms::lms_open_replay,
             commands::lms_drive::lms_drive_list,
             commands::lms_drive::lms_drive_storage,
             commands::lms_drive::lms_drive_limits,
