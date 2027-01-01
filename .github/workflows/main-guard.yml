@@ -3,8 +3,7 @@ name: Main merge guard
 on:
   pull_request:
     branches: [main]
-    # Re-run when testers add or remove the tested label.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
@@ -14,26 +13,23 @@ jobs:
     name: dev-only
     runs-on: ubuntu-latest
     steps:
-      - name: Require dev as the source branch
-        env:
-          HEAD_REF: ${{ github.head_ref }}
+      - name: Require upstream dev as the source branch
+        if: github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          if [ "$HEAD_REF" != "dev" ]; then
-            echo "::error::main only accepts pull requests from dev; '$HEAD_REF' is not allowed."
-            exit 1
-          fi
-          echo "Source branch is dev."
-
-  tested-label:
-    name: tested-label
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require the tested label
+          echo "::error::main accepts only dev from this repository."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the proposed merge against the PR base
         env:
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! grep -q '"tested"' <<<"$LABELS"; then
-            echo "::error::Testers must verify this branch on dev, then add the 'tested' label before main can merge."
-            exit 1
-          fi
-          echo "The tested label is present."
+          set -euo pipefail
+          scope=$(python3 dev-tools/scope.py "$BASE" HEAD)
+          case "$scope" in
+            app) python3 dev-tools/release.py check --base "$BASE" ;;
+            docs|tooling) python3 dev-tools/release.py check ;;
+            *) exit 1 ;;
+          esac

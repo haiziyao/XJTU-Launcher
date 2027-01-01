@@ -1,19 +1,13 @@
 ---
 name: xjtul-push
-description: 提交、推送、合并分支与发布 XJTU Launcher 时使用。包含多人协作分支流程、提交身份、推送前检查、PR 与 tested 标签、版本号、Release 记录和 OSS 更新。
+description: 提交、推送、合并分支与发布 XJTU Launcher 时使用。包含多人协作分支流程、提交身份、推送前检查、PR 与 Owner 审批、版本号、Release 记录和 OSS 更新。
 ---
 
 # 推送、合并与发版
 
-## 分支流程（2026-11-11 起）
+## 分支流程
 
-- 分支命名**不做要求**，可以按主题或 issue 自建。
-- 每个功能或 bug 修完后，**必须并入当前版本分支**，不要长期留在个人分支。
-- **不要凭记忆假设分支名**；开始前先跑 `git branch -a`，文档里的分支名可能已经过时。
-- 版本分支开发期可自由提交；到发版时间点冻结，不再接受新功能。
-- 冻结后把版本分支同步到 `dev`，由测试人员做集成测试。`dev` 只做集成与测试，不直接开发。
-- 测试通过后由 `dev` 创建 PR 合入 `main`，测试人员给 PR 加 `tested` 标签；`main` 更新后自动构建发布。
-- `main` 是发布分支，受保护：禁止直接推送、删除、强推，只接受 `dev` 来源的 PR。
+先查 `git branch -a` 与根 README。自建分支合回 dev，或有写权限时直推 dev。按[开发者手册](../../dev-tools/README.md)安装钩子并检查提交。
 
 ## 提交身份
 
@@ -52,46 +46,9 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D w
 
 ## 提交与推送
 
-```sh
-git status
-git diff --check
-git add -A
-git commit -m "feat: 说明改了什么"
-git push -u origin <分支名>
-```
+逐项暂存并核查 `git diff --cached --check`。普通提交和 PR 标题遵循 `[开发版本] 类型(可选范围): 具体改动`。推送前执行 `python3 dev-tools/commits.py --range origin/dev HEAD`。
 
-- 功能代码与开发资料尽量分开提交，按功能提交。
-- 需要隔离改动时用 worktree，不要随意覆盖当前工作。
-- 推送个人分支和合入版本分支可以随任务执行；合入 `dev` / `main`、发版和撤回 Release 仍按用户当次明确要求执行。
-- `main` 永远不要 `git push --force`。
-
-## 合入版本分支
-
-```sh
-git switch <当前版本分支>
-git merge --no-ff <你的分支>
-git push origin <当前版本分支>
-```
-
-冲突时保留双方意图，重新跑检查；不要为了省事直接丢弃别人的改动。
-
-## 发版
-
-1. **冻结版本分支**：确认没有未完成的功能；从最新 `main` 拉出版本分支（如果还没拉）。
-2. **同步版本号**：同时修改 `package.json`、`package-lock.json`（两处）、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`。`tools/prepare-release.mjs` 会校验一致性。
-3. **写版本记录**：按 [模板](../../docs/releases/TEMPLATE.md) 新建 `docs/releases/v<版本>.md`，登记到 [索引](../../docs/releases/README.md)。自动发版会把这份文件当作 Release 正文；文件缺失或含 `YYYY-MM-DD` 占位符会中止发布。
-4. **同步入口**：根 README 的三条下载链接、`website/downloads.json`、`dev-docs/CONVENTIONS.md` 的当前版本一起更新。
-5. **合入 `dev` 集成测试**：把版本分支同步到 `dev` 并推送，交给测试人员验证真实登录、关键流程与安装包。
-6. **合入 `main`**：测试通过后由 `dev` 创建 PR 合入 `main`，给 PR 加 `tested` 标签。`main-guard` 会拒绝非 `dev` 来源的 PR。
-7. **自动发版**：`main` 更新后 `release.yml` 自动执行版本检查、测试、三平台串行构建、macOS 启动冒烟、资产校验、发布并标记 Latest；`oss` job 上传到私有 Bucket，`latest.json` 指向下载网关。
-8. **发布后核对**：下载资产核对 `sha256`、macOS 包签名与启动、`latest.json` 的六个平台地址和 `notes`；官网 `downloads.json` 与 README 链接必须指向同一版本。
-9. **收尾**：把版本记录的“验证”改成实际结果，追加 `dev-docs/DEVELOPMENT.md` 记录；把 `main` 合回 `dev`。
-
-## 撤回
-
-- 删除 Release 与标签，删除镜像 / OSS 对应目录，版本记录状态改为“已撤回”并写明原因与替代版本。
-- 更新 README、版本索引与 `latest.json`，不要让客户端继续指向坏版本。
-- 已安装用户无法自动更新时，在 README 给出覆盖安装说明。
+Owner 经明确授权可快进直推纯文档或白名单维护到 main 并同步 dev。禁止删除或强推 main。应用发版先按手册同步版本文件、发行说明和下载链接，复测 dev 后取得负责人同意，提同仓 dev → main PR。Owner 合并或批准最新实测 SHA。追加提交后重新确认。核对签名、GitHub Release、官网和 OSS 镜像结果。
 
 ## 发版前最后确认
 

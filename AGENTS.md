@@ -6,7 +6,7 @@ Claude Code 另有一份精简入口 [CLAUDE.md](CLAUDE.md)，内容不重复。
 
 ## 0. 开始工作前
 
-先读：[开发须知](dev.md)、[开发待办清单](todo_list.md)、[验收清单](acceptance_list.md)、[开发文档索引](dev-docs/README.md)、[开发指南](dev-docs/DEVELOPMENT.md)、[约定手册](dev-docs/CONVENTIONS.md)、[需求时间线](dev-docs/planning/need-do.md)。项目 skill 在 [skills/](skills/)（`xjtul-style`、`xjtul-plugin`、`xjtul-push`）。
+先读根 [README](README.md) 和[当前交接](dev-docs/handoff.md)，检查 `git status -sb` 和 `git branch -a`。按任务查阅[文档索引](dev-docs/README.md)、[开发者手册](dev-tools/README.md)与 [skills](skills/)。
 
 `dev-docs/archive/` 是历史讨论，不能用旧记录覆盖后来明确的用户决定。
 
@@ -110,9 +110,10 @@ Claude Code 另有一份精简入口 [CLAUDE.md](CLAUDE.md)，内容不重复。
 
 ## 9. 分支与发版
 
-- 分支命名不做要求；每个功能或修复完成后必须并入当前版本分支；**不要凭记忆假设分支名，先看 `git branch -a`**。
-- 发版时冻结版本分支，同步到 `dev` 做集成测试；`dev` 只做集成与测试，测试人员验证后给 PR 加 `tested` 标签，再由 `dev` 合入 `main`。
-- `main` 是发布分支，禁止直接推送、删除与强推；`main` 更新后由工作流自动发版。
+- 根 README 标明开发版本。普通提交和 PR 标题写成 `[开发版本] 类型(可选范围): 具体改动`。分支自由命名，最终合入 dev，有写权限可直推 dev。
+- 应用发版先同步版本和发布记录，在 dev 复测，经负责人同意后提同仓 dev → main PR。Owner 合并或批准当前 SHA，追加提交后重新确认。禁止删除、强推 main。
+- Owner 获明确授权后可快进直推纯文档或维护白名单到 main 并同步 dev。详见[开发者手册](dev-tools/README.md)。发布、部署和对外通知按用户授权执行。
+
 - 每位开发者使用自己的 Git 身份（仓库级配置），不要冒用他人姓名或邮箱。
 
 ## 10. 验收与文档

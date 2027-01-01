@@ -4,7 +4,8 @@
 
 ## 开工前
 
-读：`dev.md`、`todo_list.md`、`acceptance_list.md`、`dev-docs/README.md`、`dev-docs/DEVELOPMENT.md`、`dev-docs/planning/need-do.md`。
+读 [README](README.md) 和[当前交接](dev-docs/handoff.md)，按需查阅[开发者手册](dev-tools/README.md)。
+
 `dev-docs/archive/` 是历史讨论，不能用旧记录覆盖后来明确的用户决定。
 
 ## 八条最容易犯的错

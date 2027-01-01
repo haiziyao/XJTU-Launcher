@@ -143,14 +143,11 @@ XJTU Launcher 是面向西安交通大学学生的桌面校园工作台。不用
 
 ## 开发
 
-技术栈为 **Rust + Tauri 2 + Vue 3 + TypeScript**。开始开发前先读：
+当前开发版本为 `0.9.3`。使用 Rust、Tauri 2、Vue 3 和 TypeScript。已发布版本见上方下载区。
 
-- [dev.md](dev.md)：开发须知、目录、分支与检查命令
-- [todo_list.md](todo_list.md)：只记没做的开发项与未来方向
-- [acceptance_list.md](acceptance_list.md)：待验收与已验证内容
-- [开发文档索引](dev-docs/README.md)
-- [约定手册](dev-docs/CONVENTIONS.md)
-- [需求时间线](dev-docs/planning/need-do.md)
+- 首次参与请读[开发者手册](dev-tools/README.md)（[离线版](dev-tools/README.html)），接手任务请读[当前交接](dev-docs/handoff.md)和[文档索引](dev-docs/README.md)。
+- 从 `dev` 自建分支，完成后合回 `dev`。有写权限也可直接推送到 `dev`。
+- 提交示例为 `[0.9.3] fix(campus): 修复切换周次后课表未刷新`。本地测试包运行 `./dev-tools/build.sh`。
 
 项目 skill 在 [skills/](skills/)：`xjtul-style`（样式与组件）、`xjtul-plugin`（内置插件）、`xjtul-push`（推送与发版）。
 

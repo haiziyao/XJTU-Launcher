@@ -1,6 +1,6 @@
 # 开发约定手册
 
-更新于 2026-12-27。本文件是项目规则的**唯一来源**；根目录 [AGENTS.md](../AGENTS.md) 只保留给 coding agent 的硬约束摘要，[dev.md](../dev.md) 是开发入口。历史讨论在 [archive/](archive/)，不能用旧记录覆盖本文件。用户当次明确要求优先于历史文档；已授权的工作继续完成，不反复确认。
+更新于 2027-01-01。本文件是项目规则的**唯一来源**；根目录 [AGENTS.md](../AGENTS.md) 只保留给 coding agent 的硬约束摘要，[dev.md](../dev.md) 是开发入口。历史讨论在 [archive/](archive/)，不能用旧记录覆盖本文件。用户当次明确要求优先于历史文档；已授权的工作继续完成，不反复确认。
 
 ## 1. 产品方向
 
@@ -90,14 +90,13 @@
 
 ## 6. 分支、提交与发布
 
-- **多人协作流程（2026-11-11 起）**：分支命名不做要求，可以按主题或 issue 自建。每个功能或修复完成后，必须并入当前版本分支，不要长期停留在个人分支；不要凭记忆假设分支名，先看 `git branch -a`。
-- 版本分支在开发期可以自由提交；到发版时间点**冻结**，不再接受新功能。冻结后把版本分支同步到 `dev`，由测试人员做集成测试。`dev` 只做集成与测试，不直接开发。
-- 测试通过后，由 `dev` 创建 PR 合入 `main`，测试人员给 PR 加 `tested` 标签。`main` 更新后自动构建发布。
-- `main` 为 GitHub 默认分支，也是发布分支；改名会断掉 `release.yml` 与 `main-guard.yml`，当前不改。`main` 只接受从 `dev` 合入的 PR，禁止其他来源、直接推送、删除与强推。GitHub 规则 `main-protection` 要求 `dev-only`、`tested-label` 与三平台 `desktop` 检查通过，只允许 merge 提交；当前最新发布版为 **0.9.2**，`main` 应与它一致。
-- 需要隔离改动时新建 worktree，不因开始新任务随意覆盖现有工作。功能代码和开发专用资料尽量分别提交，按功能提交，发布前检查最终树。
-- 推送个人分支与合入当前版本分支可按当次任务执行；合入 `dev`（集成测试）、`main`、发版与撤回 Release 仍**按用户当次明确要求执行**。`main` 更新后由发布工作流自动发版，见 [RELEASING.md](operations/RELEASING.md)。
+- 长期分支为 `dev` 和 `main`。先看 `git status -sb` 和 `git branch -a`，必要时用 worktree 隔离。日常从最新 `dev` 开始，分支名自定，完成后提 PR 到 `dev`，有写权限可直接推 `dev`。
+- [根 README](../README.md) 声明开发版本。普通提交和 PR 标题采用 `[开发版本] 类型(可选范围): 具体改动`。推送前检查全部新增普通提交。功能、文档和工具改动尽量拆开。测试包不触发正式发布。
+- 确定发版范围后冻结 `dev`，完成集成复测，先取得负责人同意，再从同仓 `dev` 提 PR 到 `main`，记录完整实测 SHA、结果、风险与未验证项。使用合并提交。Owner 可直接合并该 PR，其他协作者须取得 Owner 对当前 SHA 的批准。追加提交后重新测试和确认。
+- 经明确授权，Owner 可将纯文档或白名单维护改动快进直推 `main` 并同步 `dev`。分类以 [scope.py](../dev-tools/scope.py) 为准。这两类改动无需涨包号，跳过正式发布。混入应用改动必须走发版流程。禁止删除或强推 `main`。
+- 推送、合并、对外通知、发布和撤回按用户授权范围执行。具体操作见[开发者手册](../dev-tools/README.md)和[发布指南](operations/RELEASING.md)。
 - GitHub 使用 `git@github.com:haiziyao/XJTU-Launcher.git`。每位开发者使用自己的 Git 身份（仓库级配置），不改全局身份和 SSH 密钥，不要覆盖原密钥，也不要冒用他人姓名或邮箱。不要在共享文档、skill 或提交模板里写死某个人的姓名与邮箱。
-- 升版本时同时修改 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` / `Cargo.lock`；发布流程见 [RELEASING.md](operations/RELEASING.md)。
+- 发版时更新 `dev-tools/release.json`，运行 `python3 dev-tools/release.py sync` 并检查提交的 README 和版本文件，包括 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` / `Cargo.lock`；发布流程见 [RELEASING.md](operations/RELEASING.md)。
 - **每次发版都必须写版本记录**：按 [模板](../docs/releases/TEMPLATE.md) 新建 `docs/releases/v<版本>.md`，写入新增、修复、变更、验证程度、已知限制与下载方式，并登记到 [版本记录索引](../docs/releases/README.md)。发布前先写，发布后补实际验证结果；撤回的版本保留记录并写明原因与替代版本。
 - GitHub Release 说明、镜像 `latest.json` 的 `notes` 与根目录 README 的下载链接必须指向同一个版本，不能出现 README 已换版本而 Release 或镜像仍旧的情况。
 
@@ -113,6 +112,7 @@
 
 - `docs/` 面向使用者与产品：用户文档、设计稿、发布说明、截图与宣传图。`dev-docs/` 面向开发者：约定、实现、发布流程、需求与归档。分工细则见 [dev-docs/README.md](README.md)。
 - 根目录 [dev.md](../dev.md) 是开发入口（环境、目录、分支、检查命令）；[todo_list.md](../todo_list.md) 只记没做的开发项与未来方向；[acceptance_list.md](../acceptance_list.md) 记待验收与已验证内容；需求背景、依赖与实现记录写在 [need-do.md](planning/need-do.md)。
+- [当前交接](handoff.md) 只保留当前决策、待验证项和入口。操作步骤归入 [guides](guides/README.md)，技术依据归入 [reference](reference/README.md)，历史验收、交接和旧方案归入 [archive](archive/README.md)。修改路径时同步维护索引与引用。
 - 规则变化只改本文件，再同步 `AGENTS.md` 的硬约束摘要与 `dev.md` 的速查，避免多份完整规则各自漂移。
 - 更新功能时同步 README、开发文档与相关截图；新增设计明确标记审批状态。README 的截图优先使用 `website/assets/` 的当前版本，`docs/screenshots/` 的旧图只作历史参考。
 - 项目 skill 在根目录 `skills/`；改样式、内置插件或发版流程时，同步更新对应的 `SKILL.md`。

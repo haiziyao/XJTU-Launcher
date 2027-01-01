@@ -1,6 +1,6 @@
 # 开发指南
 
-当前版本为 0.9.2。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
+开发版本见[项目首页](../README.md)，当前任务见[交接](handoff.md)。Rust 依赖使用 crates.io 的 `xjtu-login-core` 0.3.0 及 `service` 特性，按 `src-tauri/Cargo.lock` 构建。已完成的代码与尚待验收的能力分别记录。
 
 ## 0.9.2 桌面布局（2026-12-27）
 
@@ -51,7 +51,7 @@ open -n "src-tauri/target/debug/bundle/macos/XJTU Launcher 验收.app" --args --
 
 `main` 已整合校园登录、原生校园窗口、本地 auth.json、校园后台适配、内置插件中心与 Updater 实现。README 面向使用者；工程资料集中在 `dev-docs/`，产品与设计资料在 `docs/`（分工见 [开发文档索引](README.md)）。
 
-2026-11-11 起采用多人协作流程：分支命名不做要求；功能或修复完成后并入当前版本分支；发版时冻结版本分支，同步到 `dev` 做集成测试；测试通过后由 `dev` 创建 PR 合入 `main`，`main` 更新后由 `release.yml` 自动发版。`dev` 只做集成与测试，不直接开发。功能代码和开发资料尽量分别提交，保持面向使用者的目录结构。开发入口见 [dev.md](../dev.md)，开发待办见 [todo_list.md](../todo_list.md)，验收状态见 [验收清单](../acceptance_list.md)，需求详情见 [需求时间线](planning/need-do.md)。
+日常开发汇入 `dev`，应用发版经同仓 `dev` → `main` PR。提交规范、构建和审批见[开发者手册](../dev-tools/README.md)。功能代码和开发资料尽量分别提交，保持面向使用者的目录结构。开发入口见 [dev.md](../dev.md)，开发待办见 [todo_list.md](../todo_list.md)，验收状态见 [验收清单](../acceptance_list.md)，需求详情见 [需求时间线](planning/need-do.md)。
 
 2026-10-23 发布 0.3.3 后整理了本地分支：删除所有已合并的旧功能分支，只保留 `main`、`dev` 和当时的开发分支；历史仍可从提交和标签追溯。远端已合并的旧分支经用户确认后同样删除，远端只保留 `main` 与 `dev`。
 
@@ -102,7 +102,7 @@ open "src-tauri/target/release/bundle/macos/XJTU Launcher.app"
 | `src-tauri/src/features/`                           | 社区、字体、入口图标、个人图片、桌宠与更新                                                            |
 | `src-tauri/src/workbench/`                          | 工作台文件、绑定与提交                                                                                |
 | `plugins/`                                          | 编入二进制的内置插件清单                                                                              |
-| `.github/workflows/`                                | 检查和手动触发的签名发布流程                                                                          |
+| `.github/workflows/`                                | 集成检查、手动测试构建与受控签名发布                                                                          |
 
 ## 持久化与运行边界
 

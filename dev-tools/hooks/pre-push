@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+[ -f dev-tools/commits.py ] || exit 0
+exec python3 dev-tools/commits.py --push

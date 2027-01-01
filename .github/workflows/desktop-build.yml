@@ -1,0 +1,91 @@
+name: Desktop Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 构建隔离验收包
+        required: true
+        type: choice
+        default: macOS
+        options: [macOS, Windows, Linux, All]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platform == 'All' && '["macos-latest","windows-latest","ubuntu-22.04"]' || inputs.platform == 'macOS' && '["macos-latest"]' || inputs.platform == 'Windows' && '["windows-latest"]' || '["ubuntu-22.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Package isolated internal build
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash dev-tools/build.sh
+          out=src-tauri/target/debug/bundle
+          mkdir internal-build
+          case "$RUNNER_OS" in
+            macOS)
+              app="$out/macos/XJTU Launcher 验收.app"
+              codesign --force --deep --sign - "$app"
+              codesign --verify --deep --strict "$app"
+              ditto -c -k --keepParent "$app" internal-build/Launcher-internal-macOS.zip
+              ;;
+            Windows) cp "$out"/nsis/*-setup.exe internal-build/ ;;
+            Linux) cp "$out"/deb/*.deb internal-build/ ;;
+          esac
+      - name: Install and launch the isolated Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem 'internal-build/*-setup.exe' | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP 'launcher-smoke'
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -PassThru -Wait
+          if ($installer.ExitCode -ne 0) { throw "NSIS exited with $($installer.ExitCode)" }
+          foreach ($license in @('OFL.txt', 'home-guide-OFL.txt', 'olympus/xjtu-login-core-LICENSE')) {
+            if (!(Test-Path -LiteralPath "$dest/licenses/$license")) { throw "Missing license $license" }
+          }
+          $app = Start-Process -FilePath "$dest/xjtu-launcher.exe" -ArgumentList '--profile smoke' -PassThru
+          try {
+            if ($app.WaitForExit(12000)) { throw "Launcher exited with $($app.ExitCode)" }
+            $app.Refresh()
+            if ($app.MainWindowHandle -eq 0) { throw 'Launcher did not open a window' }
+            $marker = Join-Path $HOME "${env:ACCEPTANCE_HOME}-smoke/state/home-whiteboard-intro-v1.seen"
+            if (!(Test-Path -LiteralPath $marker)) { throw 'Fresh profile not initialized' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - name: Keep internal package for seven days
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-internal-${{ runner.os }}-${{ runner.arch }}-${{ github.run_number }}
+          path: internal-build/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -4,7 +4,7 @@
 
 插件中心没有远端来源，只有应用更新端点需要配置；修改插件启停不会影响应用更新。
 
-## 当前配置（2026-10-22）
+## 初始配置（2026-10-22，当前端点见下方镜像说明）
 
 - 更新端点：`https://github.com/haiziyao/XJTU-Launcher/releases/latest/download/latest.json`（仓库为公开仓库，使用 Release 资产中的 latest.json）。
 - 更新公钥：`dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZCRDUwMjM1QzIzRTVBRkIKUldUN1dqN0NOUUxWYTQ0WlRpUGZWeVg1V21OVDZna1BsdW9kSExSWitYaUNHay9TL2JZU0hkSnIK`
@@ -15,28 +15,29 @@
 
 ## 每次发布的顺序
 
-1. **开分支、定版本**：从最新 `main` 拉出版本分支（名称不限，先看 `git branch -a` 确认实际分支），确认上一个版本可用。把 `package.json`、`package-lock.json`（两处）、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 改成同一个版本号；`tools/prepare-release.mjs` 会校验一致性，不一致直接报错。
+1. **确定范围**。在最新 `dev` 上核对改动，按[开发者手册](../../dev-tools/README.md)更新 `dev-tools/release.json`。日常测试包不改发布版本。经授权的 Owner 可快进直推纯文档或白名单维护到 `main` 后同步 `dev`，此类改动跳过发版。
 2. **写版本记录**：按 [模板](../../docs/releases/TEMPLATE.md) 新建 `docs/releases/v<版本>.md`，登记到 [索引](../../docs/releases/README.md)，并把状态写成「最新」。「验证」一节先写计划，发布后补实际结果。自动发版会把这份文件当作 Release 正文，文件缺失或含 `YYYY-MM-DD` 占位符会中止发布。
-3. **同步入口**：根 README 的三条下载链接改为新版本资产名（`v<版本>` 与文件名都含版本号），`dev-docs/CONVENTIONS.md` 的当前版本同步更新。
+3. **同步入口**。运行 `python3 dev-tools/release.py sync`，核对 README 下载链接、npm、Cargo 和 Tauri 版本文件，提交后一并检查 `python3 dev-tools/release.py check --base "$(git rev-parse origin/main)"`。
 4. **本地验证**：`cargo test`、`npm test`、Clippy（`-D warnings`）、格式检查；再用发布配置构建一次，真机启动 10 秒以上。
-5. **冻结版本分支、合入 `dev` 测试**：到发版时间点冻结版本分支，不再接受新功能；把版本分支同步到 `dev` 并推送，交给测试人员做集成测试，验证真实登录、关键流程与安装包。未测试通过不得合入 `main`。
-6. **合入 `main`**：测试通过后由 `dev` 创建 PR 合入 `main`，测试人员给 PR 加 `tested` 标签。`main-guard` 会拒绝非 `dev` 来源的 PR，`tested-label` 检查在标签出现前保持失败；`main` 的规则禁止直接推送。
+5. **冻结并复测**。在最新 `dev` 验证真实登录、关键流程、安装包与升级，记录完整实测 SHA、设备、结果和未验证项。发布期间暂停合入其他改动。
+6. **审批并合并**。取得负责人同意后才从同仓 `dev` 提 PR 到 `main`。Owner 可直接合并该 PR，其他协作者须取得 Owner 对当前 SHA 的批准。追加提交后重新复测和确认。合并时保留合并提交。
 7. **自动发版**：`main` 更新后 `release.yml` 自动执行：版本与记录检查 → 测试与静态检查 → 三平台串行构建 → macOS 启动冒烟 → 完整资产与 `latest.json` 校验 → 正式发布并标记 Latest。已有同版本正式 Release 时跳过，所以同版本的其他 `main` 提交不会重复发版。
 8. **发布后核对**：下载 Release 资产，检查 macOS 应用包签名（`codesign --verify --deep --strict`）、`Info.plist` 版本、双架构启动、DMG 校验和，以及全部资产的 `sha256` 与 GitHub 摘要一致。
-9. **更新镜像**：上传资产到 `v<版本>/`，复制原清单、只替换 `platforms[*].url` 与 `notes`，覆盖 `latest.json`；旧版本目录保留。镜像没有自动化凭据，仍需手动执行。
-10. **收尾**：把版本记录的「验证」改为实际结果，`dev-docs/DEVELOPMENT.md` 追加一条发布记录。把 `main` 合回 `dev`，让测试分支包含正式发布提交，下一个版本从最新 `main` 拉出。
+9. **核对镜像**。检查 `oss` 任务和线上 `latest.json` 的版本、下载链接、签名与说明。确认官网和 GitHub Release 对应同一版本。
+10. **收尾**。把真实结果记入[验收清单](../../acceptance_list.md)和版本记录，保留未验证项。将 `main` 同步回 `dev`。
 11. **撤回时**：删除 Release 与标签、删除镜像目录，把版本记录状态改为「已撤回」并写明原因与替代版本，再更新 README 与索引。
 
 ## 自动发版（`main` 更新）
 
-`.github/workflows/release.yml` 在 `main` 推送、`v*` 标签推送和手动触发时运行：
+`.github/workflows/release.yml` 在推送到 `main` 后运行。先区分文档、维护与应用改动。仅应用改动进入发布流程，并复核关联 PR、合并来源、Owner 权限或审批及版本增量。
 
 - `prepare`：读取 `src-tauri/tauri.conf.json` 的版本，要求 `docs/releases/v<版本>.md` 存在且没有模板占位符；已有同版本正式 Release 时输出 `publish=false`，后续任务全部跳过。
 - `verify`：在 Linux 上跑 `npm run format:check`、`npm test`、`npm run build`、`cargo test`、`cargo clippy -D warnings`。
 - `release`：三平台串行构建，`tauri-action` 只写草稿，避免发布未齐的资产；Release 正文取版本记录文件。
+- `oss` 在配置镜像后上传草稿资产并生成更新清单。
 - `publish`：等三平台全部成功后，校验 8 个安装包 / 更新包与 `.sig` 和 `latest.json`，再通过 GitHub API 把草稿改为正式 Release，并标记 Latest。
 
-失败时草稿会保留，修复后重新运行工作流即可续传；不会出现只有部分平台就对外发布的正式版本。`workflow_dispatch` 可用于重跑。标签由 `tauri-action` 按版本创建，不再手工打标签。
+失败时草稿会保留，修复后重新运行工作流即可续传；不会出现只有部分平台就对外发布的正式版本。重跑前核查原运行、当前 `main` 与线上状态。标签由 `tauri-action` 按版本创建，不再手工打标签。
 
 ## 首次部署
 
@@ -44,7 +45,7 @@
 2. 更新地址目前写死在 `.github/workflows/release.yml`（P0 临时 HTTP），只需在仓库 Variables 中设置 `XJTU_UPDATE_PUBLIC_KEY`。可选设置 `XJTU_PLUGIN_SERVER`。
 3. 在 Secrets 中设置 `TAURI_SIGNING_PRIVATE_KEY` 和相应的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。不把私钥写入仓库。可选设置 `APPLE_SIGNING_IDENTITY`：留空时 macOS 用 `-` 做 ad-hoc 签名；拿到 Developer ID 证书后填证书名（配合 [SIGNING.md](SIGNING.md) 的导入步骤）。
 4. 保持 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本一致。
-5. 运行 `Signed desktop release` 工作流（或直接合并到 `main`），构建 macOS Apple Silicon、macOS Intel 和 Windows x64，生成带签名的更新包、更新 JSON 与 Release。公钥配置必须已包含在用户当前安装的客户端中。
+5. 通过已审批的发版 PR 触发 `Signed desktop release` 工作流，构建 macOS Apple Silicon、macOS Intel 和 Windows x64，生成带签名的更新包、更新 JSON 与 Release。公钥配置必须已包含在用户当前安装的客户端中。
 
 工作流把三个平台串行执行（`max-parallel: 1`）。`tauri-action` 无法按 tag 查询草稿，只能取发布列表里第一个同名草稿，并行 job 会各自新建草稿并把资产分散上传，导致每个草稿都缺平台、`latest.json` 只有部分 `platforms`。最终的 `publish` 任务会确认资产齐全后才发布，所以失败重跑时先保留草稿、补齐资产，不要手动发布残缺草稿。每次构建都会先读出已有 `latest.json` 再合并平台，挂到同一个草稿上即可得到完整清单。
 
@@ -61,15 +62,13 @@ GitHub Releases 公共仓库可将更新端点配置为发布资产中的 latest
 1. `latest.json`，其中的 `platforms[*].url` 必须指向镜像自己的安装包，而不是 GitHub 的 `api.github.com/.../assets/...`；
 2. 各平台安装包 / 更新包与 `.sig`，内容与签名必须和原发布一致。
 
-只有镜像 `latest.json` 而下载地址仍指向 GitHub 时，检查更新能通过但下载仍会被网络挡住。镜像部署完成后，在客户端填入 `http://<镜像>/latest.json` 并点击「检查更新」即可验证。
+只有镜像 `latest.json` 而下载地址仍指向 GitHub 时，检查更新能通过但下载仍会被网络挡住。镜像部署完成后，在客户端填入 `https://<镜像>/latest.json` 并点击「检查更新」即可验证。
 
-### P0：当前使用 HTTP 镜像
+### HTTPS 更新与旧版兼容
 
-在拿到域名和证书之前，内置更新地址使用 HTTP 直连 IP。安装包的 minisign 校验仍然有效，但清单本身可能被篡改，存在降级或拒绝服务风险。迁移步骤、代码位置和退出条件见 [P0.md](P0.md)。恢复 HTTPS 后，必须同时收紧 `src-tauri/src/core/config.rs`、`src/features/settings/AppUpdateSettings.vue` 和 `tools/prepare-release.mjs` 三处校验。
+旧版 HTTP 仅保留兼容入口。新端点在配置、设置页和发布脚本中均须使用 HTTPS，详见 [P0](P0.md)。发布前用发布配置启动 macOS 应用并确认进程存活至少 10 秒。Windows 需要真机安装和启动验证。
 
-HTTP 端点必须在发布配置里带上 `dangerousInsecureTransportProtocol: true`，否则 release 构建在插件初始化阶段直接退出（0.5.0 即因此无法启动，见 [P0.md](P0.md)）。`tools/prepare-release.mjs` 已按端点协议自动写入。发布前必须用 release 配置实跑一次：macOS 直接启动 `XJTU Launcher.app/Contents/MacOS/xjtu-launcher`，确认进程存活再打标签；工作流在 macOS 构建后也会执行同样的 10 秒启动检查。Windows 仍无法在 CI 里可靠启动，发布前必须在真机安装并打开一次。
-
-### 当前镜像内容（2026-11-08）
+### 历史镜像记录（2026-11-08）
 
 更新清单与安装包都在私有 OSS Bucket `xjtu-launcher`，经下载网关提供：
 

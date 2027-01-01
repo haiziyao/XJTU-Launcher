@@ -18,3 +18,5 @@ playwright-report/
 # 截图脚本把临时目录落在这里，不是项目产物
 /undefined/
 /website/undefined/
+
+__pycache__/

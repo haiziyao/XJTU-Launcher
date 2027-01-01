@@ -81,7 +81,7 @@ Secret：`SIGNPATH_API_TOKEN`（SignPath 里创建的、只有提交权限的 AP
 ### 4. 待办与验证
 
 - **尚未申请、尚未验证**：代码已写好但从未真实跑过签名，`v0.6.0` 的 Windows 安装包仍无 Authenticode 签名。
-- 批准后先用 `workflow_dispatch` 跑一次完整发版，检查 `signtool verify /pa` 通过、Release 里的 `.sig` 与 `latest.json` 已更新、三平台资产齐全。
+- 批准后在下一次经审批的同仓 `dev` → `main` 发版中，检查 `signtool verify /pa` 通过、Release 里的 `.sig` 与 `latest.json` 已更新、三平台资产齐全。
 - 即使签名，SmartScreen 对新证书仍需要下载量积累信誉；Foundation 证书显示的发布者是 SignPath Foundation，不是个人或组织名称。
 
 ## 验证清单

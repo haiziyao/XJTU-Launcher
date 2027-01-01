@@ -2,7 +2,7 @@
 
 本目录是工程内部资料。面向使用者的文档在 `docs/`，根目录 [dev.md](../dev.md) 是开发第一入口。
 
-分支流程（2026-11-11 起）：分支命名不做要求；每个功能或修复完成后并入当前版本分支；发版时冻结版本分支，同步到 `dev` 做集成测试；测试通过后由 `dev` 创建 PR 合入 `main`，`main` 更新后自动构建发布。版本分支名查看 `git branch -a`，不要凭记忆推断。
+首次开发请读[开发者手册](../dev-tools/README.md)，接手任务从[当前交接](handoff.md)进入。按需查阅[操作指南](guides/README.md)、[技术参考](reference/README.md)或[历史归档](archive/README.md)。
 
 ## 目录分工
 
@@ -10,6 +10,7 @@
 | ------------------------ | -------------- | ------------------------------------------------------- |
 | `docs/`                  | 使用者与产品   | 根目录 README、设计稿与评审、版本发布说明、截图与宣传图 |
 | `dev-docs/`              | 开发者         | 入口、规则、开发指南；子目录按主题分类                  |
+| `dev-docs/guides/`       | 开发与测试     | 可重复执行的开发、验证和发布步骤                         |
 | `dev-docs/architecture/` | 开发者         | 代码模块边界、目录职责与重构顺序                        |
 | `dev-docs/features/`     | 开发者         | 插件、Agent、校园功能与回放截取等具体能力               |
 | `dev-docs/reference/`    | 开发者         | 组件与图标规范、参考项目研究                            |
@@ -63,8 +64,8 @@
 | [OSS 下载网关](../tools/oss-gateway/README.md) | 私有 Bucket、60 秒签名链接、Cookie 下载配额与 IP 兜底限流 |
 | [版本记录](../docs/releases/README.md)         | 每个版本的改动、验证与撤回情况                            |
 | [安装包签名](operations/SIGNING.md)            | macOS Developer ID 与公证、Windows 代码签名进度           |
-| [P0 待办](operations/P0.md)                    | 发布前必须处理的事项（当前：更新镜像使用 HTTP）           |
-| [本机基础设施](operations/local/infra.md)      | 服务器、OSS、网关与更新源的本机记录                       |
+| [P0 待办](operations/P0.md)                    | 发布前必须处理的事项与旧版兼容安排           |
+| 本机基础设施（仅本地，可选）      | `operations/local/infra.md`，不随仓库分发                       |
 
 ### 参考与归档
 
@@ -89,4 +90,4 @@
 - 实现状态变化同步 [DEVELOPMENT.md](DEVELOPMENT.md) 的「当前可用与未完成项」。
 - 移动或重命名本文档时，同步更新根目录 README、`dev.md`、`AGENTS.md` 和所有交叉链接。
 
-更新日期：2026-11-12。
+更新日期：2027-01-01。

@@ -1,14 +1,12 @@
 name: Signed desktop release
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
-    tags:
-      - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+  pull-requests: read
   # SignPath's GitHub action reads the workflow run that produced the artifact.
   actions: read
 
@@ -27,13 +25,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check version, release notes and existing release
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          scope=$(python3 dev-tools/scope.py "$BASE" "$GITHUB_SHA")
+          python3 dev-tools/approval.py "$scope"
+          python3 dev-tools/commits.py --range "$BASE" "$GITHUB_SHA"
+          if [ "$scope" != app ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Maintenance only. No signing, uploads or release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 dev-tools/release.py check --base "$BASE"
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           notes="docs/releases/v${version}.md"
           if [ ! -f "$notes" ]; then
@@ -84,6 +93,10 @@ jobs:
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
   release:
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
     needs: [prepare, verify]
     if: needs.prepare.outputs.publish == 'true'
     strategy:
@@ -116,7 +129,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recheck the approved merge and current main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python dev-tools/approval.py app
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -224,7 +246,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Recheck the approved merge and current main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 dev-tools/approval.py app
       - name: Install ossutil 1.7.18
         run: |
           set -euo pipefail
@@ -271,6 +299,10 @@ jobs:
   # Publishing only after every platform succeeded keeps the release and
   # latest.json complete; a failed run leaves a resumable draft.
   publish:
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
     needs: [prepare, release, oss]
     if: |
       always() &&
@@ -282,6 +314,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Recheck the approved merge and current main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 dev-tools/approval.py app
       - name: Verify every asset and latest.json, then publish
         run: |
           set -euo pipefail
@@ -323,6 +364,7 @@ jobs:
             ])
           ' "$RUNNER_TEMP/latest.json" > /dev/null
 
+          python3 dev-tools/approval.py app
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
             -F draft=false -F make_latest=true > /dev/null
           echo "Published v$VERSION with all platform assets."

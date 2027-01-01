@@ -1,13 +1,8 @@
 # 开发须知
 
-本文件是参与开发的第一入口。开始任何任务前，按顺序读：
+首次开发先看[开发者手册](dev-tools/README.md)和[约定手册](dev-docs/CONVENTIONS.md)。接手任务先看[当前交接](dev-docs/handoff.md)，按[文档索引](dev-docs/README.md)查相关主题。开发版本见[项目首页](README.md)。
 
-1. 本文件：环境、目录、分支与提交、检查命令。
-2. [todo_list.md](todo_list.md) 与 [acceptance_list.md](acceptance_list.md)：前者只记没做的开发项与未来方向，后者记录待验收与已验证内容。
-3. [dev-docs/README.md](dev-docs/README.md)：开发文档索引。
-4. [dev-docs/CONVENTIONS.md](dev-docs/CONVENTIONS.md)：**唯一规则来源**。本文件与它冲突时，以约定手册为准。
-
-产品面向西安交通大学学生，技术栈固定为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。当前版本为 **0.9.2**（2026-12-27）。校园查询迁移范围见 [登录运行时](dev-docs/architecture/AUTH.md)。
+产品面向西安交通大学学生，技术栈为 **Rust + Tauri 2 + Vue 3 + TypeScript**，优先 macOS，其次 Windows。校园查询迁移范围见[登录运行时](dev-docs/architecture/AUTH.md)。
 
 ## 环境
 
@@ -54,6 +49,7 @@ cargo 不在 PATH 时先执行 `source "$HOME/.cargo/env"`。普通本地构建�
 | `src-tauri/src/workbench/` | 工作台文件与提交服务                                    |
 | `plugins/`                | 随应用发布的内置插件清单                                 |
 | `resources/`              | 随应用发布的静态资源，见 [说明](resources/README.md)      |
+| `dev-tools/`              | 开发者手册、提交检查、测试包与发版工具                  |
 | `tools/`                  | 发布、官网、OSS 下载网关脚本                             |
 | `website/`                | `xjtu-launcher.cn` 静态官网，无构建步骤                  |
 | `docs/`                   | 面向使用者与产品：README、设计稿、版本记录、截图与宣传图 |
@@ -64,36 +60,7 @@ cargo 不在 PATH 时先执行 `source "$HOME/.cargo/env"`。普通本地构建�
 
 ## 分支、合并与发版
 
-2026-11-11 起采用多人协作流程。文档只写长期存在的 `main` 和 `dev`；**不要凭记忆假设版本分支名**，开始前先查看仓库当前状态：
-
-```sh
-git branch -a
-```
-
-- **分支命名不做要求**。可以按主题或 issue 自建分支。
-- **每个功能或 bug 修完后，必须并入当前版本分支**。不要把完成的工作长期留在个人分支。
-- 版本分支在开发期可以自由提交；到发版时间点**冻结**，不再接受新功能。
-- 冻结后把版本分支同步到 `dev`，由测试人员做集成测试。`dev` 只做集成与测试，不直接开发。
-- 测试通过后，由 `dev` 创建 PR 合入 `main`，测试人员给 PR 加 `tested` 标签；`main` 更新后自动构建发布。
-- `main` 是发布分支，受分支规则保护：禁止直接推送、删除和强推，只接受 `dev` 来源的 PR。
-
-```sh
-git switch <当前版本分支>
-git add -A
-git commit -m "feat: ..."
-git push -u origin <当前分支>
-```
-
-提交前确认使用的是**你自己的** Git 身份，不要冒用项目维护者或他人的姓名、邮箱：
-
-```sh
-git config --show-origin --get user.name
-git config --show-origin --get user.email
-```
-
-未配置时用 `git config --local` 设置自己的信息；不要把真实姓名、邮箱写进共享文档或 skill。
-
-推送、合并到版本分支可以随任务执行；合入 `dev` / `main`、发版和撤回 Release 仍按用户当次明确要求执行。
+先查 `git status -sb` 和 `git branch -a`，核对本人仓库级提交身份。从最新 `dev` 自建分支，完成后提 PR 到 `dev`，有写权限也可直接推 `dev`。提交与 PR 标题按[开发者手册](dev-tools/README.md)填写。发版审批与维护例外见[约定手册第 6 节](dev-docs/CONVENTIONS.md#6-分支提交与发布)。
 
 ## 检查
 
