@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交大 Launcher 使用指南</title>
+<style>
+body{font:16px/1.8 system-ui,sans-serif;max-width:52rem;margin:auto;padding:2rem;color:#1f2937}
+h1,h2{line-height:1.35}h2{margin-top:2em}a{color:#1454a2}pre,code,th{background:#f1f5f9}code{overflow-wrap:anywhere}
+pre{padding:1rem;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #cbd5e1;padding:.6rem;text-align:left}
+@media print{h2{break-after:avoid}pre,tr{break-inside:avoid}}
+</style><body><h1>交大 Launcher 使用指南</h1>
+<h2>安装与更新</h2>
+<p>从<a href="../README.md#%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85">项目首页</a>选择安装包。<a href="releases/README.md">版本记录</a>列出了每个版本的变动、验证范围和已知限制。</p>
+<ul>
+<li><strong>macOS</strong> 需要 12 或更高版本。在苹果菜单中打开「关于本机」，芯片为 Apple M 系列时选择 Apple 芯片版，处理器为 Intel 时选择 Intel 版。打开 DMG，将应用拖到「应用程序」。</li>
+<li><strong>Windows</strong> 使用 Windows 10 / 11 的 64 位安装包。安装程序会在缺少 WebView2 时尝试下载运行时。</li>
+<li><strong>首次启动</strong> 时，macOS 可能提示无法验证开发者，Windows 可能显示 SmartScreen 提示。先核对安装包来源和版本。macOS 版采用临时签名，尚未经过 Apple 公证。</li>
+<li><strong>更新</strong> 可从「应用设置」中的软件更新入口检查。旧版 0.5.1 的 Mac 安装包已撤回，仍在使用该版本时请下载当前版本覆盖安装。</li>
+</ul>
+<h2>从课表找到作业</h2>
+<ol>
+<li>登录校园账号后，在主页查看今天的课程和最近待办。课表支持切换周次，手动调整的课程保存在本机。</li>
+<li>在「畅行校园」查看待办的截止时间和课程名。待办详情里的「在思源学堂提交」会打开网页。要查阅课件或回放，可以按学期进入思源学堂的对应课程。</li>
+<li>在工作台选择课程和作业，添加文件或填写文字。预览时核对课程、作业、附件与正文，再确认提交。结果不明确时先检查思源学堂的提交记录，避免重复提交。</li>
+</ol>
+<p>工作台默认使用 <code>~/Documents/xjtu-launcher-file/workspace/</code>，不同账号的文件分开存放。可在「应用设置 → 存储」调整位置。启用自动归档后，提交成功会把附件复制到对应课程文件夹，原文件仍留在原处。</p>
+<h2>调整主页和侧栏</h2>
+<p>从九宫格进入「主页风格」，可以在经典主页和灵动白板之间切换。白板上的卡片可拖动排列。要调整侧栏入口，请到插件中心启用或关闭随应用提供的插件。</p>
+<h2>使用 Agent 和本机 MCP</h2>
+<p>Agent 需要配置可用的模型服务。可以先问「这周有哪些还没交的作业？」，再选定课程查看详情。使用外部模型前，请确认你愿意将相关对话和工具返回的数据交给该服务处理。</p>
+<p>在个人页开启 MCP 模式后，选择要开放的工具，再复制连接配置到本机客户端。服务仅监听本机，请勿将端口转发给其他设备。只查课表或成绩时，保留需要的查询工具即可。作业提交、评教和工作台文件编辑会先返回预览，核对内容后再确认执行。</p>
+<p><a href="../README.md">返回项目首页</a> · <a href="releases/README.md">查看版本记录</a></p>
+</body></html>
