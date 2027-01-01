@@ -326,6 +326,7 @@ export interface LibraryArea {
 export interface LibraryAreas {
   floor: string;
   areas: LibraryArea[];
+  stats: LibrarySeats['stats'];
 }
 export interface LibrarySeat {
   id: string;
@@ -335,6 +336,34 @@ export interface LibrarySeats {
   area: string;
   seats: LibrarySeat[];
   stats: { code: string; total: number; free: number }[];
+}
+export interface LibraryReservation {
+  area: string;
+  seat: string;
+  status: string;
+  reserveId: string;
+  actions: { kind: string; label: string }[];
+}
+export type LibraryIntent =
+  | { type: 'seat'; floor: string; area: string; seat: string }
+  | { type: 'action'; kind: string; reserveId: string };
+export interface LibraryPreview {
+  previewId: string;
+  review: {
+    action: string;
+    label: string;
+    floor?: string;
+    area?: string;
+    areaName?: string;
+    seat?: string;
+    reservation: LibraryReservation | null;
+  };
+}
+export interface LibraryOutcome {
+  ok: boolean;
+  verified?: boolean;
+  reservation: LibraryReservation | null;
+  message: string;
 }
 export interface Venue {
   id: number;

@@ -24,6 +24,20 @@ use std::{collections::BTreeMap, sync::OnceLock};
 use url::Url;
 
 const BASE: &str = "http://rg.lib.xjtu.edu.cn:8086";
+// Machine-readable errors until the command boundary. Only these trigger a read renewal.
+pub(crate) const SESSION_MISSING: &str = "library.session_missing";
+pub(crate) const SESSION_EXPIRED: &str = "library.session_expired";
+pub(crate) fn session_error(error: &str) -> bool {
+    matches!(error, SESSION_MISSING | SESSION_EXPIRED)
+}
+pub(crate) fn readable(error: String) -> String {
+    if session_error(&error) {
+        "图书馆会话不可用，请刷新后重新核对预约。".to_string()
+    } else {
+        error
+    }
+}
+
 const MAX_BODY: usize = 2 * 1024 * 1024;
 
 /// Page action name → (public kind, Chinese label).
@@ -77,12 +91,7 @@ pub struct Client {
 
 impl Client {
     pub fn connect(account: &Account) -> Result<Self, String> {
-        let site = account.sites.get("library").ok_or("请先完成图书馆登录")?;
-        let cookies = site
-            .cookies
-            .as_deref()
-            .filter(|cookies| !cookies.is_empty())
-            .ok_or("请先完成图书馆登录")?;
+        let cookies = account.library_cookies().ok_or(SESSION_MISSING)?;
         Ok(Self {
             transport: Transport::new(Some(cookies))?,
             mode: account.mode,
@@ -144,18 +153,25 @@ impl Client {
                     .url()
                     .join(location)
                     .map_err(|_| "图书馆跳转地址无效")?;
-                let logical = crate::network::original_url(&next)
-                    .map_err(|_| "图书馆登录已失效，请刷新后重试")?;
+                let logical = crate::network::original_url(&next).map_err(|_| SESSION_EXPIRED)?;
                 let origin = Url::parse(BASE).map_err(|_| "图书馆接口地址无效")?.origin();
                 if logical.origin() != origin {
-                    return Err("图书馆登录已失效，请刷新后重试".into());
+                    return Err(SESSION_EXPIRED.into());
+                }
+                // Never let a redirect replay a seat mutation or select a new action.
+                if !is_my_page(&logical)
+                    || logical
+                        .query_pairs()
+                        .any(|(key, v)| key != "ri" || !valid_reserve_id(&v))
+                {
+                    return Err(SESSION_EXPIRED.into());
                 }
                 response = self.send(&logical, ajax).await?;
                 hops += 1;
                 continue;
             }
             if matches!(status.as_u16(), 401 | 403) {
-                return Err("图书馆登录已失效，请刷新后重试".into());
+                return Err(SESSION_EXPIRED.into());
             }
             if !status.is_success() {
                 return Err(format!("图书馆服务暂不可用（HTTP {}）", status.as_u16()));
@@ -178,28 +194,53 @@ impl Client {
         Ok(json!({"reservation": self.current_reservation().await?}))
     }
 
-    /// Areas of one floor plus the live seat status for `area`. Both reads are
-    /// the same AJAX endpoints the site uses.
-    pub async fn seats(&self, floor: &str, area: &str) -> Result<Value, String> {
+    async fn spaces(&self, floor: &str) -> Result<Value, String> {
         if !super::library::valid_floor(floor) {
             return Err("请选择有效的图书馆楼层".into());
         }
-        if !super::library::valid_area(area) {
-            return Err("请选择有效的图书馆区域".into());
-        }
-        let (_, spaces) = self
+        let (_, bytes) = self
             .fetch(
                 "/qspace",
-                &[("lang", "zh".into()), ("floor", floor.to_string())],
+                &[("lang", "zh".into()), ("floor", floor.into())],
                 true,
                 true,
             )
             .await?;
-        let spaces = parse_json("楼层区域", &spaces)?;
-        let (_, seats) = self
-            .fetch("/qseat", &[("sp", area.to_string())], true, true)
+        parse_json("楼层区域", &bytes)
+    }
+
+    async fn availability(&self, area: &str) -> Result<Value, String> {
+        if !super::library::valid_area(area) {
+            return Err("请选择有效的图书馆区域".into());
+        }
+        let (_, bytes) = self
+            .fetch("/qseat", &[("sp", area.into())], true, true)
             .await?;
-        let seats = parse_json("座位状态", &seats)?;
+        parse_json("座位状态", &bytes)
+    }
+
+    pub async fn areas(&self, floor: &str) -> Result<Value, String> {
+        let spaces = self.spaces(floor).await?;
+        let areas: Vec<_> = area_names(&spaces)?
+            .into_iter()
+            .map(|(code, name)| json!({"code":code,"name":name}))
+            .collect();
+        Ok(json!({"floor":floor,"areas":areas,"stats":counts(&spaces)}))
+    }
+
+    pub async fn area_seats(&self, area: &str) -> Result<Value, String> {
+        let seats = self.availability(area).await?;
+        Ok(json!({"area":area,"seats":seat_rows(&seats)?,"stats":counts(&seats)}))
+    }
+
+    /// Areas of one floor plus the live seat status for `area`. Both reads are
+    /// the same AJAX endpoints the site uses.
+    pub async fn seats(&self, floor: &str, area: &str) -> Result<Value, String> {
+        let spaces = self.spaces(floor).await?;
+        if !area_names(&spaces)?.iter().any(|(code, _)| code == area) {
+            return Err("所选分区不属于当前楼层，请刷新后重选".into());
+        }
+        let seats = self.availability(area).await?;
         build_seats(floor, area, &spaces, &seats)
     }
 
@@ -230,7 +271,7 @@ impl Client {
             .await?;
         let body = String::from_utf8_lossy(&bytes);
         if looks_like_login(&body) {
-            return Err("图书馆登录已失效，请刷新后重试".into());
+            return Err(SESSION_EXPIRED.into());
         }
         // The success page is `/my/` itself. Otherwise re-read it so a result
         // that is not visible on the landing page is still verified.
@@ -362,7 +403,7 @@ impl Client {
         let (_, bytes) = self.fetch("/modify", &[], true, false).await?;
         let html = String::from_utf8_lossy(&bytes);
         if looks_like_login(&html) {
-            return Err("图书馆登录已失效，请刷新后重试".into());
+            return Err(SESSION_EXPIRED.into());
         }
         Ok(parse_campus(&html))
     }
@@ -469,6 +510,15 @@ fn looks_like_login(html: &str) -> bool {
         || page_title(html).is_some_and(|title| title.contains("登录") || title.contains("认证"))
 }
 
+fn login_form(doc: &Html) -> bool {
+    doc.select(
+        &Selector::parse("input[type=password],form[action^='/auth/login/']")
+            .expect("fixed selector"),
+    )
+    .next()
+    .is_some()
+}
+
 fn page_title(html: &str) -> Option<&str> {
     let lower = html.to_ascii_lowercase();
     let start = lower.find("<title>")? + "<title>".len();
@@ -491,7 +541,7 @@ fn decode_entities(input: &str) -> String {
 
 fn is_my_page(url: &Url) -> bool {
     let path = url.path();
-    path == "/my" || path.starts_with("/my/") || path.starts_with("/seat/my")
+    matches!(path, "/my" | "/my/" | "/seat/my" | "/seat/my/")
 }
 
 fn parse_seat_line(inner: &str) -> Option<(String, String)> {
@@ -565,18 +615,97 @@ fn parse_actions(html: &str, final_url: &str) -> (String, Vec<Value>) {
     (reserve_id, actions)
 }
 
+// A maintenance page, an unrecognised card or an unparseable login page
+// must never authorize a booking in place of an existing reservation.
+fn confirmed_empty(doc: &Html) -> bool {
+    let select = |s| Selector::parse(s).expect("fixed selector");
+    if doc
+        .select(&select(
+            ".well, [onclick*=showConfirmModal], a[href*='?cancel=']",
+        ))
+        .next()
+        .is_some()
+    {
+        return false;
+    }
+    let history = doc.select(&select("div.notwell")).collect::<Vec<_>>();
+    if [".cta-contents", ".cta-button"]
+        .iter()
+        .any(|key| doc.select(&select(key)).count() != history.len())
+    {
+        return false;
+    }
+    if history.is_empty() {
+        return doc
+            .select(&select("p,div,h3,h4,span,center,body"))
+            .any(|n| {
+                matches!(
+                    n.text()
+                        .collect::<String>()
+                        .trim()
+                        .trim_end_matches(['。', '！', '!']),
+                    "暂无预约"
+                        | "没有预约"
+                        | "无预约"
+                        | "当前暂无预约"
+                        | "暂无预约记录"
+                        | "暂无入馆申请"
+                )
+            });
+    }
+    let status = select(".cta-button h3");
+    history.iter().all(|card| {
+        let labels = card
+            .select(&status)
+            .map(|n| n.text().collect::<String>().trim().to_owned())
+            .collect::<Vec<_>>();
+        matches!(
+            labels.first().map(String::as_str),
+            Some(
+                "超时未入馆"
+                    | "已取消"
+                    | "已取消预约"
+                    | "正常离馆"
+                    | "已离馆"
+                    | "已结束"
+                    | "已违约"
+                    | "已失效"
+                    | "超时取消"
+                    | "已签退"
+                    | "已退座"
+            )
+        ) && (labels.len() == 1 || (labels.len() == 2 && labels[1] == "查看详情信息"))
+            && card
+                .select(&select(".cta-title"))
+                .any(|node| node.text().collect::<String>().contains("预约座位"))
+            && parse_seat_line(&card.inner_html()).is_some()
+    })
+}
+
 /// `/my/` is HTML and the active card is `div.well`. `Ok(None)` means the page
 /// has no active reservation; a card whose seat line cannot be read is an error
 /// rather than a silent "no booking".
 fn parse_my_page(html: &str, final_url: &str) -> Result<Option<Value>, String> {
     if looks_like_login(html) {
-        return Err("图书馆登录已失效，请刷新后重试".into());
+        return Err(SESSION_EXPIRED.into());
     }
     let doc = Html::parse_document(html);
     let selector = Selector::parse("div.well").map_err(|_| "图书馆预约页选择器无效")?;
-    let Some(card) = doc.select(&selector).next() else {
-        return Ok(None);
+    let mut cards = doc.select(&selector);
+    let unknown = "无法核实当前图书馆预约，请刷新后再试";
+    if login_form(&doc) {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let Some(card) = cards.next() else {
+        return if confirmed_empty(&doc) {
+            Ok(None)
+        } else {
+            Err(unknown.into())
+        };
     };
+    if cards.next().is_some() {
+        return Err(unknown.into());
+    }
     let (area, seat) =
         parse_seat_line(&card.inner_html()).ok_or("图书馆预约页结构无法识别，无法读取座位号")?;
     let status = parse_status(&card);
@@ -621,8 +750,8 @@ fn parse_json(label: &str, bytes: &[u8]) -> Result<Value, String> {
 }
 
 fn html_reason(label: &str, body: &str) -> String {
-    if looks_like_login(body) {
-        return "图书馆登录已失效，请刷新后重试".into();
+    if looks_like_login(body) || login_form(&Html::parse_document(body)) {
+        return SESSION_EXPIRED.into();
     }
     match page_title(body) {
         Some(title) if !title.is_empty() => format!("{label}返回了网页而不是数据（{title}）"),
@@ -670,13 +799,21 @@ fn area_names(spaces: &Value) -> Result<Vec<(String, String)>, String> {
         .iter()
         .filter_map(|(code, name)| {
             let name = name.as_str()?.trim();
-            (!code.is_empty() && !name.is_empty()).then(|| (code.clone(), name.to_string()))
+            (super::library::valid_area(code) && !name.is_empty())
+                .then(|| (code.clone(), name.to_string()))
         })
         .collect();
     if names.is_empty() && !map.is_empty() {
         return Err("楼层区域数据格式已变化（sp 中没有区域名）".into());
     }
     Ok(names)
+}
+
+fn counts(value: &Value) -> Vec<Value> {
+    stats_map(value.get("scount"))
+        .into_iter()
+        .map(|(code, (total, free))| json!({"code":code,"total":total,"free":free}))
+        .collect()
 }
 
 fn stats_map(value: Option<&Value>) -> BTreeMap<String, (i64, i64)> {
@@ -693,7 +830,7 @@ fn stats_map(value: Option<&Value>) -> BTreeMap<String, (i64, i64)> {
         else {
             continue;
         };
-        if code.is_empty() {
+        if code.is_empty() || total < 0 || !(0..=total).contains(&free) {
             continue;
         }
         out.insert(code.clone(), (total, free));
@@ -710,8 +847,8 @@ fn seat_rows(value: &Value) -> Result<Vec<Value>, String> {
         .iter()
         .filter_map(|(id, status)| as_i64(status).map(|status| (id.clone(), status)))
         .collect();
-    if rows.is_empty() && !map.is_empty() {
-        return Err("座位数据格式已变化（seat 中没有可识别的状态）".into());
+    if rows.len() != map.len() || rows.iter().any(|(id, _)| !valid_seat(id)) {
+        return Err("座位数据格式已变化（seat 中有无法识别的编号或状态）".into());
     }
     rows.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(rows
@@ -866,6 +1003,24 @@ mod tests {
     }
 
     #[test]
+    fn unknown_records_never_imply_permission_to_book() {
+        assert!(parse_my_page("<div>维护</div>", MY_URL).is_err());
+        assert!(parse_my_page(&(active_html() + &active_html()), MY_URL).is_err());
+        assert_eq!(
+            parse_my_page("<form><input type=password></form>", MY_URL).unwrap_err(),
+            SESSION_EXPIRED
+        );
+        assert!(parse_my_page("<p>暂无入馆申请。</p>", MY_URL)
+            .unwrap()
+            .is_none());
+        let old = card_html("东", "001", "已签退", "", "notwell")
+            .replace("已签退</h3>", "已签退</h3><h3>查看详情信息</h3>");
+        assert!(parse_my_page(&old, MY_URL).unwrap().is_none());
+        assert!(parse_my_page(&old.replace("已签退", "使用中"), MY_URL).is_err());
+        assert!(seat_rows(&json!({"seat":{"001":0,"002":"?"}})).is_err());
+    }
+
+    #[test]
     fn malformed_active_card_is_an_error_not_an_empty_answer() {
         let html = r#"<div class="well"><div class="cta-button"><h3>已预约</h3></div></div>"#;
         let error = parse_my_page(html, MY_URL).unwrap_err();
@@ -976,13 +1131,17 @@ mod tests {
 
     #[test]
     fn html_json_replies_name_the_reason() {
+        assert_eq!(
+            parse_json("座位状态", b"<form><input type=password></form>").unwrap_err(),
+            SESSION_EXPIRED
+        );
         assert!(parse_json("座位状态", br#"{"seat": {}}"#).is_ok());
         let error = parse_json(
             "座位状态",
             b"<html><head><title>\xe7\xbb\x9f\xe4\xb8\x80\xe8\xba\xab\xe4\xbb\xbd\xe8\xae\xa4\xe8\xaf\x81</title></head></html>",
         )
         .unwrap_err();
-        assert!(error.contains("登录已失效"), "{error}");
+        assert_eq!(error, SESSION_EXPIRED);
 
         let error = parse_json(
             "座位状态",

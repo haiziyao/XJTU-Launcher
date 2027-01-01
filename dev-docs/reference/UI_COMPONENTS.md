@@ -161,7 +161,7 @@
 | `campus/FilePreviewDialog` | 图片 / 文本 / PDF 预览弹窗 | `open`、`preview: FilePreview`、`loading`、`error`、`pdfSource`；`close` / `download`                                                                            |
 | `campus/WritePreviewPanel` | 所有学校写操作的预览与确认 | `preview: WritePreview`、`busy`、`result: WriteOutcome`、`context`、`cancelLabel`、`confirmLabel`、`now`；`cancel` / `confirm(captcha)` / `viewRecords` / `done` |
 | `campus/SlotMatrix`        | 场馆时间 × 场地网格        | `times`、`courts`、`cells`、`v-model`（stock id 列表）、`selectable`；插槽 `bar`；`select`                                                                       |
-| `campus/SeatMap`           | 图书馆座位图               | `seats: LibrarySeat[]`、`selected`、`selectable`；`select(seat)`                                                                                                 |
+| `campus/SeatMap`           | 图书馆座位图               | `scene` 传入视图、楼层、分区、座号和可选空座号。通过 `floor / area / pick` 导航，`ranked` 返回推荐。提交由宿主处理。                                                                                                 |
 
 `ReaderView` 会再清洗一次后端 HTML（禁止 `style`、表单、iframe 等），链接不导航应用窗口，而是发 `openLink` 交由页面打开校园网页。
 
