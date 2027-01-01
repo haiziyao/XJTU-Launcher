@@ -89,7 +89,7 @@ pub(crate) fn is_login_error(service: Service, error: &str) -> bool {
         Service::Lms => error == school::lms::LOGIN_EXPIRED || error == school::lms::LOGIN_REQUIRED,
         Service::Fitness => error == school::sports::IDLE || error.contains("体测登录态已失效"),
         Service::Venue => error.contains("场馆登录") || error.contains("请先完成场馆系统登录"),
-        Service::Library => error.contains("图书馆登录"),
+        Service::Library => school::library_booking::session_error(error),
         Service::Textbook => error.contains("教材中心登录"),
         Service::Coupon => {
             error == school::coupon::LOGIN_REQUIRED || error == school::coupon::LOGIN_EXPIRED
@@ -970,7 +970,7 @@ mod tests {
         assert!(is_login_error(Service::Venue, "场馆登录已失效，请重新登录"));
         assert!(is_login_error(
             Service::Library,
-            "图书馆登录已失效，请刷新后重试"
+            school::library_booking::SESSION_EXPIRED
         ));
         assert!(is_login_error(
             Service::Textbook,

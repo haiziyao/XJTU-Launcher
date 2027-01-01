@@ -83,6 +83,11 @@
 | `xjtul-plugin` | 新增 / 修改内置插件：清单、注册、页面路由、设置与安全 |
 | `xjtul-push`   | 提交、推送、合并分支、版本号、Release 与 OSS          |
 
+## 专项记录
+
+- [Android 校园网登录排查](planning/android-campus-login-2026-12-22.md)记录了当时的复现条件和待验证假设。
+- [资源中心下载票据方案](planning/resource-download-tickets-2026-11-25.md)记录了思源学堂文件分享的设计与接口约定。
+
 ## 更新规则
 
 - 规则变化先改 [CONVENTIONS.md](CONVENTIONS.md)，再同步 `AGENTS.md` 的硬约束摘要；不要在两处各写一份完整规则。

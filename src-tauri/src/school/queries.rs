@@ -489,10 +489,10 @@ pub(crate) async fn query_with_core(
         Query::LibraryAreas { .. } | Query::LibrarySeats { .. }
     ) {
         let account = account.ok_or("请先登录校园账号")?;
-        let client = super::library::Client::connect(&account)?;
+        let client = super::library_booking::Client::connect(&account)?;
         let value = match query {
             Query::LibraryAreas { floor } => client.areas(&floor).await?,
-            Query::LibrarySeats { area } => client.seats(&area).await?,
+            Query::LibrarySeats { area } => client.area_seats(&area).await?,
             _ => unreachable!(),
         };
         return Ok((value, None));

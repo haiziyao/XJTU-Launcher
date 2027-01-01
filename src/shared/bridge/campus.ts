@@ -5,6 +5,9 @@ import type {
   EvaluationPrepare,
   EvaluationPreview,
   LmsReplayVideos,
+  LibraryIntent,
+  LibraryPreview,
+  LibraryOutcome,
   SchoolFeature,
   SchoolQuery,
   Timetable,
@@ -33,22 +36,9 @@ export const campusBridge = {
     invoke<EvaluationOutcome[]>('school_submit_evaluations', { previewId }),
   schoolCancelEvaluations: (previewId: string) =>
     invoke<void>('school_cancel_evaluations', { previewId }),
-  async libraryBook(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
-    requireNative();
-    return invoke('library_book', input);
-  },
-  async libraryChange(input: { seat: string; area: string; confirm: boolean }): Promise<unknown> {
-    requireNative();
-    return invoke('library_change', input);
-  },
-  async libraryAction(input: {
-    kind: string;
-    reserveId: string;
-    confirm: boolean;
-  }): Promise<unknown> {
-    requireNative();
-    return invoke('library_action', input);
-  },
+  libraryPrepare: (intent: LibraryIntent) => invoke<LibraryPreview>('library_prepare', { intent }),
+  libraryConfirm: (previewId: string, confirm: true) =>
+    invoke<LibraryOutcome>('library_confirm', { previewId, confirm }),
   async leaveApply(request: Record<string, unknown>, confirm: boolean): Promise<unknown> {
     requireNative();
     return invoke('school_leave_apply', { request, confirm });
